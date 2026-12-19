@@ -276,6 +276,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
         ForwardSheet(
             initial = f,
             server = p.host.ifBlank { "server" },
+            isNew = p.forwards.none { it.id == f.id },
             onDismiss = { editingForward = null },
             onSave = { nf ->
                 val exists = p.forwards.any { it.id == nf.id }
@@ -287,30 +288,37 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
 
     if (pasteOpen) {
         var text by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { pasteOpen = false },
-            title = { Text("Paste private key") },
-            text = {
-                OutlinedTextField(
-                    text, { text = it },
-                    placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----") },
-                    textStyle = TextStyle(fontFamily = Mono, fontSize = 11.sp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
-                )
+        FullScreenEditor(
+            title = "Paste private key",
+            confirmText = "Use key",
+            confirmEnabled = text.isNotBlank(),
+            onDismiss = { pasteOpen = false },
+            onConfirm = {
+                p = p.copy(privateKey = text.trim() + "\n", keyLabel = "Pasted key")
+                pasteOpen = false
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (text.isNotBlank()) p = p.copy(privateKey = text.trim() + "\n", keyLabel = "Pasted key")
-                    pasteOpen = false
-                }) { Text("Use key") }
-            },
-            dismissButton = { TextButton(onClick = { pasteOpen = false }) { Text("Cancel") } },
-        )
+        ) {
+            Text(
+                "Paste the whole private key, including the BEGIN and END lines.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = { clipboard.getText()?.text?.let { text = it } },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) { Text("Paste from clipboard") }
+            OutlinedTextField(
+                text, { text = it },
+                placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----") },
+                textStyle = TextStyle(fontFamily = Mono, fontSize = 11.sp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
+            )
+        }
     }
 
     publicKeyShown?.let { line ->
         AlertDialog(
             onDismissRequest = { publicKeyShown = null },
+            properties = SafeDialog,
             title = { Text("Public key") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -338,6 +346,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     testResult?.let { r ->
         AlertDialog(
             onDismissRequest = { testResult = null },
+            properties = SafeDialog,
             title = { Text("Test connection") },
             text = { SelectionContainer { Text(r, fontFamily = Mono, fontSize = 12.sp) } },
             confirmButton = { TextButton(onClick = { testResult = null }) { Text("OK") } },
@@ -347,6 +356,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            properties = SafeDialog,
             title = { Text("Delete ${p.displayName}?") },
             text = { Text("The tunnel stops and this server's settings, password and key are removed from the phone.") },
             confirmButton = {

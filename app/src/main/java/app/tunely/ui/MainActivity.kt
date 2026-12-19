@@ -7,6 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -86,9 +89,10 @@ fun HostKeyAlertHost() {
 
     AlertDialog(
         onDismissRequest = {},
+        properties = BlockingDialog,
         title = { Text("Server identity changed") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "${alert.profileName} (${alert.alias}) is showing a different host key than before. " +
                         "This happens after a server reinstall, or when someone is intercepting the connection. " +
