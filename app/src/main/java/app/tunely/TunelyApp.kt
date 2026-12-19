@@ -1,0 +1,44 @@
+package app.tunely
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import app.tunely.data.Store
+import app.tunely.service.WatchdogWorker
+import app.tunely.ssh.JschSetup
+import java.util.concurrent.TimeUnit
+
+class TunelyApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        JschSetup.init()
+        Store.init(this)
+
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_TUNNELS, "Running tunnels", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shown while Tunely keeps tunnels up"
+                setShowBadge(false)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ALERTS, "Problems", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Login failures and server identity changes"
+            }
+        )
+
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "tunely-watchdog",
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<WatchdogWorker>(15, TimeUnit.MINUTES).build(),
+        )
+    }
+
+    companion object {
+        const val CHANNEL_TUNNELS = "tunnels"
+        const val CHANNEL_ALERTS = "alerts"
+    }
+}

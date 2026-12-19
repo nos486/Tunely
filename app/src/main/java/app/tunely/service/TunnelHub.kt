@@ -1,0 +1,54 @@
+package app.tunely.service
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+
+enum class Phase { OFF, CONNECTING, CONNECTED, RECONNECTING, ERROR }
+
+data class ForwardStatus(val ok: Boolean, val message: String)
+
+data class TunnelStatus(
+    val phase: Phase = Phase.OFF,
+    val message: String = "",
+    val since: Long = 0,
+    val reconnects: Int = 0,
+    val nextRetryAt: Long = 0,
+    val forwards: Map<String, ForwardStatus> = emptyMap(),
+    val hops: List<String> = emptyList(),
+    val hopsOk: Int = 0,
+    val lastError: String = "",
+)
+
+data class HostKeyAlert(
+    val profileId: String,
+    val profileName: String,
+    val alias: String,
+    val keyId: String,
+    val oldFingerprint: String,
+    val newFingerprint: String,
+    val newKeyBase64: String,
+)
+
+/** Live state shared between the service and the UI. */
+object TunnelHub {
+    private val _status = MutableStateFlow<Map<String, TunnelStatus>>(emptyMap())
+    val status: StateFlow<Map<String, TunnelStatus>> = _status
+
+    private val _hostKeyAlerts = MutableStateFlow<List<HostKeyAlert>>(emptyList())
+    val hostKeyAlerts: StateFlow<List<HostKeyAlert>> = _hostKeyAlerts
+
+    fun update(id: String, f: (TunnelStatus) -> TunnelStatus) {
+        _status.update { m -> m + (id to f(m[id] ?: TunnelStatus())) }
+    }
+
+    fun get(id: String): TunnelStatus? = _status.value[id]
+
+    fun reportHostKeyChange(alert: HostKeyAlert) {
+        _hostKeyAlerts.update { list -> if (list.any { it.keyId == alert.keyId }) list else list + alert }
+    }
+
+    fun dismissHostKey(alert: HostKeyAlert) {
+        _hostKeyAlerts.update { list -> list.filterNot { it.keyId == alert.keyId } }
+    }
+}

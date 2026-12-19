@@ -1,0 +1,187 @@
+package app.tunely.service
+
+import android.content.Context
+import app.tunely.data.LogBus
+import app.tunely.data.Profile
+import app.tunely.data.Store
+import app.tunely.ssh.TunnelSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.thread
+
+object Backoff {
+    /** 2 s, 4 s, 8 s, 16 s, 30 s, then every 60 s. */
+    fun delayFor(attempt: Int): Long = when (attempt) {
+        0, 1 -> 2_000L
+        2 -> 4_000L
+        3 -> 8_000L
+        4 -> 16_000L
+        5 -> 30_000L
+        else -> 60_000L
+    }
+}
+
+/** Keeps one profile's tunnel up: connect, watch, reconnect with backoff. */
+class TunnelRunner(
+    private val ctx: Context,
+    val profileId: String,
+    private val scope: CoroutineScope,
+) {
+    private var job: Job? = null
+    private val kicks = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var current: TunnelSession? = null
+
+    fun start() {
+        if (job?.isActive == true) return
+        job = scope.launch(Dispatchers.IO) { loop() }
+    }
+
+    /** Drop the current connection and reconnect right away (network changed, user asked). */
+    fun kick() {
+        kicks.trySend(Unit)
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        val s = current
+        current = null
+        if (s != null) thread(isDaemon = true) { s.close() }
+        TunnelHub.update(profileId) { TunnelStatus() }
+    }
+
+    private suspend fun loop() {
+        var attempt = 0
+        while (currentCoroutineContext().isActive) {
+            val profile = Store.profile(profileId) ?: return
+            val chain = Store.chainFor(profile)
+            if (chain == null) {
+                fail(profile, "A jump host of this server was deleted. Edit the route.")
+                return
+            }
+            TunnelHub.update(profileId) {
+                it.copy(
+                    phase = Phase.CONNECTING,
+                    message = "Connecting to ${profile.host}",
+                    hops = chain.map { h -> h.displayName },
+                    hopsOk = 0,
+                    nextRetryAt = 0,
+                    forwards = emptyMap(),
+                )
+            }
+            LogBus.i(profile, "Connecting " + chain.joinToString(" → ") { it.address })
+
+            val session = TunnelSession(profile, chain) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
+            current = session
+            var kicked = false
+            try {
+                runInterruptible { session.connect() }
+                while (kicks.tryReceive().isSuccess) { /* drop kicks that came in while connecting */ }
+                var forwards = session.startForwards()
+                val connectedAt = System.currentTimeMillis()
+                TunnelHub.update(profileId) {
+                    it.copy(phase = Phase.CONNECTED, message = "", since = connectedAt, forwards = forwards, lastError = "")
+                }
+                LogBus.ok(profile, "Tunnel up, ${forwards.count { it.value.ok }} of ${forwards.size} forwards ready")
+
+                var lastRetry = connectedAt
+                while (true) {
+                    if (withTimeoutOrNull(5_000) { kicks.receive() } != null) {
+                        kicked = true
+                        LogBus.i(profile, "Reconnecting now")
+                        break
+                    }
+                    if (!session.isAlive()) {
+                        LogBus.w(profile, "Connection lost")
+                        break
+                    }
+                    val now = System.currentTimeMillis()
+                    val retryEvery = if (now - connectedAt < 70_000) 10_000 else 60_000
+                    if (forwards.values.any { !it.ok } && now - lastRetry >= retryEvery) {
+                        lastRetry = now
+                        forwards = session.retryFailed(forwards)
+                        val snapshot = forwards
+                        TunnelHub.update(profileId) { it.copy(forwards = snapshot) }
+                    }
+                }
+                if (System.currentTimeMillis() - connectedAt > 60_000) attempt = 0
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = friendly(e)
+                if (isFatal(e)) {
+                    fail(profile, msg)
+                    return
+                }
+                LogBus.e(profile, msg)
+                TunnelHub.update(profileId) { it.copy(lastError = msg) }
+            } finally {
+                withContext(NonCancellable) { session.close() }
+                if (current === session) current = null
+            }
+
+            TunnelHub.update(profileId) { it.copy(reconnects = it.reconnects + 1) }
+            if (kicked) {
+                attempt = 0
+                delay(500)
+                continue
+            }
+            attempt++
+            val wait = Backoff.delayFor(attempt)
+            TunnelHub.update(profileId) {
+                it.copy(phase = Phase.RECONNECTING, nextRetryAt = System.currentTimeMillis() + wait, forwards = emptyMap())
+            }
+            LogBus.i(profile, "Retrying in ${wait / 1000} s (attempt $attempt)")
+            withTimeoutOrNull(wait) { kicks.receive() }
+        }
+    }
+
+    private fun fail(profile: Profile, msg: String) {
+        LogBus.e(profile, msg)
+        TunnelHub.update(profileId) { it.copy(phase = Phase.ERROR, message = msg, lastError = msg, forwards = emptyMap()) }
+        Notifier.alert(ctx, profileId.hashCode(), profile.displayName, msg)
+    }
+
+    companion object {
+        fun isFatal(e: Throwable): Boolean {
+            val m = e.message ?: return false
+            return m.contains("Auth fail", true) ||
+                m.contains("Auth cancel", true) ||
+                m.contains("HostKey has been changed", true) ||
+                m.contains("invalid privatekey", true) ||
+                m.contains("no private key set", true)
+        }
+
+        fun friendly(e: Throwable): String {
+            val m = e.message.orEmpty()
+            val cause = e.cause
+            return when {
+                m.contains("Auth fail", true) || m.contains("Auth cancel", true) ->
+                    "Login failed: check the username, password or key"
+                m.contains("HostKey has been changed", true) ->
+                    "Server identity changed. Connection blocked."
+                m.contains("invalid privatekey", true) ->
+                    "The private key could not be read (wrong format or passphrase)"
+                cause is java.net.UnknownHostException || e is java.net.UnknownHostException ->
+                    "Unknown host"
+                cause is java.net.ConnectException || m.contains("Connection refused", true) ->
+                    "Connection refused"
+                cause is java.net.SocketTimeoutException || m.contains("timeout", true) ->
+                    "Connection timed out"
+                m.isNotBlank() -> m
+                else -> e.javaClass.simpleName
+            }
+        }
+    }
+}

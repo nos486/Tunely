@@ -1,0 +1,160 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package app.tunely.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.tunely.data.Store
+import app.tunely.service.Phase
+import app.tunely.service.TunnelHub
+import app.tunely.service.TunnelService
+import app.tunely.ssh.KeyTools
+import java.text.DateFormat
+import java.util.Date
+
+@Composable
+fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
+    val ctx = LocalContext.current
+    val vault by Store.vault.collectAsState()
+    val statuses by TunnelHub.status.collectAsState()
+    val now = rememberNow()
+    val p = vault.profiles.firstOrNull { it.id == id }
+    if (p == null) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
+    val st = statuses[p.id]
+    val sv = statusView(st, p.active, now)
+    val hops = p.jumpIds.mapNotNull { hid -> vault.profiles.firstOrNull { it.id == hid }?.displayName }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { BackTopBar("", onBack) { TextButton(onClick = onEdit) { Text("Edit") } } },
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(p.displayName, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(p.address, fontFamily = Mono, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(shape = RoundedCornerShape(50), color = sv.color.copy(alpha = 0.14f), modifier = Modifier.padding(top = 4.dp)) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatusDot(sv.color)
+                        Text(sv.text, color = sv.color, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    }
+                }
+            }
+
+            SectionCard(null) {
+                Row {
+                    Stat(if (st?.phase == Phase.CONNECTED) formatDuration(now - st.since) else "–", "Uptime", Modifier.weight(1f))
+                    Stat("${st?.reconnects ?: 0}", "Reconnects", Modifier.weight(1f))
+                    Stat(
+                        if (st?.phase == Phase.CONNECTED) DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(st.since)) else "–",
+                        "Connected at", Modifier.weight(1f),
+                    )
+                }
+            }
+
+            SectionCard("Route") {
+                RouteChips(hops + p.displayName, okCount = if (p.active) st?.hopsOk ?: 0 else -1)
+            }
+
+            SectionCard("Forwards") {
+                if (p.forwards.isEmpty()) Text("No forwards", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                p.forwards.forEachIndexed { i, f ->
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    val fs = st?.forwards?.get(f.id)
+                    val (mark, color, note) = when {
+                        !f.enabled -> Triple("–", StatusColors.Off, "Disabled")
+                        fs == null -> Triple("·", StatusColors.Off, if (st?.phase == Phase.CONNECTED) "Waiting" else "Not connected")
+                        fs.ok -> Triple("✓", StatusColors.Good, fs.message)
+                        else -> Triple("✗", StatusColors.Bad, fs.message + " · retrying")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(mark, color = color, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Column(Modifier.weight(1f)) {
+                            Text(f.label(), fontFamily = Mono, fontSize = 13.sp)
+                            Text(note, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
+            val alias = "${p.host}:${p.port}"
+            val keys = Store.knownHostsFor(alias)
+            SectionCard("Server identity", action = {
+                if (keys.isNotEmpty()) TextButton(onClick = { Store.forgetHost(alias) }) { Text("Forget") }
+            }) {
+                if (keys.isEmpty()) {
+                    Text("Not seen yet. The key is trusted on the first connection.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                keys.forEach { (k, v) ->
+                    Text(k.substringAfter('|'), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(KeyTools.fingerprintOfBase64(v), fontFamily = Mono, fontSize = 12.sp)
+                }
+            }
+
+            if (!st?.lastError.isNullOrBlank()) {
+                SectionCard("Last problem") { Text(st!!.lastError, fontSize = 14.sp) }
+            }
+
+            if (p.active) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { TunnelService.send(ctx, TunnelService.ACTION_RECONNECT, p.id) },
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) { Text("Reconnect now") }
+                    Button(
+                        onClick = { TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id) },
+                        colors = ButtonDefaults.buttonColors(containerColor = StatusColors.Bad),
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) { Text("Disconnect") }
+                }
+            } else {
+                Button(
+                    onClick = { TunnelService.send(ctx, TunnelService.ACTION_START, p.id) },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) { Text("Connect") }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun Stat(value: String, label: String, modifier: Modifier) {
+    Column(modifier) {
+        Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
