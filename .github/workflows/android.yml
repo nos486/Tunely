@@ -53,6 +53,21 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk "out/tunely-debug-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}.apk"
 
+      - name: Publish to the public "debug" release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp out/*.apk out/tunely-debug.apk
+          gh release delete debug --yes --cleanup-tag || true
+          gh release create debug out/tunely-debug.apk \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Debug build #${GITHUB_RUN_NUMBER}" \
+            --notes "Test build from commit ${GITHUB_SHA::7}. Replaced on every push to main.
+
+          Download **tunely-debug.apk** below and open it on your Android phone (allow installing from unknown sources)."
+
       - uses: actions/upload-artifact@v4
         with:
           name: tunely-debug-${{ github.run_number }}
