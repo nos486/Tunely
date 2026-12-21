@@ -81,7 +81,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     val askVpn = rememberVpnConsent()
     val isNew = id == null || Store.profile(id) == null
 
-    var p by remember(id) { mutableStateOf(Store.profile(id) ?: Profile(forwards = listOf(Forward()))) }
+    var p by remember(id) { mutableStateOf(Store.profile(id) ?: Profile(vpn = true)) }
     var portText by remember(id) { mutableStateOf(p.port.toString()) }
     var keepAliveText by remember(id) { mutableStateOf(p.keepAliveSec.toString()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -92,6 +92,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     var testResult by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
+    var advancedOpen by remember(id) { mutableStateOf(false) }
 
     val keyInfo = remember(p.privateKey, p.passphrase) {
         if (p.privateKey.isBlank()) null
@@ -119,6 +120,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     fun save() {
         val final = current()
         error = validate(final)
+        if (error == FORWARD_CLASH) advancedOpen = true
         if (error != null) return
         Store.upsert(final)
         if (final.active) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
@@ -163,9 +165,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 )
             }
 
-            RouteSection(p) { p = it }
-
-            SectionCard("Authentication") {
+            SectionCard("Sign in") {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = p.authType == AuthType.PASSWORD,
@@ -218,44 +218,60 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 }
             }
 
-            SectionCard("Port forwards", action = {
-                TextButton(onClick = { editingForward = Forward() }) { Text("+ Add forward") }
-            }) {
-                if (p.forwards.isEmpty()) {
-                    Text("No forwards yet. Add one to open a port.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                }
-                p.forwards.forEach { f ->
-                    ForwardRow(
-                        f = f,
-                        server = p.host.ifBlank { "server" },
-                        onToggle = { on -> p = p.copy(forwards = p.forwards.map { if (it.id == f.id) it.copy(enabled = on) else it }) },
-                        onEdit = { editingForward = f },
-                        onDelete = { p = p.copy(forwards = p.forwards.filterNot { it.id == f.id }) },
-                    )
-                }
-            }
-
-            SectionCard("Options") {
-                SwitchRow("Start on boot", "Connect after the phone restarts", p.autoStart) { p = p.copy(autoStart = it) }
-                SwitchRow("Compression", "Can help on slow mobile links", p.compression) { p = p.copy(compression = it) }
-                SwitchRow("VPN", "On connect, also start an Android VPN so every app's traffic goes through this server", p.vpn) {
+            SectionCard(null) {
+                SwitchRow(
+                    "Use as VPN",
+                    "Send every app's traffic through this server while connected",
+                    p.vpn,
+                ) {
                     p = p.copy(vpn = it)
                     if (it) askVpn()
                 }
-                OutlinedTextField(
-                    keepAliveText, { keepAliveText = it.filter(Char::isDigit).take(3) },
-                    label = { Text("Keepalive (seconds)") },
-                    supportingText = { Text("A dead link is noticed after about 3 × this value") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            }
+
+            AdvancedSection(
+                summary = advancedSummary(p, keepAliveText),
+                expanded = advancedOpen,
+                onExpandedChange = { advancedOpen = it },
+            ) {
+                RouteSection(p) { p = it }
+
+                SectionCard("Port forwards", action = {
+                    TextButton(onClick = { editingForward = Forward() }) { Text("+ Add forward") }
+                }) {
+                    if (p.forwards.isEmpty()) {
+                        Text("No forwards. Add one to open a port on the phone or the server.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                    }
+                    p.forwards.forEach { f ->
+                        ForwardRow(
+                            f = f,
+                            server = p.host.ifBlank { "server" },
+                            onToggle = { on -> p = p.copy(forwards = p.forwards.map { if (it.id == f.id) it.copy(enabled = on) else it }) },
+                            onEdit = { editingForward = f },
+                            onDelete = { p = p.copy(forwards = p.forwards.filterNot { it.id == f.id }) },
+                        )
+                    }
+                }
+
+                SectionCard("Connection") {
+                    SwitchRow("Start on boot", "Connect after the phone restarts", p.autoStart) { p = p.copy(autoStart = it) }
+                    SwitchRow("Compression", "Can help on slow mobile links", p.compression) { p = p.copy(compression = it) }
+                    OutlinedTextField(
+                        keepAliveText, { keepAliveText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Keepalive (seconds)") },
+                        supportingText = { Text("A dead link is noticed after about 3 × this value") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
 
             OutlinedButton(
                 onClick = {
                     val final = current()
                     error = validate(final)
+                    if (error == FORWARD_CLASH) advancedOpen = true
                     if (error == null) {
                         testing = true
                         scope.launch {
@@ -525,8 +541,25 @@ private fun validate(p: Profile): String? {
     if (p.authType == AuthType.KEY && p.privateKey.isBlank()) return "Add a private key, or switch to password"
     if (p.authType == AuthType.PASSWORD && p.password.isEmpty()) return "Enter the password"
     val dupes = p.forwards.filter { it.enabled }.groupBy { Triple(it.listensOnServer, it.bindHost, it.bindPort) }.filter { it.value.size > 1 }
-    if (dupes.isNotEmpty()) return "Two forwards listen on the same port"
+    if (dupes.isNotEmpty()) return FORWARD_CLASH
     return null
+}
+
+private const val FORWARD_CLASH = "Two forwards listen on the same port (Advanced settings)"
+
+/** What is set under Advanced settings, in a few words, so it shows while the section is folded. */
+private fun advancedSummary(p: Profile, keepAliveText: String): String {
+    val parts = mutableListOf<String>()
+    if (p.jumpIds.isNotEmpty()) parts += if (p.jumpIds.size == 1) "1 jump host" else "${p.jumpIds.size} jump hosts"
+    val on = p.forwards.count { it.enabled }
+    if (p.forwards.isNotEmpty()) {
+        val count = if (p.forwards.size == 1) "1 port forward" else "${p.forwards.size} port forwards"
+        parts += if (on < p.forwards.size) "$count ($on on)" else count
+    }
+    if (!p.autoStart) parts += "no start on boot"
+    if (p.compression) parts += "compression"
+    if (keepAliveText.toIntOrNull() != 15) parts += "keepalive ${keepAliveText.ifBlank { "?" }} s"
+    return if (parts.isEmpty()) "Jump hosts, port forwards, keepalive" else parts.joinToString(" · ")
 }
 
 /** One-off connect, open all forwards, report, disconnect. */

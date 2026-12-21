@@ -38,6 +38,9 @@ class TunnelSession(
     private val socksServers = mutableListOf<LocalSocksServer>()
     @Volatile private var closed = false
 
+    /** Bytes over the network for this connection, counted on the socket to the first hop. */
+    val traffic = TrafficCounter()
+
     fun connect(timeoutMs: Int = 15_000) {
         var via: Int? = null
         for (index in chain.indices) {
@@ -52,6 +55,7 @@ class TunnelSession(
             val viaPort = via
             val s = if (viaPort == null) jsch.getSession(hop.username, hop.host, hop.port)
             else jsch.getSession(hop.username, "127.0.0.1", viaPort)
+            if (index == 0) s.setSocketFactory(CountingSocketFactory(traffic, timeoutMs))
             s.setHostKeyAlias(alias)
             s.setHostKeyRepository(TofuHostKeyRepository(alias, profile))
             s.setConfig("StrictHostKeyChecking", "yes")

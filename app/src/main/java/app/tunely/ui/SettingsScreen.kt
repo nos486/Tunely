@@ -71,6 +71,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val notifOk = remember(tick) { SystemChecks.notificationsAllowed(ctx) }
     val batteryOk = remember(tick) { SystemChecks.ignoringBattery(ctx) }
     var helpOpen by remember { mutableStateOf(false) }
+    var advancedOpen by remember { mutableStateOf(false) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -78,14 +79,14 @@ fun SettingsScreen(onBack: () -> Unit) {
             val ok = runCatching {
                 ctx.contentResolver.openOutputStream(uri)?.use { it.write(Store.exportJson().toByteArray()) }
             }.isSuccess
-            Toast.makeText(ctx, if (ok) "Profiles exported" else "Export failed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, if (ok) "Servers exported" else "Export failed", Toast.LENGTH_SHORT).show()
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val msg = runCatching {
                 val text = ctx.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) }.orEmpty()
-                "Imported ${Store.importJson(text)} profile(s). Add their passwords or keys."
+                "Imported ${Store.importJson(text)} server(s). Add their passwords or keys."
             }.getOrElse { "That file isn't a Tunely export" }
             Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
         }
@@ -133,20 +134,24 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            SectionCard("Profiles") {
-                ActionRow("Export profiles", "JSON file. Passwords and keys are left out.", "Export") {
-                    exportLauncher.launch("tunely-profiles.json")
-                }
-                ActionRow("Import profiles", "From a Tunely export file", "Import") {
-                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                }
-            }
-
             if (Updater.supported) UpdateSection()
 
             SectionCard("About") {
                 Text("Tunely", fontWeight = FontWeight.SemiBold)
                 Text("${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE}", fontFamily = Mono, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            AdvancedSection(
+                summary = "Export and import servers, server setup help",
+                expanded = advancedOpen,
+                onExpandedChange = { advancedOpen = it },
+            ) {
+                ActionRow("Export servers", "JSON file. Passwords and keys are left out.", "Export") {
+                    exportLauncher.launch("tunely-profiles.json")
+                }
+                ActionRow("Import servers", "From a Tunely export file", "Import") {
+                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
                 ActionRow("Server setup help", "GatewayPorts, keepalive, firewall", if (helpOpen) "Hide" else "Show") { helpOpen = !helpOpen }
                 if (helpOpen) {
                     Text(

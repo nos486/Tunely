@@ -3,7 +3,10 @@ package app.tunely
 import app.tunely.data.Forward
 import app.tunely.data.ForwardType
 import app.tunely.service.Backoff
+import app.tunely.ssh.CountingSocketFactory
 import app.tunely.ssh.Socks5
+import app.tunely.ssh.TrafficCounter
+import app.tunely.ssh.formatBytes
 import app.tunely.vpn.VpnConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -11,6 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 
 class LogicTest {
     @Test
@@ -53,5 +59,48 @@ class LogicTest {
         assertTrue(y.contains("  port: 41234\n  address: 127.0.0.1"))
         assertTrue(y.contains("mapdns:\n  address: ${VpnConfig.DNS_V4}\n  port: 53"))
         assertTrue(y.lines().none { it.startsWith("|") })
+    }
+
+    @Test
+    fun bytesAreFormattedShort() {
+        assertEquals("0 B", formatBytes(0))
+        assertEquals("812 B", formatBytes(812))
+        assertEquals("1.0 KB", formatBytes(1024))
+        assertEquals("4.2 KB", formatBytes(4300))
+        assertEquals("512 KB", formatBytes(512 * 1024))
+        assertEquals("13.0 MB", formatBytes(13L * 1024 * 1024))
+        assertEquals("250 MB", formatBytes(250L * 1024 * 1024))
+        assertEquals("1.5 GB", formatBytes(1536L * 1024 * 1024))
+    }
+
+    @Test
+    fun countingSocketCountsBothWays() {
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val echo = thread {
+            server.accept().use { c ->
+                val buf = ByteArray(100)
+                val n = c.getInputStream().read(buf)
+                c.getOutputStream().write(buf, 0, n)
+                c.getOutputStream().write(buf, 0, n)
+                c.getOutputStream().flush()
+            }
+        }
+        val counter = TrafficCounter()
+        val f = CountingSocketFactory(counter, 5_000)
+        f.createSocket("127.0.0.1", server.localPort).use { s ->
+            f.getOutputStream(s).apply { write(ByteArray(10)); flush() }
+            val input = f.getInputStream(s)
+            var got = 0
+            val buf = ByteArray(100)
+            while (got < 20) {
+                val n = input.read(buf)
+                if (n < 0) break
+                got += n
+            }
+        }
+        echo.join()
+        server.close()
+        assertEquals(10L, counter.sent)
+        assertEquals(20L, counter.received)
     }
 }

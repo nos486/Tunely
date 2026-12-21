@@ -26,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +40,7 @@ import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.ssh.KeyTools
+import app.tunely.ssh.formatBytes
 import app.tunely.vpn.VpnBridge
 import java.text.DateFormat
 import java.util.Date
@@ -49,6 +53,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
     val vpnState by VpnBridge.state.collectAsState()
     val connect = rememberConnect()
     val now = rememberNow()
+    var detailsOpen by remember { mutableStateOf(false) }
     val p = vault.profiles.firstOrNull { it.id == id }
     if (p == null) {
         LaunchedEffect(Unit) { onBack() }
@@ -77,23 +82,26 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 }
             }
 
+            val connected = st?.phase == Phase.CONNECTED
             SectionCard(null) {
                 Row {
-                    Stat(if (st?.phase == Phase.CONNECTED) formatDuration(now - st.since) else "–", "Uptime", Modifier.weight(1f))
-                    Stat("${st?.reconnects ?: 0}", "Reconnects", Modifier.weight(1f))
-                    Stat(
-                        if (st?.phase == Phase.CONNECTED) DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(st.since)) else "–",
-                        "Connected at", Modifier.weight(1f),
+                    Stat(if (connected) formatDuration(now - st!!.since) else "–", "Uptime", Modifier.weight(1f))
+                    Stat(if (connected) formatBytes(st!!.sent) else "–", "↑ Sent", Modifier.weight(1f))
+                    Stat(if (connected) formatBytes(st!!.received) else "–", "↓ Received", Modifier.weight(1f))
+                }
+                if (connected) {
+                    Text(
+                        "Traffic on this connection, counted since it connected.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            SectionCard("Route") {
+            if (hops.isNotEmpty()) SectionCard("Route") {
                 RouteChips(hops + p.displayName, okCount = if (p.active) st?.hopsOk ?: 0 else -1)
             }
 
-            SectionCard("Forwards") {
-                if (p.forwards.isEmpty()) Text("No forwards", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (p.forwards.isNotEmpty()) SectionCard("Forwards") {
                 p.forwards.forEachIndexed { i, f ->
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     val fs = st?.forwards?.get(f.id)
@@ -130,20 +138,6 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 }
             }
 
-            val alias = "${p.host}:${p.port}"
-            val keys = Store.knownHostsFor(alias)
-            SectionCard("Server identity", action = {
-                if (keys.isNotEmpty()) TextButton(onClick = { Store.forgetHost(alias) }) { Text("Forget") }
-            }) {
-                if (keys.isEmpty()) {
-                    Text("Not seen yet. The key is trusted on the first connection.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                keys.forEach { (k, v) ->
-                    Text(k.substringAfter('|'), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(KeyTools.fingerprintOfBase64(v), fontFamily = Mono, fontSize = 12.sp)
-                }
-            }
-
             if (!st?.lastError.isNullOrBlank()) {
                 SectionCard("Last problem") { Text(st!!.lastError, fontSize = 14.sp) }
             }
@@ -165,6 +159,33 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                     onClick = { connect(p) },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("Connect") }
+            }
+            AdvancedSection(
+                title = "Connection details",
+                summary = "Reconnects, server identity",
+                expanded = detailsOpen,
+                onExpandedChange = { detailsOpen = it },
+            ) {
+                Row {
+                    Stat("${st?.reconnects ?: 0}", "Reconnects", Modifier.weight(1f))
+                    Stat(
+                        if (connected) DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(st!!.since)) else "–",
+                        "Connected at", Modifier.weight(1f),
+                    )
+                }
+                val alias = "${p.host}:${p.port}"
+                val keys = Store.knownHostsFor(alias)
+                SectionCard("Server identity", action = {
+                    if (keys.isNotEmpty()) TextButton(onClick = { Store.forgetHost(alias) }) { Text("Forget") }
+                }) {
+                    if (keys.isEmpty()) {
+                        Text("Not seen yet. The key is trusted on the first connection.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    keys.forEach { (k, v) ->
+                        Text(k.substringAfter('|'), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(KeyTools.fingerprintOfBase64(v), fontFamily = Mono, fontSize = 12.sp)
+                    }
+                }
             }
             Spacer(Modifier.height(24.dp))
         }

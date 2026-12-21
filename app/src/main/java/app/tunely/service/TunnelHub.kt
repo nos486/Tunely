@@ -18,6 +18,9 @@ data class TunnelStatus(
     val hops: List<String> = emptyList(),
     val hopsOk: Int = 0,
     val lastError: String = "",
+    /** Bytes sent and received on the current connection. Reset on every reconnect. */
+    val sent: Long = 0,
+    val received: Long = 0,
 )
 
 data class HostKeyAlert(
