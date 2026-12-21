@@ -175,7 +175,9 @@ fun StartMini(closed: Boolean, onStart: (vpn: Boolean) -> Unit) {
 
 @Composable
 fun ModeChip(vpn: Boolean, st: TunnelStatus?) {
-    Tag(modeLabel(vpn, st), tone = if (vpn) Tone.Solid else Tone.Accent, mono = !vpn)
+    // Short, so a row keeps its room for the name: "VPN" or "Proxy :10808".
+    val port = st?.proxyPort?.takeIf { it > 0 }
+    Tag(if (vpn) "VPN" else "Proxy" + (port?.let { " :$it" } ?: ""), tone = if (vpn) Tone.Solid else Tone.Accent)
 }
 
 @Composable
