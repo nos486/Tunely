@@ -128,6 +128,11 @@ object VpnBridge {
         main.post { service?.shutdown() }
     }
 
+    /** The DNS route changed between the far end and the global DNS server: rebuild the VPN to switch. */
+    fun reloadDns() {
+        main.post { service?.reload() }
+    }
+
     /** Is [port] still the SOCKS port of the current owner? Stale start requests are ignored. */
     @Synchronized
     fun wants(port: Int): Boolean = owner != null && socksPort == port

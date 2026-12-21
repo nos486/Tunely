@@ -14,6 +14,9 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
   - **SOCKS5 on server** (reverse dynamic, like `ssh -R 1080`): server clients exit through the phone's network
   - **SOCKS5 on phone** (`-D`): phone apps exit through the server
 - **VPN**: the Android VPN sends every app's traffic into the chain. DNS is resolved at the far end too. When the VPN connection is SSH, only TCP goes through (SSH carries no UDP); when it is V2Ray, UDP works too
+- **Global DNS server** (Settings → DNS server): pick which way the VPN's DNS goes. By default the far end of the chain resolves names. Or use your own servers, asked **through the whole chain**, **through the first connection only**, or **directly** from the phone's network outside the VPN. Servers can be plain DNS (`1.1.1.1`, `tcp://1.1.1.1`), DNS over HTTPS (`https://cloudflare-dns.com/dns-query`) or DNS over TLS (`tls://dns.google`), tried in order; answers are cached for their TTL. A test on the same screen looks a name up with the settings you entered
+- **Test all**: one tap on the home screen checks every connection directly from the phone (V2Ray: a real request through the server; SSH: sign in and close) and shows the delay or the error on each row
+- Tapping a connection opens its settings, with Status and Delete at the top
 - Jump hosts (like `ssh -J a,b`): connect through other saved servers in order
 - Always on: foreground service, keepalive, reconnect with backoff, instant reconnect on network change, start on boot, a 15-minute watchdog, Quick Settings tile
 - Host key check: trusted on first use, blocked if it changes

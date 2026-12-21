@@ -51,7 +51,7 @@ import kotlinx.coroutines.withContext
 
 /** Add or edit a V2Ray connection: paste a share link, name it, choose VPN. */
 @Composable
-fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
+fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetails: (String) -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -110,7 +110,9 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(if (isNew) "New V2Ray connection" else p.displayName, onBack) {
-                PrimaryButton(onClick = { save() }) { Text("Save") }
+                EditorActions(isNew, onStatus = { onDetails(p.id) }, onDelete = { confirmDelete = true }) {
+                    PrimaryButton(onClick = { save() }) { Text("Save") }
+                }
             }
         },
     ) { pad ->
@@ -122,6 +124,7 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 .padding(horizontal = Ds.screen, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(Ds.gapL),
         ) {
+            if (!isNew) RunningStrip(p.id) { onDetails(p.id) }
             error?.let { Note(it, Tone.Bad) }
 
             SectionCard("V2Ray link", action = {
@@ -179,11 +182,6 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (testing) "Testing…" else "Test connection") }
 
-            if (!isNew) {
-                GhostButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Delete connection", color = MaterialTheme.colorScheme.error)
-                }
-            }
             Spacer(Modifier.height(24.dp))
         }
     }

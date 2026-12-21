@@ -211,6 +211,12 @@ object Store {
         save(v.copy(knownHosts = v.knownHosts.filterKeys { !it.startsWith("$alias|") }))
     }
 
+    @Synchronized
+    fun setDns(dns: DnsSettings) {
+        val v = _vault.value
+        save(v.copy(dns = dns))
+    }
+
     fun setTheme(mode: Int) {
         theme.value = mode
         prefs.edit().putInt("theme", mode).apply()

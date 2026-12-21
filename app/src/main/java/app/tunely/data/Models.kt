@@ -118,4 +118,30 @@ data class Vault(
     val lastChain: List<ChainEntry> = emptyList(),
     /** "host:port|key-type" -> base64 host key blob */
     val knownHosts: Map<String, String> = emptyMap(),
+    /** The global DNS server used while a connection runs as VPN. */
+    val dns: DnsSettings = DnsSettings(),
+)
+
+/**
+ * Which way the VPN's DNS questions go.
+ *
+ * REMOTE     The far end of the chain resolves names (hev's mapped DNS). No DNS server of ours.
+ * TUNNEL     Our DNS servers, asked through the whole chain (the VPN connection's proxy).
+ * FIRST_HOP  Our DNS servers, asked through the first connection of the chain only.
+ * DIRECT     Our DNS servers, asked from the phone's own network, outside the VPN.
+ */
+@Serializable
+enum class DnsRoute { REMOTE, TUNNEL, FIRST_HOP, DIRECT }
+
+@Serializable
+data class DnsSettings(
+    val route: DnsRoute = DnsRoute.REMOTE,
+    /**
+     * Servers to ask, in order; the next one is tried if one fails. Each is one of:
+     * 1.1.1.1 or 1.1.1.1:53 (plain DNS), tcp://1.1.1.1 (plain DNS over TCP),
+     * https://cloudflare-dns.com/dns-query (DoH), tls://dns.google or tls://dns.google:853 (DoT).
+     */
+    val servers: List<String> = listOf("https://cloudflare-dns.com/dns-query", "tls://dns.google"),
+    /** Keep answers for their TTL, so a name is asked once. */
+    val cache: Boolean = true,
 )

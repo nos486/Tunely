@@ -62,6 +62,14 @@ class LogicTest {
     }
 
     @Test
+    fun vpnConfigWithoutMappedDnsWhenTheGlobalDnsServerIsOn() {
+        val y = VpnConfig.yaml(41234, mapDns = false)
+        assertTrue(y.contains("  port: 41234\n  address: 127.0.0.1\n  udp: 'udp'\nmisc:"))
+        assertTrue(!y.contains("mapdns"))
+        assertTrue(y.lines().none { it.startsWith("|") })
+    }
+
+    @Test
     fun bytesAreFormattedShort() {
         assertEquals("0 B", formatBytes(0))
         assertEquals("812 B", formatBytes(812))

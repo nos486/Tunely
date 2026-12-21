@@ -47,17 +47,29 @@ import app.tunely.R
 import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.Store
+import app.tunely.service.ConnectionTests
 import app.tunely.service.Phase
+import app.tunely.service.TestResult
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.formatBytes
 
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(
+    /** Opens a connection's settings. */
+    onOpen: (String) -> Unit,
+    /** Opens a running connection's status page. */
+    onDetails: (String) -> Unit,
+    onAdd: (Kind) -> Unit,
+    onLogs: () -> Unit,
+    onSettings: () -> Unit,
+) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
+    val tests by ConnectionTests.results.collectAsState()
+    val testing by ConnectionTests.running.collectAsState()
     val connect = rememberConnect()
     val now = rememberNow()
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -105,7 +117,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
                 ChainCard(
                     entries = chain,
                     statuses = statuses,
-                    onOpen = onOpen,
+                    onOpen = onDetails,
                     onStopAll = { TunnelService.send(ctx, TunnelService.ACTION_STOP_ALL) },
                 )
             }
@@ -119,10 +131,17 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
             }
             if (vault.profiles.isEmpty()) item { EmptyState { addOpen = true } }
             if (vault.profiles.isNotEmpty()) item {
-                Row(Modifier.padding(start = 4.dp, top = 6.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Caption("Connections")
                     Spacer(Modifier.width(6.dp))
                     Caption("${vault.profiles.size}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                    Spacer(Modifier.weight(1f))
+                    if (tests.isNotEmpty() && !testing) {
+                        GhostButton(onClick = { ConnectionTests.clear() }) { Text("Clear") }
+                    }
+                    GhostButton(onClick = { ConnectionTests.runAll(ctx) }, enabled = !testing) {
+                        Text(if (testing) "Testing…" else "Test all")
+                    }
                 }
             }
             items(vault.profiles, key = { it.id }) { p ->
@@ -135,6 +154,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
                     position = index,
                     entryVpn = chain.getOrNull(index)?.first?.vpn == true,
                     closed = closed,
+                    test = tests[p.id],
                     onClick = { onOpen(p.id) },
                     onStart = { vpn -> connect(p, vpn) },
                     onStop = {
@@ -255,6 +275,8 @@ private fun ProfileRow(
     position: Int,
     entryVpn: Boolean,
     closed: Boolean,
+    /** The last "Test all" result for this connection, if any. */
+    test: TestResult?,
     onClick: () -> Unit,
     onStart: (vpn: Boolean) -> Unit,
     onStop: () -> Unit,
@@ -281,6 +303,12 @@ private fun ProfileRow(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Tag(p.kindLabel())
+                    when (test) {
+                        TestResult.Running -> Tag("…", mono = true)
+                        is TestResult.Ok -> Tag("${test.ms} ms", Tone.Good, mono = true)
+                        is TestResult.Failed -> Tag("failed", Tone.Bad)
+                        null -> {}
+                    }
                 }
                 Text(
                     if (hopNames.isEmpty()) p.address else "${p.address}  via ${hopNames.joinToString(" › ")}",
@@ -317,6 +345,8 @@ private fun ProfileRow(
                     )
                 }
             }
+        } else if (test is TestResult.Failed) {
+            Text("Test: ${test.message}", color = StatusColors.Bad, fontSize = Ds.textMeta, maxLines = 2, overflow = TextOverflow.Ellipsis)
         } else if (st?.phase == Phase.ERROR) {
             Text(st.message, color = StatusColors.Bad, fontSize = Ds.textMeta, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

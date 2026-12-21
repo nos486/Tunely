@@ -36,6 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tunely.BuildConfig
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.rotate
+import app.tunely.data.DnsRoute
+import app.tunely.data.DnsSettings
 import app.tunely.data.ShareLinks
 import app.tunely.data.Store
 import app.tunely.update.UpdateController
@@ -53,7 +58,7 @@ sudo systemctl restart ssh
 sudo ufw allow 8080/tcp   # if the port must be public"""
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
     val ctx = LocalContext.current
     val theme by Store.theme.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
@@ -95,6 +100,16 @@ fun SettingsScreen(onBack: () -> Unit) {
             Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = Ds.screen),
             verticalArrangement = Arrangement.spacedBy(Ds.gapL),
         ) {
+            val dns by Store.vault.collectAsState()
+            Panel(onClick = onDns, spacing = 1.dp) {
+                ListRow(
+                    "DNS server",
+                    dnsSummary(dns.dns),
+                    leading = { Icon(TnIcons.Globe, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+                    trailing = { Icon(TnIcons.ChevronDown, null, modifier = Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                )
+            }
+
             SectionCard("Keep running") {
                 CheckRow(
                     ok = notifOk, title = "Notifications",
@@ -155,6 +170,18 @@ fun SettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+private fun dnsSummary(d: DnsSettings): String {
+    val way = when (d.route) {
+        DnsRoute.REMOTE -> return "Names are resolved at the far end of the chain"
+        DnsRoute.TUNNEL -> "through the whole chain"
+        DnsRoute.FIRST_HOP -> "through the first connection"
+        DnsRoute.DIRECT -> "direct, outside the VPN"
+    }
+    val first = d.servers.firstOrNull().orEmpty()
+    val more = if (d.servers.size > 1) " +${d.servers.size - 1}" else ""
+    return "$first$more, $way"
 }
 
 @Composable
