@@ -61,8 +61,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp out/*.apk out/tunely-debug.apk
+          # The app reads this to know whether a newer build is out (Settings > Updates).
+          printf '{"versionCode":%s,"versionName":"0.1.%s-%s","sha":"%s"}\n' \
+            "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$GITHUB_SHA" > out/version.json
           gh release delete debug --yes --cleanup-tag || true
-          gh release create debug out/tunely-debug.apk \
+          gh release create debug out/tunely-debug.apk out/version.json \
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "Debug build #${GITHUB_RUN_NUMBER}" \

@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -27,6 +28,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,6 +45,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tunely.BuildConfig
 import app.tunely.data.Store
+import app.tunely.update.UpdateController
+import app.tunely.update.UpdateState
+import app.tunely.update.Updater
 
 private const val SERVER_HELP = """# /etc/ssh/sshd_config on the server
 GatewayPorts clientspecified
@@ -137,6 +142,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
+            if (Updater.supported) UpdateSection()
+
             SectionCard("About") {
                 Text("Tunely", fontWeight = FontWeight.SemiBold)
                 Text("${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE}", fontFamily = Mono, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -151,6 +158,44 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun UpdateSection() {
+    val ctx = LocalContext.current
+    val state by UpdateController.state.collectAsState()
+    LaunchedEffect(Unit) { UpdateController.checkIfIdle() }
+
+    fun label(r: Updater.Remote) = r.versionName.ifBlank { "build ${r.versionCode}" }
+
+    SectionCard("Updates") {
+        when (val s = state) {
+            UpdateState.Idle -> ActionRow("Check for updates", "Latest test build on GitHub", "Check") { UpdateController.check() }
+            UpdateState.Checking -> {
+                Text("Checking GitHub…", fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            is UpdateState.UpToDate -> ActionRow("You're up to date", "Newest on GitHub: ${label(s.remote)}", "Check again") { UpdateController.check() }
+            is UpdateState.Available -> ActionRow("Update available", label(s.remote), "Update") { UpdateController.download(ctx, s.remote) }
+            is UpdateState.Downloading -> {
+                Text("Downloading ${label(s.remote)}", fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                if (s.progress < 0f) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
+            }
+            is UpdateState.Ready -> ActionRow(
+                "Ready to install", "${label(s.remote)}. Your servers and settings are kept.", "Install",
+            ) { UpdateController.install(ctx) }
+            is UpdateState.Failed -> ActionRow(
+                "Update failed", s.message, "Retry",
+            ) { if (s.remote != null) UpdateController.download(ctx, s.remote) else UpdateController.check() }
+        }
+        if (!Updater.canInstall(ctx)) {
+            Text(
+                "The first time, Android asks you to let Tunely install apps. Turn it on, come back, and tap Install.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
