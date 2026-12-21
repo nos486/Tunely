@@ -5,6 +5,7 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
 ## Features
 
 - **V2Ray connections**: paste a `vless://`, `vmess://`, `trojan://` or `ss://` link (TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, mKCP; TLS and REALITY). Runs on [Xray-core](https://github.com/XTLS/Xray-core). With VPN on, every app goes through it, UDP included. A real ping through the server is checked every 30 seconds, and the core restarts if the server stops answering
+- **Proxy or VPN, stacked in a chain**: start any connection as **Proxy** or as **VPN**. Each one started as Proxy offers a SOCKS5 proxy on `127.0.0.1` (for other apps too), and the next connection you start goes through it: for example SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2Ray B (VPN, through V2Ray A). A connection started as VPN carries the whole phone and closes the chain until it stops. Stopping a connection stops the ones on top of it. After a reboot the chain comes back up to the first connection without "Start on boot"
 - Servers with password or SSH key login (OpenSSH, PEM, PKCS#8; RSA, ECDSA, Ed25519), optional passphrase
 - Generate an Ed25519 key on the phone and copy the public key for `authorized_keys`
 - Four kinds of forward per server
@@ -12,11 +13,12 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
   - **Phone → server** (`-L`): a port on the phone reaches something next to the server
   - **SOCKS5 on server** (reverse dynamic, like `ssh -R 1080`): server clients exit through the phone's network
   - **SOCKS5 on phone** (`-D`): phone apps exit through the server
-- **VPN mode** (per server): when the server connects, Tunely also starts an Android VPN so every app's traffic leaves from the server. DNS is resolved on the server too. Only TCP goes through (SSH carries no UDP), so apps that need UDP fall back to TCP or fail while the VPN is on
+- **VPN**: the Android VPN sends every app's traffic into the chain. DNS is resolved at the far end too. When the VPN connection is SSH, only TCP goes through (SSH carries no UDP); when it is V2Ray, UDP works too
 - Jump hosts (like `ssh -J a,b`): connect through other saved servers in order
 - Always on: foreground service, keepalive, reconnect with backoff, instant reconnect on network change, start on boot, a 15-minute watchdog, Quick Settings tile
 - Host key check: trusted on first use, blocked if it changes
-- Logs screen, profile export/import (secrets left out), light and dark theme
+- **Export and import**: every connection, SSH or V2Ray, exports as one `tunely://` link (copy or share it from the connection's page, or export all to a file). Add → Import from clipboard takes Tunely links, V2Ray links and base64 subscription lists. Links include passwords, keys and V2Ray links, so keep them private
+- Logs screen, light and dark theme
 - Passwords and keys are encrypted with a key held in Android Keystore and excluded from backups
 
 ## Get a build

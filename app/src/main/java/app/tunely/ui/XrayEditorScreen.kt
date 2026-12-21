@@ -42,7 +42,10 @@ import androidx.compose.ui.unit.sp
 import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.Store
+import app.tunely.service.TunnelHub
+import app.tunely.service.TunnelRunner
 import app.tunely.service.TunnelService
+import app.tunely.service.XrayLink
 import app.tunely.xray.XrayEngine
 import app.tunely.xray.XrayLinks
 import app.tunely.xray.XrayNode
@@ -56,10 +59,9 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val askVpn = rememberVpnConsent()
     val isNew = id == null || Store.profile(id) == null
 
-    var p by remember(id) { mutableStateOf(Store.profile(id) ?: Profile(kind = Kind.XRAY, vpn = true)) }
+    var p by remember(id) { mutableStateOf(Store.profile(id) ?: Profile(kind = Kind.XRAY)) }
     var link by remember(id) {
         // A new connection starts with the link on the clipboard, if there is one.
         val clip = if (isNew) clipboard.getText()?.text?.trim().orEmpty() else ""
@@ -70,6 +72,7 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     var testResult by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var advancedOpen by remember(id) { mutableStateOf(false) }
+    var proxyPortText by remember(id) { mutableStateOf(if (p.proxyPort > 0) p.proxyPort.toString() else "") }
 
     val parsed: Result<XrayNode>? = remember(link) {
         if (link.isBlank()) null else runCatching { XrayLinks.parse(link) }
@@ -81,8 +84,10 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
 
     fun current(): Profile? {
         val node = parsed?.getOrNull()
+        val proxyPort = proxyPortText.toIntOrNull() ?: 0
         error = when {
             link.isBlank() -> "Paste a V2Ray link"
+            proxyPort != 0 && proxyPort !in 1024..65535 -> "Proxy port must be between 1024 and 65535 (Advanced settings)"
             node == null -> parsed?.exceptionOrNull()?.message ?: "The link could not be read"
             else -> null
         }
@@ -90,13 +95,16 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
         return p.copy(
             name = p.name.trim().ifBlank { node.name.ifBlank { node.host } }.take(60),
             xrayLink = link.trim(),
+            proxyPort = proxyPort,
             host = node.host,
             port = node.port,
         )
     }
 
     fun save() {
-        val final = current() ?: return
+        val final = current()
+        if (error?.contains("Advanced settings") == true) advancedOpen = true
+        if (final == null) return
         Store.upsert(final)
         if (final.active) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
         onBack()
@@ -152,37 +160,27 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                     p.name, { p = p.copy(name = it) }, label = { Text("Name") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                SwitchRow(
-                    "Use as VPN",
-                    "Send every app's traffic through this server while connected",
-                    p.vpn,
-                ) {
-                    p = p.copy(vpn = it)
-                    if (it) askVpn()
-                }
+
             }
 
             AdvancedSection(
-                summary = if (p.autoStart) "Start on boot" else "No start on boot",
+                summary = listOfNotNull(
+                    if (p.autoStart) "Start on boot" else "No start on boot",
+                    proxyPortText.takeIf { it.isNotBlank() }?.let { "proxy port $it" },
+                ).joinToString(" · "),
                 expanded = advancedOpen,
                 onExpandedChange = { advancedOpen = it },
             ) {
                 SwitchRow("Start on boot", "Connect after the phone restarts", p.autoStart) { p = p.copy(autoStart = it) }
+                ProxyPortField(proxyPortText) { proxyPortText = it }
             }
 
             OutlinedButton(
                 onClick = {
-                    val node = current()?.let { parsed?.getOrNull() } ?: return@OutlinedButton
+                    val draft = current() ?: return@OutlinedButton
                     testing = true
                     scope.launch {
-                        testResult = withContext(Dispatchers.IO) {
-                            try {
-                                val ms = XrayEngine.measure(ctx, node)
-                                "✓ The server answered in $ms ms."
-                            } catch (e: Throwable) {
-                                "✗ No answer through this server.\n\n${e.message ?: e.javaClass.simpleName}"
-                            }
-                        }
+                        testResult = withContext(Dispatchers.IO) { runXrayTest(ctx, draft) }
                         testing = false
                     }
                 },
@@ -225,6 +223,26 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * One-off: start Xray for this link, measure a real delay, stop. If the chain is running and open
+ * (its last connection is a proxy), the test goes through it, like starting this connection would.
+ */
+private fun runXrayTest(ctx: android.content.Context, p: Profile): String {
+    val top = Store.chain.lastOrNull()?.takeIf { !it.vpn && it.id != p.id }
+    val viaPort = top?.let { TunnelHub.get(it.id)?.proxyPort } ?: 0
+    val link = XrayLink(ctx, p, XrayEngine.freePort(), viaPort)
+    return try {
+        link.connect()
+        val route = if (viaPort > 0) " through ${Store.profile(top?.id)?.displayName}" else ""
+        if (link.latencyMs >= 0) "✓ The server answered in ${link.latencyMs} ms$route."
+        else "✗ Xray started$route, but no answer through the V2Ray server.\n\n${link.lastProbeError.orEmpty()}"
+    } catch (e: Throwable) {
+        "✗ ${TunnelRunner.friendly(e)}"
+    } finally {
+        link.close()
     }
 }
 

@@ -9,6 +9,7 @@ import app.tunely.service.ForwardStatus
 import app.tunely.service.Link
 import app.tunely.vpn.VpnUpstream
 import com.jcraft.jsch.JSch
+import com.jcraft.jsch.ProxySOCKS5
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.UIKeyboardInteractive
 import com.jcraft.jsch.UserInfo
@@ -29,11 +30,13 @@ object JschSetup {
 
 /**
  * One connection attempt: through every jump host in [chain] (like ssh -J), then the forwards.
- * The last item of [chain] is the target server.
+ * The last item of [chain] is the target server. With [viaSocksPort], the first hop is reached
+ * through that SOCKS5 proxy on 127.0.0.1 (the connection below this one in the running chain).
  */
 class TunnelSession(
     private val profile: Profile,
     private val chain: List<Profile>,
+    private val viaSocksPort: Int = 0,
     private val onHop: (Int) -> Unit = {},
 ) : Link {
     private val sessions = mutableListOf<Session>()
@@ -61,7 +64,10 @@ class TunnelSession(
             val viaPort = via
             val s = if (viaPort == null) jsch.getSession(hop.username, hop.host, hop.port)
             else jsch.getSession(hop.username, "127.0.0.1", viaPort)
-            if (index == 0) s.setSocketFactory(CountingSocketFactory(traffic, timeoutMs))
+            if (index == 0) {
+                s.setSocketFactory(CountingSocketFactory(traffic, timeoutMs))
+                if (viaSocksPort > 0) s.setProxy(ProxySOCKS5("127.0.0.1", viaSocksPort))
+            }
             s.setHostKeyAlias(alias)
             s.setHostKeyRepository(TofuHostKeyRepository(alias, profile))
             s.setConfig("StrictHostKeyChecking", "yes")

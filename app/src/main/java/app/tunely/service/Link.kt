@@ -25,8 +25,13 @@ interface Link {
 }
 
 /**
- * A V2Ray profile: Xray-core with a SOCKS5 inbound on [socksPort]. The port is chosen once per
- * runner, so the VPN keeps pointing at it across reconnects.
+ * A V2Ray profile: Xray-core with a SOCKS5 inbound on [socksPort], which is also this connection's
+ * proxy for the next connection in the chain. The port stays the same across reconnects, so the
+ * VPN and the connections on top keep pointing at it.
+ *
+ * With [viaSocksPort], Xray reaches the V2Ray server through that SOCKS5 proxy on 127.0.0.1: the
+ * connection below this one in the chain (an SSH tunnel or another V2Ray), so the V2Ray server only
+ * has to be reachable from there.
  *
  * Xray has no session that can drop, so a background probe measures the real delay every 30 s;
  * three failures in a row count as a lost connection and the runner restarts the core.
@@ -35,16 +40,20 @@ class XrayLink(
     ctx: Context,
     private val profile: Profile,
     socksPort: Int,
-    private val onLatency: (Long) -> Unit,
+    private val viaSocksPort: Int = 0,
+    private val onLatency: (Long) -> Unit = {},
 ) : Link {
     private val xray = XraySession(ctx, profile, socksPort)
     @Volatile private var failures = 0
     @Volatile private var closed = false
     @Volatile override var latencyMs: Long = -1
         private set
+    /** Why the last probe failed, or null if it answered. */
+    @Volatile var lastProbeError: String? = null
+        private set
 
     override fun connect() {
-        xray.start()
+        xray.start(listOf(profile), viaSocksPort)
         // The first probe tells the user right away whether the server answers.
         probe()
         thread(isDaemon = true, name = "xray-probe-${profile.id}") {
@@ -65,11 +74,13 @@ class XrayLink(
             if (failures > 0) LogBus.ok(profile, "Server answers again ($ms ms)")
             failures = 0
             latencyMs = ms
+            lastProbeError = null
             onLatency(ms)
         } catch (e: Exception) {
             if (closed) return
             failures++
             latencyMs = -1
+            lastProbeError = e.message ?: e.javaClass.simpleName
             onLatency(-1)
             LogBus.w(profile, "No answer through the server (${failures}/3): ${e.message?.take(200)}")
         }

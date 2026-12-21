@@ -82,10 +82,12 @@ data class Profile(
     val autoStart: Boolean = true,
     val keepAliveSec: Int = 15,
     val compression: Boolean = false,
-    /** Also bring up an Android VPN while connected, so every app's traffic leaves from the server. */
+    /** The mode last used to start this connection (true: VPN, false: proxy). Only a default for the UI. */
     val vpn: Boolean = false,
-    /** True while the user wants this tunnel up. */
+    /** True while this connection is in the running chain ([Vault.chain]). */
     val active: Boolean = false,
+    /** Port of this connection's SOCKS5 proxy on 127.0.0.1 while it runs; 0 picks a free one. */
+    val proxyPort: Int = 0,
     /** XRAY: the share link (vless://, vmess://, trojan://, ss://). host and port are copied from it. */
     val xrayLink: String = "",
 ) {
@@ -96,9 +98,24 @@ data class Profile(
     val displayName: String get() = name.ifBlank { host }
 }
 
+/**
+ * One running connection in the chain. Connections are stacked in the order they were started:
+ * each one connects through the one before it (its SOCKS5 proxy), and the first one connects
+ * directly. A connection started as VPN carries the phone's traffic and closes the chain.
+ */
+@Serializable
+data class ChainEntry(
+    val id: String,
+    val vpn: Boolean = false,
+)
+
 @Serializable
 data class Vault(
     val profiles: List<Profile> = emptyList(),
+    /** The running chain, first (direct) to last. Only the last entry can be a VPN. */
+    val chain: List<ChainEntry> = emptyList(),
+    /** The chain as it was before "Stop all", so the Quick Settings tile can bring it back. */
+    val lastChain: List<ChainEntry> = emptyList(),
     /** "host:port|key-type" -> base64 host key blob */
     val knownHosts: Map<String, String> = emptyMap(),
 )

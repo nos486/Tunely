@@ -23,6 +23,8 @@ data class TunnelStatus(
     val received: Long = 0,
     /** Last real delay through a V2Ray connection in ms; -1 if unknown or the server didn't answer. */
     val latencyMs: Long = -1,
+    /** The SOCKS5 proxy this connection offers on 127.0.0.1 while it runs (0 if not running). */
+    val proxyPort: Int = 0,
 )
 
 data class HostKeyAlert(

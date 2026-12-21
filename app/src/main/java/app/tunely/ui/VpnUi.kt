@@ -16,26 +16,26 @@ import app.tunely.data.Store
 import app.tunely.service.TunnelService
 
 /**
- * Connects a server. If its VPN is on and Android has not allowed Tunely's VPN yet,
- * asks first; the tunnel connects either way, without the VPN if the answer was no.
+ * Starts a connection on top of the running chain, as a proxy or as the VPN. For a VPN, asks
+ * Android's permission first if it is not given yet; if the answer is no, nothing starts.
  */
 @Composable
-fun rememberConnect(): (Profile) -> Unit {
+fun rememberConnect(): (Profile, Boolean) -> Unit {
     val ctx = LocalContext.current
     var pending by remember { mutableStateOf<String?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val id = pending ?: return@rememberLauncherForActivityResult
         pending = null
-        if (r.resultCode != Activity.RESULT_OK) LogBus.w(Store.profile(id), "VPN permission not given, connecting without VPN")
-        TunnelService.send(ctx, TunnelService.ACTION_START, id)
+        if (r.resultCode == Activity.RESULT_OK) TunnelService.start(ctx, id, vpn = true)
+        else LogBus.w(Store.profile(id), "VPN permission not given, so the VPN was not started")
     }
-    return { p ->
-        val ask = if (p.vpn) runCatching { VpnService.prepare(ctx) }.getOrNull() else null
+    return { p, vpn ->
+        val ask = if (vpn) runCatching { VpnService.prepare(ctx) }.getOrNull() else null
         if (ask != null) {
             pending = p.id
             launcher.launch(ask)
         } else {
-            TunnelService.send(ctx, TunnelService.ACTION_START, p.id)
+            TunnelService.start(ctx, p.id, vpn)
         }
     }
 }

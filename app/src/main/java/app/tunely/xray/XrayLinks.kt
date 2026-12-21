@@ -257,8 +257,8 @@ object XrayLinks {
 
     // ---- Xray config ----
 
-    /** The Xray outbound for [n], tagged [tag]. */
-    fun outbound(n: XrayNode, tag: String = "proxy"): JsonObject = buildJsonObject {
+    /** The Xray outbound for [n], tagged [tag]. With [dialerProxy], it connects through that outbound. */
+    fun outbound(n: XrayNode, tag: String = "proxy", dialerProxy: String? = null): JsonObject = buildJsonObject {
         put("tag", tag)
         put("protocol", n.protocol)
         putJsonObject("settings") {
@@ -306,10 +306,15 @@ object XrayLinks {
                 }
             }
         }
-        if (n.protocol != "shadowsocks") put("streamSettings", stream(n))
+        if (n.protocol != "shadowsocks") {
+            put("streamSettings", stream(n, dialerProxy))
+        } else if (dialerProxy != null) {
+            putJsonObject("streamSettings") { putJsonObject("sockopt") { put("dialerProxy", dialerProxy) } }
+        }
     }
 
-    private fun stream(n: XrayNode): JsonObject = buildJsonObject {
+    private fun stream(n: XrayNode, dialerProxy: String?): JsonObject = buildJsonObject {
+        if (dialerProxy != null) putJsonObject("sockopt") { put("dialerProxy", dialerProxy) }
         put("network", n.network)
         put("security", n.security)
         when (n.security) {
@@ -367,11 +372,25 @@ object XrayLinks {
 
     private fun strings(list: List<String>): JsonArray = buildJsonArray { list.forEach { add(JsonPrimitive(it.trim())) } }
 
+    /** Tag of the SOCKS outbound that reaches the connection below this one in the chain. */
+    const val SSH_TAG = "ssh"
+
     /**
      * A whole Xray config: a SOCKS5 proxy (TCP and UDP) on 127.0.0.1:[socksPort] whose traffic
      * leaves through [node]. Traffic counters are on, so the outbound's bytes can be read.
      */
-    fun config(node: XrayNode, socksPort: Int, logLevel: String = "warning"): String {
+    fun config(node: XrayNode, socksPort: Int, logLevel: String = "warning"): String =
+        config(listOf(node), socksPort, 0, logLevel)
+
+    /**
+     * Like the single-node config, but through a route: each node in [route] connects through the
+     * one before it (Xray's dialerProxy), and the last one carries the traffic. With [viaSocksPort],
+     * the first node connects through the SOCKS5 proxy on 127.0.0.1:[viaSocksPort], which is the
+     * connection below this one in the running chain (SSH or V2Ray), so V2Ray works over SSH. Only TCP reaches the server that way, which is all VLESS,
+     * VMess and Trojan need: they carry UDP inside their own stream.
+     */
+    fun config(route: List<XrayNode>, socksPort: Int, viaSocksPort: Int, logLevel: String = "warning"): String {
+        require(route.isNotEmpty())
         val root = buildJsonObject {
             putJsonObject("log") { put("loglevel", logLevel) }
             put("stats", JsonObject(emptyMap()))
@@ -395,7 +414,25 @@ object XrayLinks {
                 })
             }
             putJsonArray("outbounds") {
-                add(outbound(node, "proxy"))
+                // The first outbound is the default route, so the last hop goes first.
+                var previous: String? = if (viaSocksPort > 0) SSH_TAG else null
+                val outs = route.mapIndexed { i, node ->
+                    val tag = if (i == route.lastIndex) "proxy" else "hop${i + 1}"
+                    outbound(node, tag, previous).also { previous = tag }
+                }
+                outs.asReversed().forEach { add(it) }
+                if (viaSocksPort > 0) add(buildJsonObject {
+                    put("tag", SSH_TAG)
+                    put("protocol", "socks")
+                    putJsonObject("settings") {
+                        putJsonArray("servers") {
+                            add(buildJsonObject {
+                                put("address", "127.0.0.1")
+                                put("port", viaSocksPort)
+                            })
+                        }
+                    }
+                })
                 add(buildJsonObject {
                     put("tag", "direct")
                     put("protocol", "freedom")
@@ -405,8 +442,10 @@ object XrayLinks {
         return root.toString()
     }
 
-    /** The config used for a one-off delay test: no inbound, only the outbound. */
-    fun probeConfig(node: XrayNode): String = config(node, socksPort = 0).let { text ->
+    /** The config used for a one-off delay test: no inbound, only the outbounds. */
+    fun probeConfig(node: XrayNode): String = probeConfig(listOf(node), 0)
+
+    fun probeConfig(route: List<XrayNode>, viaSocksPort: Int): String = config(route, 0, viaSocksPort).let { text ->
         val o = json.parseToJsonElement(text).jsonObject
         JsonObject(o - "inbounds" + ("inbounds" to JsonArray(emptyList()))).toString()
     }

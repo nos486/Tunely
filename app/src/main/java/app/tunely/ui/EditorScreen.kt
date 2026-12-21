@@ -78,12 +78,12 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val askVpn = rememberVpnConsent()
     val isNew = id == null || Store.profile(id) == null
 
-    var p by remember(id) { mutableStateOf(Store.profile(id) ?: Profile(vpn = true)) }
+    var p by remember(id) { mutableStateOf(Store.profile(id) ?: Profile()) }
     var portText by remember(id) { mutableStateOf(p.port.toString()) }
     var keepAliveText by remember(id) { mutableStateOf(p.keepAliveSec.toString()) }
+    var proxyPortText by remember(id) { mutableStateOf(if (p.proxyPort > 0) p.proxyPort.toString() else "") }
     var error by remember { mutableStateOf<String?>(null) }
     var editingForward by remember { mutableStateOf<Forward?>(null) }
     var pasteOpen by remember { mutableStateOf(false) }
@@ -112,6 +112,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     fun current(): Profile = p.copy(
         port = portText.toIntOrNull() ?: -1,
         keepAliveSec = keepAliveText.toIntOrNull() ?: 15,
+        proxyPort = proxyPortText.toIntOrNull() ?: 0,
         name = p.name.trim(),
         host = p.host.trim(),
         username = p.username.trim(),
@@ -120,7 +121,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     fun save() {
         val final = current()
         error = validate(final)
-        if (error == FORWARD_CLASH) advancedOpen = true
+        if (error?.contains("Advanced settings") == true) advancedOpen = true
         if (error != null) return
         Store.upsert(final)
         if (final.active) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
@@ -218,19 +219,8 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 }
             }
 
-            SectionCard(null) {
-                SwitchRow(
-                    "Use as VPN",
-                    "Send every app's traffic through this server while connected",
-                    p.vpn,
-                ) {
-                    p = p.copy(vpn = it)
-                    if (it) askVpn()
-                }
-            }
-
             AdvancedSection(
-                summary = advancedSummary(p, keepAliveText),
+                summary = advancedSummary(p.copy(proxyPort = proxyPortText.toIntOrNull() ?: 0), keepAliveText),
                 expanded = advancedOpen,
                 onExpandedChange = { advancedOpen = it },
             ) {
@@ -264,6 +254,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    ProxyPortField(proxyPortText) { proxyPortText = it }
                 }
             }
 
@@ -271,7 +262,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 onClick = {
                     val final = current()
                     error = validate(final)
-                    if (error == FORWARD_CLASH) advancedOpen = true
+                    if (error?.contains("Advanced settings") == true) advancedOpen = true
                     if (error == null) {
                         testing = true
                         scope.launch {
@@ -523,6 +514,20 @@ fun TypeTag(f: Forward) {
     }
 }
 
+/** The port of this connection's SOCKS5 proxy on the phone. Blank: any free port. */
+@Composable
+fun ProxyPortField(text: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        text, { onChange(it.filter(Char::isDigit).take(5)) },
+        label = { Text("Proxy port on this phone") },
+        placeholder = { Text("Automatic") },
+        supportingText = { Text("Other apps and the next connection in the chain use 127.0.0.1 on this port. Leave blank for any free port") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
 @Composable
 fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -539,6 +544,7 @@ private fun validate(p: Profile): String? {
     if (p.host.isBlank()) return "Enter the host or IP"
     if (p.username.isBlank()) return "Enter the username"
     if (p.port !in 1..65535) return "Port must be between 1 and 65535"
+    if (p.proxyPort != 0 && p.proxyPort !in 1024..65535) return "Proxy port must be between 1024 and 65535 (Advanced settings)"
     if (p.authType == AuthType.KEY && p.privateKey.isBlank()) return "Add a private key, or switch to password"
     if (p.authType == AuthType.PASSWORD && p.password.isEmpty()) return "Enter the password"
     val dupes = p.forwards.filter { it.enabled }.groupBy { Triple(it.listensOnServer, it.bindHost, it.bindPort) }.filter { it.value.size > 1 }
@@ -558,6 +564,7 @@ private fun advancedSummary(p: Profile, keepAliveText: String): String {
         parts += if (on < p.forwards.size) "$count ($on on)" else count
     }
     if (!p.autoStart) parts += "no start on boot"
+    if (p.proxyPort > 0) parts += "proxy port ${p.proxyPort}"
     if (p.compression) parts += "compression"
     if (keepAliveText.toIntOrNull() != 15) parts += "keepalive ${keepAliveText.ifBlank { "?" }} s"
     return if (parts.isEmpty()) "Jump hosts, port forwards, keepalive" else parts.joinToString(" · ")
