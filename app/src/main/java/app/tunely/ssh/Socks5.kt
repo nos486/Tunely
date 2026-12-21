@@ -16,6 +16,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 
 /** Minimal SOCKS5 server side: no auth, CONNECT only. */
@@ -106,14 +107,18 @@ class LocalSocksServer(
     }
 
     private fun handle(client: Socket) {
+        var target = ""
         try {
+            client.tcpNoDelay = true
             val input = client.getInputStream()
             val out = client.getOutputStream()
             val req = Socks5.handshake(input, out) ?: run { client.close(); return }
+            target = "${req.host}:${req.port}"
             if (Net.blocked(req.host)) {
                 // IPv6 is off: refuse at once ("not allowed"), so the app falls back to IPv4.
                 Socks5.reply(out, 2)
                 client.close()
+                warn("SOCKS: $target refused because IPv6 is off in Settings")
                 return
             }
             val session = sessionFor()
@@ -125,13 +130,54 @@ class LocalSocksServer(
             val ch = session.openChannel("direct-tcpip") as ChannelDirectTCPIP
             ch.setHost(req.host)
             ch.setPort(req.port)
-            Socks5.replySuccess(out)
+            // Answer the client only once the server has opened the connection, so a refusal
+            // reaches it as a SOCKS error (and in the log) instead of a connection that just dies.
+            // Until then, anything the target sends first (a banner) waits behind the gate.
+            val gate = CountDownLatch(1)
             ch.setInputStream(input)
-            ch.setOutputStream(out)
-            ch.connect(10_000)
+            ch.setOutputStream(GatedOutputStream(out, gate))
+            try {
+                ch.connect(15_000)
+            } catch (e: Exception) {
+                runCatching { Socks5.reply(out, 5) }
+                client.close()
+                warn("SOCKS: the SSH server could not open $target: ${e.message ?: e.javaClass.simpleName}")
+                return
+            }
+            try {
+                synchronized(out) { Socks5.replySuccess(out) }
+            } catch (e: IOException) {
+                ch.disconnect()
+                throw e
+            } finally {
+                // Never leave the gate shut: JSch writes the target's data from its session thread.
+                gate.countDown()
+            }
         } catch (e: Exception) {
-            LogBus.w(profile, "SOCKS connection failed: ${e.message}")
+            warn("SOCKS connection${if (target.isEmpty()) "" else " to $target"} failed: ${e.message ?: e.javaClass.simpleName}")
             try { client.close() } catch (_: IOException) {}
+        }
+    }
+
+    private var windowStart = 0L
+    private var shown = 0
+    private var hidden = 0
+
+    /** Logs a failure, at most 5 a minute: a VPN can open many connections at once. */
+    @Synchronized
+    private fun warn(text: String) {
+        val now = System.currentTimeMillis()
+        if (now - windowStart > 60_000) {
+            if (hidden > 0) LogBus.w(profile, "SOCKS: $hidden more failure(s) in the last minute not shown")
+            windowStart = now
+            shown = 0
+            hidden = 0
+        }
+        if (shown < 5) {
+            shown++
+            LogBus.w(profile, text)
+        } else {
+            hidden++
         }
     }
 
@@ -139,6 +185,23 @@ class LocalSocksServer(
         running = false
         try { server?.close() } catch (_: IOException) {}
     }
+}
+
+/** Holds writes until [gate] opens, so the SOCKS reply goes out before any data from the target. */
+private class GatedOutputStream(private val out: OutputStream, private val gate: CountDownLatch) : OutputStream() {
+    override fun write(b: Int) {
+        gate.await()
+        synchronized(out) { out.write(b) }
+    }
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        gate.await()
+        synchronized(out) { out.write(b, off, len) }
+    }
+    override fun flush() {
+        gate.await()
+        synchronized(out) { out.flush() }
+    }
+    override fun close() = out.close()
 }
 
 /**

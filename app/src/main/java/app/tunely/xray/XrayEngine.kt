@@ -60,9 +60,10 @@ class XraySession(
     /**
      * Starts the core for [route]: V2Ray profiles in order, the last being [profile]. With
      * [viaSocksPort], the first one connects through that local SOCKS5 proxy (the connection below in the chain).
+     * With [firstHopIp], the first server is dialed at that address instead of by name.
      * Throws [XrayConfigException] for a link that can't work as written.
      */
-    fun start(route: List<Profile>, viaSocksPort: Int = 0) {
+    fun start(route: List<Profile>, viaSocksPort: Int = 0, firstHopIp: String? = null) {
         if (!XrayEngine.init(ctx)) {
             throw XrayConfigException("Xray could not load on this phone (${XrayEngine.loadError?.javaClass?.simpleName})")
         }
@@ -72,7 +73,7 @@ class XraySession(
             } catch (e: BadLinkException) {
                 throw XrayConfigException("${hop.displayName}: ${e.message ?: "the V2Ray link could not be read"}")
             }
-        }
+        }.let { n -> if (firstHopIp == null) n else listOf(n[0].dialing(firstHopIp)) + n.drop(1) }
         val config = XrayLinks.config(nodes, socksPort, viaSocksPort, ipv6 = Net.ipv6)
         val c = Libv2ray.newCoreController(object : CoreCallbackHandler {
             override fun startup(): Long = 0
