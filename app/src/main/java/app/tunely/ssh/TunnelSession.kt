@@ -6,6 +6,8 @@ import app.tunely.data.ForwardType
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.service.ForwardStatus
+import app.tunely.service.Link
+import app.tunely.vpn.VpnUpstream
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.UIKeyboardInteractive
@@ -33,15 +35,19 @@ class TunnelSession(
     private val profile: Profile,
     private val chain: List<Profile>,
     private val onHop: (Int) -> Unit = {},
-) {
+) : Link {
     private val sessions = mutableListOf<Session>()
     private val socksServers = mutableListOf<LocalSocksServer>()
     @Volatile private var closed = false
 
     /** Bytes over the network for this connection, counted on the socket to the first hop. */
     val traffic = TrafficCounter()
+    override val sent: Long get() = traffic.sent
+    override val received: Long get() = traffic.received
 
-    fun connect(timeoutMs: Int = 15_000) {
+    override fun connect() = connect(15_000)
+
+    fun connect(timeoutMs: Int) {
         var via: Int? = null
         for (index in chain.indices) {
             val hop = chain[index]
@@ -84,10 +90,10 @@ class TunnelSession(
         }
     }
 
-    fun startForwards(): Map<String, ForwardStatus> =
+    override fun startForwards(): Map<String, ForwardStatus> =
         profile.forwards.filter { it.enabled }.associate { it.id to startOne(it) }
 
-    fun retryFailed(current: Map<String, ForwardStatus>): Map<String, ForwardStatus> =
+    override fun retryFailed(current: Map<String, ForwardStatus>): Map<String, ForwardStatus> =
         current.mapValues { (id, st) ->
             if (st.ok) st else profile.forwards.firstOrNull { it.id == id }?.let { startOne(it) } ?: st
         }
@@ -123,9 +129,11 @@ class TunnelSession(
     /** The session to the target server (the last hop), once connected. */
     val target: Session? get() = sessions.lastOrNull()?.takeIf { !closed }
 
-    fun isAlive(): Boolean = !closed && sessions.isNotEmpty() && sessions.all { it.isConnected }
+    override fun vpnUpstream(): VpnUpstream? = target?.let { VpnUpstream.Ssh(it) }
 
-    fun close() {
+    override fun isAlive(): Boolean = !closed && sessions.isNotEmpty() && sessions.all { it.isConnected }
+
+    override fun close() {
         closed = true
         socksServers.forEach { runCatching { it.close() } }
         socksServers.clear()

@@ -1,4 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URI
+import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
@@ -10,6 +12,29 @@ plugins {
 // CI gives every build a higher versionCode so a new APK installs over the old one.
 val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 val shortSha = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
+
+// Xray-core for Android (AndroidLibXrayLite, LGPL-3.0), built by gomobile. It is ~60 MB, so it is
+// downloaded once into app/libs instead of being committed. Bump the tag and the hash together.
+val xrayLibTag = "v26.11.9"
+val xrayLibSha256 = "cdfef146218233a31a8b52c8b1016557730d3b63fc121d4c84cacea50e669155"
+val xrayLib = file("libs/libv2ray.aar")
+
+fun sha256(f: File): String =
+    MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+
+if (!xrayLib.exists() || sha256(xrayLib) != xrayLibSha256) {
+    val url = "https://github.com/2dust/AndroidLibXrayLite/releases/download/$xrayLibTag/libv2ray.aar"
+    logger.lifecycle("Downloading $url")
+    xrayLib.parentFile.mkdirs()
+    val tmp = File(xrayLib.path + ".part")
+    URI(url).toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+    val got = sha256(tmp)
+    if (got != xrayLibSha256) {
+        tmp.delete()
+        throw GradleException("libv2ray.aar checksum mismatch: expected $xrayLibSha256, got $got")
+    }
+    tmp.renameTo(xrayLib)
+}
 
 android {
     namespace = "app.tunely"
@@ -23,7 +48,8 @@ android {
         versionName = "0.1.$runNumber-$shortSha"
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            // 32-bit x86 is left out: only old emulators use it, and each ABI adds ~30 MB of Xray.
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
         }
         externalNativeBuild {
             ndkBuild {
@@ -83,6 +109,11 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        // Xray's geoip/geosite files (~27 MB). Not needed until routing rules use them.
+        ignoreAssetsPatterns += listOf("!geoip*.dat", "!geosite*.dat")
+    }
+
     packaging {
         resources {
             excludes += setOf(
@@ -122,6 +153,7 @@ dependencies {
     implementation(libs.bouncycastle)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(files("libs/libv2ray.aar"))
 
     testImplementation(libs.junit)
 }

@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tunely.data.Kind
 import app.tunely.data.Store
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
@@ -43,7 +44,8 @@ class MainActivity : ComponentActivity() {
 
 sealed interface Screen {
     data object Home : Screen
-    data class Edit(val id: String?) : Screen
+    /** Edit a saved connection, or add one of [kind] when [id] is null. */
+    data class Edit(val id: String?, val kind: Kind = Kind.SSH) : Screen
     data class Detail(val id: String) : Screen
     data object Logs : Screen
     data object Settings : Screen
@@ -59,18 +61,19 @@ fun AppRoot() {
     when (val s = stack.last()) {
         Screen.Home -> HomeScreen(
             onOpen = { go(Screen.Detail(it)) },
-            onAdd = { go(Screen.Edit(null)) },
+            onAdd = { kind -> go(Screen.Edit(null, kind)) },
             onLogs = { go(Screen.Logs) },
             onSettings = { go(Screen.Settings) },
         )
-        is Screen.Edit -> EditorScreen(
-            id = s.id,
-            onBack = back,
-            onDeleted = {
+        is Screen.Edit -> {
+            val onDeleted: () -> Unit = {
                 stack.clear()
                 stack.add(Screen.Home)
-            },
-        )
+            }
+            val isXray = Store.profile(s.id)?.isXray ?: (s.kind == Kind.XRAY)
+            if (isXray) XrayEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted)
+            else EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted)
+        }
         is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onEdit = { go(Screen.Edit(s.id)) })
         Screen.Logs -> LogsScreen(onBack = back)
         Screen.Settings -> SettingsScreen(onBack = back)

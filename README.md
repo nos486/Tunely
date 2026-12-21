@@ -1,9 +1,10 @@
 # Tunely
 
-An Android app that keeps SSH tunnels open around the clock: it connects in the background, reconnects when the network changes, and starts again after the phone reboots.
+An Android app that keeps SSH tunnels and V2Ray connections open around the clock: it connects in the background, reconnects when the network changes, and starts again after the phone reboots.
 
 ## Features
 
+- **V2Ray connections**: paste a `vless://`, `vmess://`, `trojan://` or `ss://` link (TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, mKCP; TLS and REALITY). Runs on [Xray-core](https://github.com/XTLS/Xray-core). With VPN on, every app goes through it, UDP included. A real ping through the server is checked every 30 seconds, and the core restarts if the server stops answering
 - Servers with password or SSH key login (OpenSSH, PEM, PKCS#8; RSA, ECDSA, Ed25519), optional passphrase
 - Generate an Ed25519 key on the phone and copy the public key for `authorized_keys`
 - Four kinds of forward per server
@@ -60,8 +61,10 @@ git submodule update --init --recursive
 ./gradlew assembleDebug
 ```
 
+The first build downloads Xray-core for Android ([AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite), LGPL-3.0) into `app/libs/` and checks its SHA-256. The version is pinned in `app/build.gradle.kts`.
+
 VPN mode uses [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (MIT), a submodule in `app/src/main/jni`, built by ndk-build.
 
 ## Tech
 
-Kotlin, Jetpack Compose (Material 3), [JSch (mwiede fork)](https://github.com/mwiede/jsch) with BouncyCastle, kotlinx.serialization, WorkManager. Min Android 8.0 (API 26).
+Kotlin, Jetpack Compose (Material 3), Xray-core, [JSch (mwiede fork)](https://github.com/mwiede/jsch) with BouncyCastle, kotlinx.serialization, WorkManager. Min Android 8.0 (API 26).

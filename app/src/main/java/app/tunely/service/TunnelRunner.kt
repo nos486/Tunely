@@ -7,6 +7,8 @@ import app.tunely.data.Store
 import app.tunely.ssh.TunnelSession
 import app.tunely.ssh.formatBytes
 import app.tunely.vpn.VpnBridge
+import app.tunely.xray.XrayConfigException
+import app.tunely.xray.XrayEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +46,9 @@ class TunnelRunner(
 ) {
     private var job: Job? = null
     private val kicks = Channel<Unit>(Channel.CONFLATED)
-    @Volatile private var current: TunnelSession? = null
+    @Volatile private var current: Link? = null
+    /** V2Ray: Xray's SOCKS port, kept for the runner's life so the VPN survives reconnects. */
+    private var xrayPort = 0
 
     fun start() {
         if (job?.isActive == true) return
@@ -89,11 +93,17 @@ class TunnelRunner(
             }
             LogBus.i(profile, "Connecting " + chain.joinToString(" → ") { it.address })
 
-            val session = TunnelSession(profile, chain) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
+            val session: Link = if (profile.isXray) {
+                if (xrayPort == 0) xrayPort = XrayEngine.freePort()
+                XrayLink(ctx, profile, xrayPort) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
+            } else {
+                TunnelSession(profile, chain) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
+            }
             current = session
             var kicked = false
             try {
                 runInterruptible { session.connect() }
+                if (profile.isXray) TunnelHub.update(profileId) { it.copy(hopsOk = 1) }
                 while (kicks.tryReceive().isSuccess) { /* drop kicks that came in while connecting */ }
                 var forwards = session.startForwards()
                 val connectedAt = System.currentTimeMillis()
@@ -101,7 +111,7 @@ class TunnelRunner(
                     it.copy(phase = Phase.CONNECTED, message = "", since = connectedAt, forwards = forwards, lastError = "")
                 }
                 LogBus.ok(profile, "Tunnel up, ${forwards.count { it.value.ok }} of ${forwards.size} forwards ready")
-                if (profile.vpn) VpnBridge.attach(ctx, profile, session.target)
+                if (profile.vpn) VpnBridge.attach(ctx, profile, session.vpnUpstream())
 
                 var lastRetry = connectedAt
                 while (true) {
@@ -114,8 +124,8 @@ class TunnelRunner(
                         LogBus.w(profile, "Connection lost")
                         break
                     }
-                    val sent = session.traffic.sent
-                    val received = session.traffic.received
+                    val sent = session.sent
+                    val received = session.received
                     TunnelHub.update(profileId) {
                         if (it.sent == sent && it.received == received) it else it.copy(sent = sent, received = received)
                     }
@@ -128,7 +138,7 @@ class TunnelRunner(
                         TunnelHub.update(profileId) { it.copy(forwards = snapshot) }
                     }
                 }
-                LogBus.i(profile, "This connection sent ${formatBytes(session.traffic.sent)}, received ${formatBytes(session.traffic.received)}")
+                LogBus.i(profile, "This connection sent ${formatBytes(session.sent)}, received ${formatBytes(session.received)}")
                 if (System.currentTimeMillis() - connectedAt > 60_000) attempt = 0
             } catch (e: CancellationException) {
                 throw e
@@ -185,6 +195,7 @@ class TunnelRunner(
         )
 
         fun isFatal(e: Throwable): Boolean {
+            if (e is XrayConfigException) return true
             var t: Throwable? = e
             while (t != null) {
                 val m = t.message.orEmpty()
@@ -198,6 +209,7 @@ class TunnelRunner(
             val m = e.message.orEmpty()
             val cause = e.cause
             return when {
+                e is XrayConfigException -> m
                 m.contains("Auth fail", true) || m.contains("Auth cancel", true) ||
                     m.contains("authentication failures", true) || m.contains("Permission denied", true) ->
                     "Login failed: check the username, password or key"

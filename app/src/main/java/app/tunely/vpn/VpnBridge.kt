@@ -23,12 +23,21 @@ data class VpnState(
     val problems: Map<String, String> = emptyMap(),
 )
 
+/** What the VPN sends apps' traffic into. */
+sealed interface VpnUpstream {
+    /** An SSH session: Tunely runs a private SOCKS5 server whose connections are SSH channels (TCP only). */
+    data class Ssh(val session: Session) : VpnUpstream
+    /** A SOCKS5 proxy already on 127.0.0.1, such as Xray's (TCP and UDP). Its port stays the same across reconnects. */
+    data class Socks(val port: Int) : VpnUpstream
+}
+
 /**
  * Ties a connected tunnel to the Android VPN.
  *
  * Apps' traffic goes: VPN interface → hev-socks5-tunnel → a private SOCKS5 server on 127.0.0.1 →
  * a direct-tcpip channel of the current SSH session. The SOCKS server and the VPN stay up while the
  * tunnel reconnects; connections made in that gap fail instead of leaking outside the tunnel.
+ * A V2Ray profile instead points the VPN straight at Xray's SOCKS port, which carries UDP too.
  */
 object VpnBridge {
     private val _state = MutableStateFlow(VpnState())
@@ -38,15 +47,17 @@ object VpnBridge {
     private var owner: String? = null
     @Volatile private var session: Session? = null
     private var socks: LocalSocksServer? = null
+    /** The SOCKS port the VPN engine uses: [socks]'s, or Xray's. */
+    private var socksPort = 0
     /** Profiles whose VPN the user or another VPN app turned off; not brought back until restarted. */
     private val revoked = mutableSetOf<String>()
 
     @Volatile var service: TunelyVpnService? = null
 
-    /** The tunnel of [profile] is connected with [s] as its server session. */
+    /** The tunnel of [profile] is connected; send the VPN's traffic into [upstream]. */
     @Synchronized
-    fun attach(ctx: Context, profile: Profile, s: Session?) {
-        if (s == null || profile.id in revoked) return
+    fun attach(ctx: Context, profile: Profile, upstream: VpnUpstream?) {
+        if (upstream == null || profile.id in revoked) return
         val holder = owner
         if (holder != null && holder != profile.id) {
             problem(profile, "VPN is already used by ${Store.profile(holder)?.displayName ?: "another server"}")
@@ -61,17 +72,29 @@ object VpnBridge {
             Notifier.alert(ctx, ("vpn" + profile.id).hashCode(), profile.displayName, "Tunely needs your OK to start the VPN. Open the app and connect the server again.")
             return
         }
-        session = s
-        if (holder == profile.id) return
-        val srv = LocalSocksServer("127.0.0.1", 0, profile) { session }
-        try {
-            srv.start()
-        } catch (e: Exception) {
-            session = null
-            problem(profile, "VPN could not start its local proxy: ${e.message}")
-            return
+        val port: Int
+        when (upstream) {
+            is VpnUpstream.Ssh -> {
+                session = upstream.session
+                if (holder == profile.id && socks != null) return
+                val srv = LocalSocksServer("127.0.0.1", 0, profile) { session }
+                try {
+                    srv.start()
+                } catch (e: Exception) {
+                    session = null
+                    problem(profile, "VPN could not start its local proxy: ${e.message}")
+                    return
+                }
+                socks = srv
+                port = srv.localPort
+            }
+            is VpnUpstream.Socks -> {
+                if (holder == profile.id && socksPort == upstream.port) return
+                if (holder == profile.id) dropOwner()
+                port = upstream.port
+            }
         }
-        socks = srv
+        socksPort = port
         owner = profile.id
         _state.value = _state.value.copy(ownerId = profile.id, up = false, problems = _state.value.problems - profile.id)
         LogBus.i(profile, "Starting VPN")
@@ -79,7 +102,7 @@ object VpnBridge {
             ctx.startService(
                 Intent(ctx, TunelyVpnService::class.java)
                     .setAction(TunelyVpnService.ACTION_UP)
-                    .putExtra(TunelyVpnService.EXTRA_PORT, srv.localPort)
+                    .putExtra(TunelyVpnService.EXTRA_PORT, port)
                     .putExtra(TunelyVpnService.EXTRA_NAME, profile.displayName),
             )
         } catch (e: Exception) {
@@ -107,7 +130,7 @@ object VpnBridge {
 
     /** Is [port] still the SOCKS port of the current owner? Stale start requests are ignored. */
     @Synchronized
-    fun wants(port: Int): Boolean = owner != null && socks?.localPort == port
+    fun wants(port: Int): Boolean = owner != null && socksPort == port
 
     @Synchronized
     fun onUp() {
@@ -138,6 +161,7 @@ object VpnBridge {
         session = null
         socks?.close()
         socks = null
+        socksPort = 0
         _state.value = _state.value.copy(ownerId = null, up = false)
     }
 
