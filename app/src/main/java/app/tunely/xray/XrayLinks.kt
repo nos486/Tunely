@@ -372,7 +372,7 @@ object XrayLinks {
 
     private fun strings(list: List<String>): JsonArray = buildJsonArray { list.forEach { add(JsonPrimitive(it.trim())) } }
 
-    /** Tag of the SOCKS outbound that reaches Tunely's SSH tunnel, when the route starts with SSH. */
+    /** Tag of the SOCKS outbound that reaches the connection below this one in the chain. */
     const val SSH_TAG = "ssh"
 
     /**
@@ -385,8 +385,8 @@ object XrayLinks {
     /**
      * Like the single-node config, but through a route: each node in [route] connects through the
      * one before it (Xray's dialerProxy), and the last one carries the traffic. With [viaSocksPort],
-     * the first node connects through the SOCKS5 proxy on 127.0.0.1:[viaSocksPort], which is an SSH
-     * tunnel, so V2Ray works over SSH. Only TCP reaches the server that way, which is all VLESS,
+     * the first node connects through the SOCKS5 proxy on 127.0.0.1:[viaSocksPort], which is the
+     * connection below this one in the running chain (SSH or V2Ray), so V2Ray works over SSH. Only TCP reaches the server that way, which is all VLESS,
      * VMess and Trojan need: they carry UDP inside their own stream.
      */
     fun config(route: List<XrayNode>, socksPort: Int, viaSocksPort: Int, logLevel: String = "warning"): String {

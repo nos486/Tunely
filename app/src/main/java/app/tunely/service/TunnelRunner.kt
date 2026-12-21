@@ -6,9 +6,10 @@ import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.ssh.TunnelSession
 import app.tunely.ssh.formatBytes
+import app.tunely.ssh.LocalSocksServer
 import app.tunely.vpn.VpnBridge
+import app.tunely.vpn.VpnUpstream
 import app.tunely.xray.XrayConfigException
-import app.tunely.xray.XrayEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,19 +37,31 @@ object Backoff {
     }
 }
 
-/** Keeps one profile's tunnel up: connect, watch, reconnect with backoff. */
+/**
+ * Keeps one connection of the running chain up: connect, watch, reconnect with backoff.
+ *
+ * Every connection offers a SOCKS5 proxy on 127.0.0.1:[proxyPort] for the runner's whole life
+ * (Xray's inbound, or for SSH a proxy whose connections are SSH channels). The next connection in
+ * the chain connects through it, other apps can use it, and with [vpn] the Android VPN sends the
+ * phone's traffic into it. The port does not change on reconnect, so whatever sits on top of this
+ * connection just sees a short gap.
+ */
 class TunnelRunner(
     private val ctx: Context,
     val profileId: String,
     private val scope: CoroutineScope,
+    val proxyPort: Int,
+    /** The proxy of the connection below in the chain, or 0 to connect directly. */
+    private val viaPort: Int,
+    private val vpn: Boolean,
     /** Called when the runner stops for good (login or host key problem) and waits for the user. */
     private val onGiveUp: (String) -> Unit = {},
 ) {
     private var job: Job? = null
     private val kicks = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var current: Link? = null
-    /** V2Ray: Xray's SOCKS port, kept for the runner's life so the VPN survives reconnects. */
-    private var xrayPort = 0
+    /** SSH: the proxy on [proxyPort], kept across reconnects; it uses whichever session is current. */
+    private var sshProxy: LocalSocksServer? = null
 
     fun start() {
         if (job?.isActive == true) return
@@ -66,17 +79,31 @@ class TunnelRunner(
         val s = current
         current = null
         if (s != null) thread(isDaemon = true) { s.close() }
+        sshProxy?.close()
+        sshProxy = null
         VpnBridge.release(profileId)
         TunnelHub.update(profileId) { TunnelStatus() }
     }
 
     private suspend fun loop() {
+        val first = Store.profile(profileId) ?: return
+        TunnelHub.update(profileId) { it.copy(proxyPort = proxyPort) }
+        if (!first.isXray && sshProxy == null) {
+            val srv = LocalSocksServer("127.0.0.1", proxyPort, first) { (current as? TunnelSession)?.target }
+            try {
+                srv.start()
+                sshProxy = srv
+            } catch (e: Exception) {
+                fail(first, "Port $proxyPort on this phone is in use, so the proxy can't start. Pick another port in Advanced settings")
+                return
+            }
+        }
         var attempt = 0
         while (currentCoroutineContext().isActive) {
             val profile = Store.profile(profileId) ?: return
             val chain = Store.chainFor(profile)
             if (chain == null) {
-                fail(profile, if (profile.isXray) "The connection to go through was deleted, or the route loops. Edit the route." else "A jump host of this server was deleted. Edit the route.")
+                fail(profile, "A jump host of this server was deleted. Edit the route.")
                 return
             }
             TunnelHub.update(profileId) {
@@ -94,19 +121,15 @@ class TunnelRunner(
             LogBus.i(profile, "Connecting " + chain.joinToString(" → ") { it.address })
 
             val session: Link = if (profile.isXray) {
-                if (xrayPort == 0) xrayPort = XrayEngine.freePort()
-                XrayLink(
-                    ctx, profile, chain, xrayPort,
-                    onHop = { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } },
-                    onLatency = { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } },
-                )
+                XrayLink(ctx, profile, proxyPort, viaPort) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
             } else {
-                TunnelSession(profile, chain) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
+                TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
             }
             current = session
             var kicked = false
             try {
                 runInterruptible { session.connect() }
+                if (profile.isXray) TunnelHub.update(profileId) { it.copy(hopsOk = chain.size) }
                 while (kicks.tryReceive().isSuccess) { /* drop kicks that came in while connecting */ }
                 var forwards = session.startForwards()
                 val connectedAt = System.currentTimeMillis()
@@ -114,7 +137,7 @@ class TunnelRunner(
                     it.copy(phase = Phase.CONNECTED, message = "", since = connectedAt, forwards = forwards, lastError = "")
                 }
                 LogBus.ok(profile, "Tunnel up, ${forwards.count { it.value.ok }} of ${forwards.size} forwards ready")
-                if (profile.vpn) VpnBridge.attach(ctx, profile, session.vpnUpstream())
+                if (vpn) VpnBridge.attach(ctx, profile, VpnUpstream.Socks(proxyPort))
 
                 var lastRetry = connectedAt
                 while (true) {
@@ -178,7 +201,7 @@ class TunnelRunner(
     /** Stop retrying: mark the tunnel off and wait until the user fixes it and turns it on again. */
     private fun fail(profile: Profile, msg: String) {
         LogBus.e(profile, "$msg. Not retrying until you turn it on again.")
-        Store.setActive(profileId, false)
+        Store.removeFrom(profileId)
         VpnBridge.release(profileId)
         TunnelHub.update(profileId) { it.copy(phase = Phase.ERROR, message = msg, lastError = msg, forwards = emptyMap(), nextRetryAt = 0) }
         Notifier.alert(ctx, profileId.hashCode(), profile.displayName, "$msg. Tunely stopped retrying.")

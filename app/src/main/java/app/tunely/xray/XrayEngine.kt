@@ -58,7 +58,7 @@ class XraySession(
 
     /**
      * Starts the core for [route]: V2Ray profiles in order, the last being [profile]. With
-     * [viaSocksPort], the first one connects through that local SOCKS5 proxy (an SSH tunnel).
+     * [viaSocksPort], the first one connects through that local SOCKS5 proxy (the connection below in the chain).
      * Throws [XrayConfigException] for a link that can't work as written.
      */
     fun start(route: List<Profile>, viaSocksPort: Int = 0) {
@@ -95,7 +95,7 @@ class XraySession(
         controller = c
         val last = nodes.last()
         val through = buildList {
-            if (viaSocksPort > 0) add("SSH")
+            if (viaSocksPort > 0) add("the connection below (127.0.0.1:$viaSocksPort)")
             nodes.dropLast(1).forEach { add(it.host) }
         }
         LogBus.ok(

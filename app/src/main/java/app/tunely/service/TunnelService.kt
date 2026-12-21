@@ -24,6 +24,7 @@ import app.tunely.data.LogBus
 import app.tunely.data.Store
 import app.tunely.ui.MainActivity
 import app.tunely.vpn.VpnBridge
+import app.tunely.xray.XrayEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,6 +43,8 @@ class TunnelService : Service() {
         const val ACTION_STOP_ALL = "app.tunely.STOP_ALL"
         const val ACTION_START_ACTIVE = "app.tunely.START_ACTIVE"
         const val EXTRA_ID = "id"
+        /** ACTION_START: true to start as VPN (closes the chain), false as proxy. */
+        const val EXTRA_VPN = "vpn"
         private const val NOTIFICATION_ID = 42
 
         @Volatile
@@ -51,6 +54,13 @@ class TunnelService : Service() {
         fun send(ctx: Context, action: String, id: String? = null) {
             val i = Intent(ctx, TunnelService::class.java).setAction(action)
             if (id != null) i.putExtra(EXTRA_ID, id)
+            ContextCompat.startForegroundService(ctx, i)
+        }
+
+        /** Starts [id] on top of the running chain, as a proxy or as the VPN. */
+        fun start(ctx: Context, id: String, vpn: Boolean) {
+            val i = Intent(ctx, TunnelService::class.java).setAction(ACTION_START)
+                .putExtra(EXTRA_ID, id).putExtra(EXTRA_VPN, vpn)
             ContextCompat.startForegroundService(ctx, i)
         }
     }
@@ -81,26 +91,31 @@ class TunnelService : Service() {
         val id = intent?.getStringExtra(EXTRA_ID)
         when (intent?.action) {
             ACTION_START -> if (id != null) {
-                Store.setActive(id, true)
-                runners.remove(id)?.stop()
-                runnerFor(id).start()
+                if (Store.chain.any { it.id == id }) {
+                    // Already running (its settings changed): restart it in place, same port and mode.
+                    runners.remove(id)?.stop()
+                } else if (!Store.push(id, intent.getBooleanExtra(EXTRA_VPN, false))) {
+                    LogBus.w(Store.profile(id), "Not started: a VPN already closes the chain. Stop it first")
+                }
             }
             ACTION_STOP -> if (id != null) {
-                Store.setActive(id, false)
-                runners.remove(id)?.stop()
-                LogBus.i(Store.profile(id), "Stopped")
+                Store.removeFrom(id).forEach { rid ->
+                    runners.remove(rid)?.stop()
+                    ports.remove(rid)
+                    LogBus.i(Store.profile(rid), "Stopped")
+                }
             }
             ACTION_RECONNECT -> if (id != null) runners[id]?.kick()
             ACTION_STOP_ALL -> {
-                Store.profiles.filter { it.active }.forEach { Store.setActive(it.id, false) }
+                Store.clearChain()
                 runners.values.forEach { it.stop() }
                 runners.clear()
-                LogBus.i(null, "All tunnels stopped")
+                ports.clear()
+                LogBus.i(null, "All connections stopped")
             }
-            else -> Store.profiles.filter { it.active }.forEach { runnerFor(it.id).start() }
+            else -> {}
         }
-        // Profiles that were deleted or switched off elsewhere.
-        runners.keys.filter { Store.profile(it)?.active != true }.forEach { runners.remove(it)?.stop() }
+        syncRunners()
 
         if (runners.isEmpty()) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -122,12 +137,37 @@ class TunnelService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
 
-    private fun runnerFor(id: String): TunnelRunner =
-        runners.getOrPut(id) { TunnelRunner(applicationContext, id, scope, ::onRunnerGaveUp) }
+    /** Each running connection's proxy port, kept while it stays in the chain (restarts reuse it). */
+    private val ports = ConcurrentHashMap<String, Int>()
+
+    /**
+     * Makes the runners match [Store.chain]: stops those no longer in it, and starts the missing
+     * ones from the bottom up, each connecting through the proxy of the one below.
+     */
+    private fun syncRunners() {
+        val chain = Store.chain
+        val ids = chain.map { it.id }.toSet()
+        runners.keys.filter { it !in ids }.forEach { rid ->
+            runners.remove(rid)?.stop()
+            ports.remove(rid)
+        }
+        var below = 0
+        for (e in chain) {
+            val p = Store.profile(e.id) ?: break
+            val port = ports.getOrPut(e.id) { if (p.proxyPort in 1..65535) p.proxyPort else XrayEngine.freePort() }
+            runners.getOrPut(e.id) {
+                TunnelRunner(applicationContext, e.id, scope, port, below, e.vpn, ::onRunnerGaveUp)
+            }.start()
+            below = port
+        }
+    }
 
     /** A runner hit a login or host key error. Keep its error on screen, stop the service if nothing else runs. */
     private fun onRunnerGaveUp(id: String) = main.post {
         runners.remove(id)
+        ports.remove(id)
+        // It left the chain, and so did everything on top of it.
+        syncRunners()
         if (runners.isEmpty()) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -171,19 +211,19 @@ class TunnelService : Service() {
 
     private fun buildNotification(): Notification {
         val statuses = TunnelHub.status.value
-        val active = Store.profiles.filter { it.active }
+        val active = Store.chain.mapNotNull { Store.profile(it.id) }
         val up = active.count { statuses[it.id]?.phase == Phase.CONNECTED }
 
         val title = when {
             active.isEmpty() -> "Tunely"
             active.size == 1 -> active[0].displayName
-            else -> "$up of ${active.size} tunnels up"
+            else -> "Chain: $up of ${active.size} up"
         }
         val text = when {
             active.isEmpty() -> "Starting…"
             active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
                 if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""
-            else -> active.joinToString(" · ") { "${it.displayName}: ${short(statuses[it.id])}" }
+            else -> active.joinToString(" → ") { "${it.displayName} (${short(statuses[it.id])})" }
         }
 
         val open = PendingIntent.getActivity(

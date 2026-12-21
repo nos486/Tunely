@@ -40,10 +40,23 @@ object Store {
         if (!file.exists()) return
         try {
             val text = SecretBox.decrypt(file.readBytes()).decodeToString()
-            _vault.value = json.decodeFromString(Vault.serializer(), text)
+            _vault.value = migrate(json.decodeFromString(Vault.serializer(), text))
         } catch (e: Exception) {
             LogBus.e(null, "Could not read saved profiles: ${e.javaClass.simpleName}")
         }
+    }
+
+    /**
+     * Before the chain existed, each profile ran on its own with a VPN switch. Running profiles
+     * become a chain in list order, with one VPN (if any) on top. Gives the same routes as before
+     * except that proxies now stack; most people ran one connection at a time.
+     */
+    private fun migrate(v: Vault): Vault {
+        if (v.chain.isNotEmpty() || v.profiles.none { it.active }) return v
+        val running = v.profiles.filter { it.active }
+        val vpn = running.lastOrNull { it.vpn }
+        val chain = (running - setOfNotNull(vpn)).map { ChainEntry(it.id, false) } + listOfNotNull(vpn?.let { ChainEntry(it.id, true) })
+        return v.copy(chain = chain)
     }
 
     @Synchronized
@@ -60,24 +73,93 @@ object Store {
 
     fun profile(id: String?): Profile? = id?.let { pid -> profiles.firstOrNull { it.id == pid } }
 
-    /**
-     * Every connection on the way, in order, ending with the profile itself. Null if a hop was
-     * deleted or the route loops back on itself.
-     *
-     * SSH: its jump hosts, then itself. V2Ray: the route of its [Profile.viaId] (if any), then itself,
-     * so V2Ray over SSH is [jumps…, ssh, v2ray] and V2Ray over V2Ray is [v2ray1, v2ray2].
-     */
-    fun chainFor(p: Profile): List<Profile>? = chainFor(p, emptySet())
-
-    private fun chainFor(p: Profile, seen: Set<String>): List<Profile>? {
-        if (p.id in seen) return null
-        if (p.isXray) {
-            val viaId = p.viaId ?: return listOf(p)
-            val via = profile(viaId) ?: return null
-            return chainFor(via, seen + p.id)?.plus(p)
-        }
+    /** Jump hosts in order, then the profile itself. Null if a hop was deleted. */
+    fun chainFor(p: Profile): List<Profile>? {
+        if (p.isXray) return listOf(p)
         val hops = p.jumpIds.map { id -> profile(id) ?: return null }
         return hops + p
+    }
+
+    // ---- The running chain ----
+
+    val chain: List<ChainEntry> get() = _vault.value.chain
+
+    /** True when the last running connection is a VPN: nothing more can be started on top. */
+    val chainClosed: Boolean get() = chain.lastOrNull()?.vpn == true
+
+    /** The entry just below [id] in the chain, which [id] connects through. Null for the first. */
+    fun below(id: String): ChainEntry? {
+        val i = chain.indexOfFirst { it.id == id }
+        return if (i > 0) chain[i - 1] else null
+    }
+
+    /**
+     * Puts [id] on top of the chain. Refused (false) if the chain is closed by a VPN or [id] is
+     * already running.
+     */
+    @Synchronized
+    fun push(id: String, vpn: Boolean): Boolean {
+        val v = _vault.value
+        if (v.chain.lastOrNull()?.vpn == true || v.chain.any { it.id == id } || profile(id) == null) return false
+        save(v.copy(
+            chain = v.chain + ChainEntry(id, vpn),
+            profiles = v.profiles.map { if (it.id == id) it.copy(active = true, vpn = vpn) else it },
+        ))
+        return true
+    }
+
+    /** Takes [id] and everything on top of it out of the chain. Returns the ids removed, top first. */
+    @Synchronized
+    fun removeFrom(id: String): List<String> {
+        val v = _vault.value
+        val i = v.chain.indexOfFirst { it.id == id }
+        if (i < 0) {
+            if (profile(id)?.active == true) setActive(id, false)
+            return emptyList()
+        }
+        val removed = v.chain.drop(i).map { it.id }
+        save(v.copy(
+            chain = v.chain.take(i),
+            profiles = v.profiles.map { if (it.id in removed) it.copy(active = false) else it },
+        ))
+        return removed.asReversed()
+    }
+
+    /** Stops everything; remembers the chain for the Quick Settings tile. */
+    @Synchronized
+    fun clearChain() {
+        val v = _vault.value
+        save(v.copy(
+            chain = emptyList(),
+            lastChain = v.chain.ifEmpty { v.lastChain },
+            profiles = v.profiles.map { it.copy(active = false) },
+        ))
+    }
+
+    /**
+     * Sets the chain to [entries] (dropping deleted profiles, and anything after a VPN or after a
+     * gap, so no connection silently goes direct when it used to go through another).
+     */
+    @Synchronized
+    fun setChain(entries: List<ChainEntry>) {
+        val v = _vault.value
+        val ok = mutableListOf<ChainEntry>()
+        for (e in entries) {
+            if (profile(e.id) == null || ok.any { it.id == e.id }) break
+            ok += e
+            if (e.vpn) break
+        }
+        val ids = ok.map { it.id }.toSet()
+        save(v.copy(chain = ok, profiles = v.profiles.map { it.copy(active = it.id in ids) }))
+    }
+
+    /** After a reboot: the chain from the bottom, up to the first connection without "Start on boot". */
+    fun bootChain(): List<ChainEntry> = (chain.ifEmpty { _vault.value.lastChain })
+        .takeWhile { e -> profile(e.id)?.autoStart == true }
+
+    /** The chain to bring back from the tile: the last one used, or the first connection as proxy. */
+    fun tileChain(): List<ChainEntry> = _vault.value.lastChain.ifEmpty {
+        profiles.firstOrNull { it.autoStart }?.let { listOf(ChainEntry(it.id, it.vpn)) }.orEmpty()
     }
 
     @Synchronized
@@ -85,7 +167,9 @@ object Store {
         val v = _vault.value
         val list = v.profiles.toMutableList()
         val i = list.indexOfFirst { it.id == p.id }
-        if (i >= 0) list[i] = p else list.add(p)
+        // Whether it runs is the chain's business, not the editor's: keep the stored value.
+        val fixed = p.copy(active = v.chain.any { it.id == p.id })
+        if (i >= 0) list[i] = fixed else list.add(fixed)
         save(v.copy(profiles = list))
     }
 
@@ -93,13 +177,21 @@ object Store {
     fun delete(id: String) {
         val v = _vault.value
         val list = v.profiles.filterNot { it.id == id }.map { it.copy(jumpIds = it.jumpIds - id) }
-        save(v.copy(profiles = list))
+        val i = v.chain.indexOfFirst { it.id == id }
+        val chain = if (i >= 0) v.chain.take(i) else v.chain
+        val keep = chain.map { it.id }.toSet()
+        save(v.copy(
+            profiles = list.map { if (it.active && it.id !in keep) it.copy(active = false) else it },
+            chain = chain,
+            lastChain = v.lastChain.filter { it.id != id },
+        ))
     }
 
     @Synchronized
     fun setActive(id: String, active: Boolean) {
-        val p = profile(id) ?: return
-        if (p.active != active) upsert(p.copy(active = active))
+        val v = _vault.value
+        if (v.profiles.none { it.id == id && it.active != active }) return
+        save(v.copy(profiles = v.profiles.map { if (it.id == id) it.copy(active = active) else it }))
     }
 
     fun knownHost(key: String): String? = _vault.value.knownHosts[key]

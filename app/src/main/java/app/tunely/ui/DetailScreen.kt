@@ -60,7 +60,15 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
         return
     }
     val st = statuses[p.id]
-    val sv = statusView(st, p.active, now)
+    val chain = vault.chain
+    val position = chain.indexOfFirst { it.id == p.id }
+    val running = position >= 0
+    val entryVpn = chain.getOrNull(position)?.vpn == true
+    val below = chain.getOrNull(position - 1)?.let { e -> vault.profiles.firstOrNull { it.id == e.id } }
+    val above = if (running) chain.drop(position + 1).mapNotNull { e -> vault.profiles.firstOrNull { it.id == e.id } } else emptyList()
+    val closed = chain.lastOrNull()?.vpn == true
+    val top = chain.lastOrNull()?.let { e -> vault.profiles.firstOrNull { it.id == e.id } }
+    val sv = statusView(st, running, now)
     val hops = Store.chainFor(p)?.dropLast(1)?.map { it.displayName } ?: listOf("deleted connection")
 
     Scaffold(
@@ -106,7 +114,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
             }
 
             if (hops.isNotEmpty()) SectionCard("Route") {
-                RouteChips(hops + p.displayName, okCount = if (p.active) st?.hopsOk ?: 0 else -1)
+                RouteChips(hops + p.displayName, okCount = if (running) st?.hopsOk ?: 0 else -1)
             }
 
             if (p.forwards.isNotEmpty()) SectionCard("Forwards") {
@@ -129,16 +137,26 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 }
             }
 
-            if (p.vpn) {
-                val problem = vpnState.problems[p.id]
-                val (mark, color, note) = when {
-                    vpnState.ownerId == p.id && vpnState.up -> Triple("✓", StatusColors.Good, "All phone traffic goes through this server")
-                    vpnState.ownerId == p.id -> Triple("·", StatusColors.Off, "Starting…")
-                    problem != null -> Triple("✗", StatusColors.Bad, problem)
-                    p.active -> Triple("·", StatusColors.Off, "Starts when the tunnel connects")
-                    else -> Triple("–", StatusColors.Off, "Starts when you connect")
-                }
-                SectionCard("VPN") {
+            if (running) SectionCard("In the chain", action = { ModeChip(entryVpn, st) }) {
+                Text(
+                    buildString {
+                        append("#${position + 1} · ")
+                        append(if (below == null) "Connects directly." else "Connects through ${below.displayName}.")
+                        if (above.isNotEmpty()) append(" ${above.joinToString(", ") { it.displayName }} " + (if (above.size == 1) "goes" else "go") + " through this one.")
+                        if (!entryVpn && st?.proxyPort != null && st.proxyPort > 0) {
+                            append(" Apps on this phone can use the SOCKS5 proxy 127.0.0.1:${st.proxyPort}.")
+                        }
+                    },
+                    fontSize = 13.sp,
+                )
+                if (entryVpn) {
+                    val problem = vpnState.problems[p.id]
+                    val (mark, color, note) = when {
+                        vpnState.ownerId == p.id && vpnState.up -> Triple("✓", StatusColors.Good, "VPN on: all phone traffic goes through this chain")
+                        vpnState.ownerId == p.id -> Triple("·", StatusColors.Off, "VPN starting…")
+                        problem != null -> Triple("✗", StatusColors.Bad, problem)
+                        else -> Triple("·", StatusColors.Off, "VPN starts when this connects")
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(mark, color = color, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text(note, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -150,7 +168,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 SectionCard("Last problem") { Text(st!!.lastError, fontSize = 14.sp) }
             }
 
-            if (p.active) {
+            if (running) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { TunnelService.send(ctx, TunnelService.ACTION_RECONNECT, p.id) },
@@ -160,13 +178,12 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                         onClick = { TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id) },
                         colors = ButtonDefaults.buttonColors(containerColor = StatusColors.Bad),
                         modifier = Modifier.weight(1f).height(52.dp),
-                    ) { Text("Disconnect") }
+                    ) { Text(if (above.isEmpty()) "Stop" else "Stop (+${above.size})") }
                 }
             } else {
-                Button(
-                    onClick = { connect(p) },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) { Text("Connect") }
+                SectionCard(null) {
+                    StartButtons(closed = closed, topName = top?.displayName) { vpn -> connect(p, vpn) }
+                }
             }
             AdvancedSection(
                 title = "Connection details",

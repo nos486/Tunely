@@ -16,14 +16,14 @@ import app.tunely.data.LogBus
 import app.tunely.data.Store
 import app.tunely.ui.MainActivity
 
-/** Starts tunnels after a reboot (profiles with "Start on boot") or after an app update. */
+/** Starts the chain again after a reboot (connections with "Start on boot") or after an app update. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val isUpdate = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
-        if (!isUpdate) {
-            Store.profiles.forEach { p -> Store.setActive(p.id, p.autoStart) }
-        }
-        val count = Store.profiles.count { it.active }
+        // After a reboot, bring the chain back from the bottom up to the first connection without
+        // "Start on boot". After an update, the chain that was running keeps running.
+        if (!isUpdate) Store.setChain(Store.bootChain())
+        val count = Store.chain.size
         if (count == 0) return
         LogBus.i(null, (if (isUpdate) "App updated" else "Phone started") + ", starting $count tunnel(s)")
         try {
@@ -37,7 +37,7 @@ class BootReceiver : BroadcastReceiver() {
 /** Every 15 minutes: if tunnels should be up but the service was killed, start it again. */
 class WatchdogWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
-        if (Store.profiles.any { it.active } && !TunnelService.running) {
+        if (Store.chain.isNotEmpty() && !TunnelService.running) {
             LogBus.w(null, "Watchdog: service was not running, restarting it")
             try {
                 TunnelService.send(applicationContext, TunnelService.ACTION_START_ACTIVE)
@@ -49,7 +49,7 @@ class WatchdogWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
     }
 }
 
-/** Quick Settings tile: stop everything, or start the "Start on boot" profiles. */
+/** Quick Settings tile: stop everything, or bring back the last chain. */
 class TunnelTile : TileService() {
     override fun onStartListening() {
         super.onStartListening()
@@ -63,9 +63,8 @@ class TunnelTile : TileService() {
             if (on) {
                 TunnelService.send(this, TunnelService.ACTION_STOP_ALL)
             } else {
-                val targets = Store.profiles.filter { it.autoStart }.ifEmpty { Store.profiles.take(1) }
-                targets.forEach { Store.setActive(it.id, true) }
-                if (targets.isNotEmpty()) TunnelService.send(this, TunnelService.ACTION_START_ACTIVE)
+                Store.setChain(Store.tileChain())
+                if (Store.chain.isNotEmpty()) TunnelService.send(this, TunnelService.ACTION_START_ACTIVE)
             }
             refresh(!on)
         } catch (e: Exception) {
@@ -73,7 +72,7 @@ class TunnelTile : TileService() {
         }
     }
 
-    private fun isOn() = TunnelService.running && Store.profiles.any { it.active }
+    private fun isOn() = TunnelService.running && Store.chain.isNotEmpty()
 
     private fun refresh(on: Boolean) {
         val tile = qsTile ?: return
