@@ -120,6 +120,8 @@ data class Vault(
     val knownHosts: Map<String, String> = emptyMap(),
     /** The global DNS server used while a connection runs as VPN. */
     val dns: DnsSettings = DnsSettings(),
+    /** Use IPv6 at all. Off: IPv4 only everywhere (see [Net]). */
+    val ipv6: Boolean = false,
 )
 
 /**

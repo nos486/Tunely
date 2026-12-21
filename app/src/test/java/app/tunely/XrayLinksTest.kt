@@ -164,6 +164,25 @@ class XrayLinksTest {
     }
 
     @Test
+    fun ipv6OffDialsIpv4AndDropsIpv6() {
+        val ss = XrayLinks.parse("ss://aes-256-gcm:pw@ss.example:8388#b")
+        val cfg = obj(XrayLinks.config(listOf(XrayLinks.parse("vless://u@h.com:443?security=tls"), ss), 1080, 0, ipv6 = false))
+        val outs = cfg["outbounds"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("proxy", "hop1", "direct", "block"), outs.map { it.s("tag") })
+        // The first hop dials the server itself, on IPv4; the next goes through it and keeps the name.
+        assertEquals("UseIPv4", outs[1].o("streamSettings").o("sockopt").s("domainStrategy"))
+        assertFalse(outs[0].o("streamSettings").o("sockopt").containsKey("domainStrategy"))
+        val rule = cfg.o("routing")["rules"]!!.jsonArray[0].jsonObject
+        assertEquals("::/0", rule["ip"]!!.jsonArray[0].jsonPrimitive.content)
+        assertEquals("block", rule.s("outboundTag"))
+        // A single shadowsocks hop gets the IPv4 sockopt too.
+        val single = obj(XrayLinks.config(listOf(ss), 1080, 0, ipv6 = false))
+        assertEquals("UseIPv4", single["outbounds"]!!.jsonArray[0].jsonObject.o("streamSettings").o("sockopt").s("domainStrategy"))
+        // On: unchanged.
+        assertFalse(obj(XrayLinks.config(listOf(ss), 1080, 0)).containsKey("routing"))
+    }
+
+    @Test
     fun statsTextIsSummed() {
         val (up, down) = XrayLinks.parseStats("proxy,uplink,100;direct,uplink,5;proxy,downlink,2000;proxy,uplink,1;")
         assertEquals(101L, up)

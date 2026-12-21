@@ -2,6 +2,7 @@ package app.tunely.xray
 
 import android.content.Context
 import app.tunely.data.LogBus
+import app.tunely.data.Net
 import app.tunely.data.Profile
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
@@ -72,7 +73,7 @@ class XraySession(
                 throw XrayConfigException("${hop.displayName}: ${e.message ?: "the V2Ray link could not be read"}")
             }
         }
-        val config = XrayLinks.config(nodes, socksPort, viaSocksPort)
+        val config = XrayLinks.config(nodes, socksPort, viaSocksPort, ipv6 = Net.ipv6)
         val c = Libv2ray.newCoreController(object : CoreCallbackHandler {
             override fun startup(): Long = 0
             override fun shutdown(): Long = 0

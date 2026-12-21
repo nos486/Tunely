@@ -1,5 +1,7 @@
 package app.tunely.ssh
 
+import app.tunely.data.Net
+
 import com.jcraft.jsch.SocketFactory
 import java.io.FilterInputStream
 import java.io.FilterOutputStream
@@ -33,7 +35,7 @@ class CountingSocketFactory(
         val s = Socket()
         try {
             s.tcpNoDelay = true
-            s.connect(InetSocketAddress(host, port), timeoutMs)
+            s.connect(InetSocketAddress(Net.resolve(host), port), timeoutMs)
         } catch (e: Exception) {
             runCatching { s.close() }
             throw e

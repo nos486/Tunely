@@ -3,6 +3,7 @@ package app.tunely.vpn
 import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
 import app.tunely.data.LogBus
+import app.tunely.data.Net
 import app.tunely.data.Store
 import app.tunely.service.TunnelHub
 import java.io.BufferedInputStream
@@ -144,6 +145,8 @@ object DnsResolver {
      */
     fun resolve(query: ByteArray, settings: DnsSettings, useCache: Boolean): Pair<ByteArray, String> {
         val id = DnsWire.id(query)
+        // IPv6 off: no IPv6 addresses, so apps use IPv4 right away.
+        if (!Net.ipv6 && DnsWire.questionType(query) == DnsWire.TYPE_AAAA) return DnsWire.reply(query, DnsWire.RCODE_OK) to "IPv6 off"
         val key = DnsWire.questionKey(query)
         if (useCache && settings.cache && key != null) {
             val hit = synchronized(cache) { cache[key] }
@@ -199,7 +202,7 @@ object DnsResolver {
     private fun udp(s: DnsUpstream, query: ByteArray): ByteArray {
         DatagramSocket().use { sock ->
             sock.soTimeout = TIMEOUT_MS
-            sock.connect(InetSocketAddress(s.host, s.port))
+            sock.connect(InetSocketAddress(Net.resolve(s.host), s.port))
             sock.send(DatagramPacket(query, query.size))
             val buf = ByteArray(4096)
             val deadline = System.currentTimeMillis() + TIMEOUT_MS
@@ -315,7 +318,7 @@ object DnsResolver {
     private fun open(host: String, port: Int, socksPort: Int, tls: Boolean): Socket {
         val raw = if (socksPort > 0) Socks5Client.connect(socksPort, host, port, TIMEOUT_MS)
         else Socket().apply {
-            connect(InetSocketAddress(host, port), TIMEOUT_MS)
+            connect(InetSocketAddress(Net.resolve(host), port), TIMEOUT_MS)
         }
         raw.soTimeout = TIMEOUT_MS
         raw.tcpNoDelay = true

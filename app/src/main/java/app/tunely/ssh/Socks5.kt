@@ -1,6 +1,7 @@
 package app.tunely.ssh
 
 import app.tunely.data.LogBus
+import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import com.jcraft.jsch.ChannelDirectTCPIP
@@ -109,6 +110,12 @@ class LocalSocksServer(
             val input = client.getInputStream()
             val out = client.getOutputStream()
             val req = Socks5.handshake(input, out) ?: run { client.close(); return }
+            if (Net.blocked(req.host)) {
+                // IPv6 is off: refuse at once ("not allowed"), so the app falls back to IPv4.
+                Socks5.reply(out, 2)
+                client.close()
+                return
+            }
             val session = sessionFor()
             if (session == null || !session.isConnected) {
                 Socks5.reply(out, 1)
@@ -164,7 +171,7 @@ class ReverseSocksDaemon : ForwardedTCPIPDaemon {
             val s = Socket()
             sock = s
             try {
-                s.connect(InetSocketAddress(req.host, req.port), 10_000)
+                s.connect(InetSocketAddress(Net.resolve(req.host), req.port), 10_000)
             } catch (e: IOException) {
                 Socks5.reply(out, 5)
                 LogBus.w(Store.profile(profileId), "Reverse SOCKS: ${req.host}:${req.port} unreachable")

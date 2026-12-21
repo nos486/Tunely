@@ -1,5 +1,6 @@
 package app.tunely.vpn
 
+import app.tunely.data.Net
 import app.tunely.ssh.Socks5
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -50,7 +51,7 @@ class DnsFront(private val upstreamPort: Int) {
         dnsPool.shutdownNow()
     }
 
-    private class Request(val cmd: Int, val raw: ByteArray, val port: Int)
+    private class Request(val cmd: Int, val raw: ByteArray, val port: Int, val ipv6: Boolean)
 
     private fun handle(client: Socket) {
         try {
@@ -64,6 +65,11 @@ class DnsFront(private val upstreamPort: Int) {
             out.flush()
             val req = readRequest(input) ?: return client.close()
             when {
+                req.cmd == 1 && req.ipv6 && !Net.ipv6 -> {
+                    // IPv6 is off: refuse at once, so the app falls back to IPv4.
+                    Socks5.reply(out, 2)
+                    client.close()
+                }
                 req.cmd == 1 && req.port == 53 -> tcpDns(client, input, out)
                 req.cmd == 1 -> passThrough(client, req)
                 req.cmd == 3 -> UdpRelay(client, input, out).run()
@@ -91,7 +97,7 @@ class DnsFront(private val upstreamPort: Int) {
         val rest = ByteArray(addrLen + 2).also { input.readFully(it) }
         buf.write(rest)
         val port = ((rest[addrLen].toInt() and 0xFF) shl 8) or (rest[addrLen + 1].toInt() and 0xFF)
-        return Request(head[1].toInt(), buf.toByteArray(), port)
+        return Request(head[1].toInt(), buf.toByteArray(), port, head[3].toInt() == 4)
     }
 
     /** DNS over TCP to any address: length-prefixed messages, answered here. */
@@ -179,7 +185,7 @@ class DnsFront(private val upstreamPort: Int) {
                     if (n < 10 || buf[2].toInt() != 0) continue // fragments are not supported
                     val headerLen = when (buf[3].toInt()) {
                         1 -> 10
-                        4 -> 22
+                        4 -> if (Net.ipv6) 22 else continue // IPv6 off: dropped
                         3 -> 7 + (buf[4].toInt() and 0xFF)
                         else -> continue
                     }

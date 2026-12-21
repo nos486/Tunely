@@ -257,8 +257,11 @@ object XrayLinks {
 
     // ---- Xray config ----
 
-    /** The Xray outbound for [n], tagged [tag]. With [dialerProxy], it connects through that outbound. */
-    fun outbound(n: XrayNode, tag: String = "proxy", dialerProxy: String? = null): JsonObject = buildJsonObject {
+    /**
+     * The Xray outbound for [n], tagged [tag]. With [dialerProxy], it connects through that outbound.
+     * [ipv4Only]: a server given by name is dialed on its IPv4 address (only without [dialerProxy]).
+     */
+    fun outbound(n: XrayNode, tag: String = "proxy", dialerProxy: String? = null, ipv4Only: Boolean = false): JsonObject = buildJsonObject {
         put("tag", tag)
         put("protocol", n.protocol)
         putJsonObject("settings") {
@@ -306,15 +309,21 @@ object XrayLinks {
                 }
             }
         }
+        val v4 = ipv4Only && dialerProxy == null
         if (n.protocol != "shadowsocks") {
-            put("streamSettings", stream(n, dialerProxy))
-        } else if (dialerProxy != null) {
-            putJsonObject("streamSettings") { putJsonObject("sockopt") { put("dialerProxy", dialerProxy) } }
+            put("streamSettings", stream(n, dialerProxy, v4))
+        } else if (dialerProxy != null || v4) {
+            putJsonObject("streamSettings") { put("sockopt", sockopt(dialerProxy, v4)) }
         }
     }
 
-    private fun stream(n: XrayNode, dialerProxy: String?): JsonObject = buildJsonObject {
-        if (dialerProxy != null) putJsonObject("sockopt") { put("dialerProxy", dialerProxy) }
+    private fun sockopt(dialerProxy: String?, ipv4Only: Boolean): JsonObject = buildJsonObject {
+        if (dialerProxy != null) put("dialerProxy", dialerProxy)
+        if (ipv4Only) put("domainStrategy", "UseIPv4")
+    }
+
+    private fun stream(n: XrayNode, dialerProxy: String?, ipv4Only: Boolean = false): JsonObject = buildJsonObject {
+        if (dialerProxy != null || ipv4Only) put("sockopt", sockopt(dialerProxy, ipv4Only))
         put("network", n.network)
         put("security", n.security)
         when (n.security) {
@@ -374,6 +383,7 @@ object XrayLinks {
 
     /** Tag of the SOCKS outbound that reaches the connection below this one in the chain. */
     const val SSH_TAG = "ssh"
+    const val BLOCK_TAG = "block"
 
     /**
      * A whole Xray config: a SOCKS5 proxy (TCP and UDP) on 127.0.0.1:[socksPort] whose traffic
@@ -389,7 +399,7 @@ object XrayLinks {
      * connection below this one in the running chain (SSH or V2Ray), so V2Ray works over SSH. Only TCP reaches the server that way, which is all VLESS,
      * VMess and Trojan need: they carry UDP inside their own stream.
      */
-    fun config(route: List<XrayNode>, socksPort: Int, viaSocksPort: Int, logLevel: String = "warning"): String {
+    fun config(route: List<XrayNode>, socksPort: Int, viaSocksPort: Int, logLevel: String = "warning", ipv6: Boolean = true): String {
         require(route.isNotEmpty())
         val root = buildJsonObject {
             putJsonObject("log") { put("loglevel", logLevel) }
@@ -418,7 +428,7 @@ object XrayLinks {
                 var previous: String? = if (viaSocksPort > 0) SSH_TAG else null
                 val outs = route.mapIndexed { i, node ->
                     val tag = if (i == route.lastIndex) "proxy" else "hop${i + 1}"
-                    outbound(node, tag, previous).also { previous = tag }
+                    outbound(node, tag, previous, ipv4Only = !ipv6).also { previous = tag }
                 }
                 outs.asReversed().forEach { add(it) }
                 if (viaSocksPort > 0) add(buildJsonObject {
@@ -437,6 +447,20 @@ object XrayLinks {
                     put("tag", "direct")
                     put("protocol", "freedom")
                 })
+                if (!ipv6) add(buildJsonObject {
+                    put("tag", BLOCK_TAG)
+                    put("protocol", "blackhole")
+                })
+            }
+            // IPv6 off: traffic to an IPv6 address is dropped at once instead of going out.
+            if (!ipv6) putJsonObject("routing") {
+                putJsonArray("rules") {
+                    add(buildJsonObject {
+                        put("type", "field")
+                        put("ip", strings(listOf("::/0")))
+                        put("outboundTag", BLOCK_TAG)
+                    })
+                }
             }
         }
         return root.toString()

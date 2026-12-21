@@ -70,4 +70,14 @@ class DnsTest {
         // Android's getLoopbackAddress() is ::1; Tunely's proxies listen on 127.0.0.1 only.
         assertEquals("127.0.0.1", Socks5Client.LOCALHOST.hostAddress)
     }
+
+    @Test
+    fun emptyAnswerForAaaa() {
+        val q = DnsWire.query("v6.example", DnsWire.TYPE_AAAA, 9)
+        assertEquals(DnsWire.TYPE_AAAA, DnsWire.questionType(q))
+        val r = DnsWire.reply(q, DnsWire.RCODE_OK)
+        assertEquals(9, DnsWire.id(r))
+        assertEquals(DnsWire.RCODE_OK, DnsWire.rcode(r))
+        assertTrue(DnsWire.addresses(r).isEmpty())
+    }
 }
