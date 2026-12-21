@@ -2,6 +2,7 @@ package app.tunely
 
 import app.tunely.vpn.DnsUpstream
 import app.tunely.vpn.DnsWire
+import app.tunely.vpn.Socks5Client
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -62,5 +63,11 @@ class DnsTest {
         assertNull(p("bad host"))
         assertNull(p("1.1.1.1:99999"))
         assertNull(p(""))
+    }
+
+    @Test
+    fun localProxiesAreReachedOnIpv4Loopback() {
+        // Android's getLoopbackAddress() is ::1; Tunely's proxies listen on 127.0.0.1 only.
+        assertEquals("127.0.0.1", Socks5Client.LOCALHOST.hostAddress)
     }
 }

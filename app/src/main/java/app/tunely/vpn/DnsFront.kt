@@ -26,7 +26,8 @@ import kotlin.concurrent.thread
  * so with SSH other UDP is dropped, as it is without this front).
  */
 class DnsFront(private val upstreamPort: Int) {
-    private val loopback: InetAddress = InetAddress.getLoopbackAddress()
+    /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
+    private val loopback: InetAddress = Socks5Client.LOCALHOST
     private val server = ServerSocket(0, 128, loopback)
     @Volatile private var running = true
     private val dnsPool = Executors.newCachedThreadPool { r -> Thread(r, "dns-answer").apply { isDaemon = true } }

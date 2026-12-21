@@ -364,6 +364,12 @@ object DnsResolver {
 
 /** The client side of SOCKS5 CONNECT, for reaching a DNS server through a connection's proxy. */
 object Socks5Client {
+    /**
+     * 127.0.0.1, where every proxy in Tunely listens. Not [InetAddress.getLoopbackAddress]: on
+     * Android that is ::1, where nothing listens.
+     */
+    val LOCALHOST: InetAddress = InetAddress.getByAddress("localhost", byteArrayOf(127, 0, 0, 1))
+
     private val ipv4 = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
 
     fun isIpLiteral(host: String): Boolean = ipv4.matches(host) || host.contains(':')
@@ -371,7 +377,7 @@ object Socks5Client {
     fun connect(socksPort: Int, host: String, port: Int, timeoutMs: Int): Socket {
         val s = Socket()
         try {
-            s.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), socksPort), timeoutMs)
+            s.connect(InetSocketAddress(LOCALHOST, socksPort), timeoutMs)
             s.soTimeout = timeoutMs
             val out = s.getOutputStream()
             val din = DataInputStream(s.getInputStream())
