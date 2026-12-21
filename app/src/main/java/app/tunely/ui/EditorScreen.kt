@@ -6,7 +6,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,33 +18,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -132,7 +119,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(if (isNew) "New server" else p.displayName, onBack) {
-                Button(onClick = { save() }, modifier = Modifier.padding(end = 8.dp)) { Text("Save") }
+                PrimaryButton(onClick = { save() }) { Text("Save") }
             }
         },
     ) { pad ->
@@ -141,50 +128,43 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 .padding(pad)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = Ds.screen, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(Ds.gapL),
         ) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            error?.let { Note(it, Tone.Bad) }
 
             SectionCard("Server") {
-                OutlinedTextField(p.name, { p = p.copy(name = it) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Field(p.name, { p = p.copy(name = it) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
+                    Field(
                         p.host, { p = p.copy(host = it) }, label = { Text("Host or IP") }, singleLine = true,
                         textStyle = TextStyle(fontFamily = Mono), modifier = Modifier.weight(2f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
-                    OutlinedTextField(
+                    Field(
                         portText, { portText = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true,
                         textStyle = TextStyle(fontFamily = Mono), modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                 }
-                OutlinedTextField(
+                Field(
                     p.username, { p = p.copy(username = it) }, label = { Text("Username") }, singleLine = true,
                     textStyle = TextStyle(fontFamily = Mono), modifier = Modifier.fillMaxWidth(),
                 )
             }
 
             SectionCard("Sign in") {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = p.authType == AuthType.PASSWORD,
-                        onClick = { p = p.copy(authType = AuthType.PASSWORD) },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    ) { Text("Password") }
-                    SegmentedButton(
-                        selected = p.authType == AuthType.KEY,
-                        onClick = { p = p.copy(authType = AuthType.KEY) },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    ) { Text("SSH key") }
-                }
+                Segmented(
+                    options = listOf("Password", "SSH key"),
+                    selected = if (p.authType == AuthType.KEY) 1 else 0,
+                    onSelect = { p = p.copy(authType = if (it == 1) AuthType.KEY else AuthType.PASSWORD) },
+                )
                 if (p.authType == AuthType.PASSWORD) {
-                    OutlinedTextField(
+                    Field(
                         p.password, { p = p.copy(password = it) }, label = { Text("Password") }, singleLine = true,
                         visualTransformation = if (showPassword) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        trailingIcon = { TextButton(onClick = { showPassword = !showPassword }) { Text(if (showPassword) "Hide" else "Show") } },
+                        trailingIcon = { GhostButton(onClick = { showPassword = !showPassword }) { Text(if (showPassword) "Hide" else "Show") } },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
@@ -193,9 +173,9 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                         publicKeyShown = line
                     })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { pasteOpen = true }, modifier = Modifier.weight(1f)) { Text("Paste") }
-                        OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("File") }
-                        OutlinedButton(
+                        TonalButton(onClick = { pasteOpen = true }, modifier = Modifier.weight(1f)) { Text("Paste") }
+                        TonalButton(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("File") }
+                        TonalButton(
                             onClick = {
                                 scope.launch {
                                     val g = withContext(Dispatchers.IO) {
@@ -210,7 +190,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                             modifier = Modifier.weight(1f),
                         ) { Text("Generate") }
                     }
-                    OutlinedTextField(
+                    Field(
                         p.passphrase, { p = p.copy(passphrase = it) }, label = { Text("Passphrase (optional)") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -227,10 +207,10 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 RouteSection(p) { p = it }
 
                 SectionCard("Port forwards", action = {
-                    TextButton(onClick = { editingForward = Forward() }) { Text("+ Add forward") }
+                    GhostButton(onClick = { editingForward = Forward() }) { Text("Add forward") }
                 }) {
                     if (p.forwards.isEmpty()) {
-                        Text("No forwards. Add one to open a port on the phone or the server.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        Text("No forwards. Add one to open a port on the phone or the server.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     }
                     p.forwards.forEach { f ->
                         ForwardRow(
@@ -246,7 +226,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 SectionCard("Connection") {
                     SwitchRow("Start on boot", "Connect after the phone restarts", p.autoStart) { p = p.copy(autoStart = it) }
                     SwitchRow("Compression", "Can help on slow mobile links", p.compression) { p = p.copy(compression = it) }
-                    OutlinedTextField(
+                    Field(
                         keepAliveText, { keepAliveText = it.filter(Char::isDigit).take(3) },
                         label = { Text("Keepalive (seconds)") },
                         supportingText = { Text("A dead link is noticed after about 3 × this value") },
@@ -258,7 +238,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 }
             }
 
-            OutlinedButton(
+            TonalButton(
                 onClick = {
                     val final = current()
                     error = validate(final)
@@ -272,11 +252,11 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                     }
                 },
                 enabled = !testing,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) { Text(if (testing) "Testing…" else "Test connection") }
 
             if (!isNew) {
-                TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                GhostButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Delete server", color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -314,14 +294,14 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 "Paste the whole private key, including the BEGIN and END lines.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(
+            TonalButton(
                 onClick = { clipboard.getText()?.text?.let { text = it } },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) { Text("Paste from clipboard") }
-            OutlinedTextField(
+            Field(
                 text, { text = it },
                 placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----") },
-                textStyle = TextStyle(fontFamily = Mono, fontSize = 11.sp),
+                textStyle = TextStyle(fontFamily = Mono, fontSize = 10.5.sp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
             )
         }
@@ -335,17 +315,17 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Add this line to ~/.ssh/authorized_keys on the server. It was copied to the clipboard.")
-                    SelectionContainer { Text(line, fontFamily = Mono, fontSize = 11.sp) }
+                    SelectionContainer { Text(line, fontFamily = Mono, fontSize = 10.5.sp) }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                GhostButton(onClick = {
                     clipboard.setText(AnnotatedString(line))
                     publicKeyShown = null
                 }) { Text("Copy") }
             },
             dismissButton = {
-                TextButton(onClick = {
+                GhostButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, line)
                     SystemChecks.tryStart(ctx, Intent.createChooser(send, "Share public key"))
                 }) { Text("Share") }
@@ -360,8 +340,8 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
             onDismissRequest = { testResult = null },
             properties = SafeDialog,
             title = { Text("Test connection") },
-            text = { SelectionContainer { Text(r, fontFamily = Mono, fontSize = 12.sp) } },
-            confirmButton = { TextButton(onClick = { testResult = null }) { Text("OK") } },
+            text = { SelectionContainer { Text(r, fontFamily = Mono, fontSize = 11.5.sp) } },
+            confirmButton = { GhostButton(onClick = { testResult = null }) { Text("OK") } },
         )
     }
 
@@ -372,14 +352,14 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
             title = { Text("Delete ${p.displayName}?") },
             text = { Text("The tunnel stops and this server's settings, password and key are removed from the phone.") },
             confirmButton = {
-                TextButton(onClick = {
+                GhostButton(onClick = {
                     TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id)
                     Store.delete(p.id)
                     confirmDelete = false
                     onDeleted()
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { GhostButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
 }
@@ -394,7 +374,7 @@ private fun RouteSection(p: Profile, onChange: (Profile) -> Unit) {
 
     SectionCard("Route · jump hosts (-J)", action = {
         Box {
-            TextButton(onClick = { menuOpen = true }) { Text("+ Add hop") }
+            GhostButton(onClick = { menuOpen = true }) { Text("Add hop") }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 if (candidates.isEmpty()) {
                     DropdownMenuItem(text = { Text("Save another server first") }, onClick = { menuOpen = false }, enabled = false)
@@ -413,27 +393,22 @@ private fun RouteSection(p: Profile, onChange: (Profile) -> Unit) {
     }) {
         RouteChips(hops.map { it.displayName } + p.displayName.ifBlank { "this server" })
         hops.forEachIndexed { i, h ->
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                color = MaterialTheme.colorScheme.surface,
+            Row(
+                Modifier.fillMaxWidth().background(Fill.inset, RoundedCornerShape(Ds.radiusM)).padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(h.displayName, fontWeight = FontWeight.SemiBold)
-                        Text(h.address, fontFamily = Mono, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { onChange(p.copy(jumpIds = p.jumpIds - h.id)) }) {
-                        Icon(Icons.Default.Close, contentDescription = "Remove hop ${h.displayName}")
-                    }
+                Text("${i + 1}", fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(h.displayName, fontWeight = FontWeight.Medium, fontSize = Ds.textBody)
+                    Text(h.address, fontFamily = Mono, fontSize = Ds.textMono, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                IconAction(TnIcons.Close, "Remove hop ${h.displayName}", { onChange(p.copy(jumpIds = p.jumpIds - h.id)) }, size = Ds.controlSmall)
             }
         }
         Text(
             if (hops.isEmpty()) "Direct connection. Add a hop to go through other saved servers first, like ssh -J."
             else "Tunely connects through each hop in order, each with its own login.",
-            fontSize = 12.5.sp,
+            fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -441,28 +416,26 @@ private fun RouteSection(p: Profile, onChange: (Profile) -> Unit) {
 
 @Composable
 private fun KeyCard(p: Profile, info: Result<KeyTools.KeyInfo>?, onCopyPublic: (String) -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(Ds.radiusM)
     when {
-        info == null -> Text("No key yet. Paste one, pick a file, or generate a new key.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-        info.isFailure -> Surface(shape = shape, color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f)) {
-            Text("This doesn't look like a private key Tunely can read.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
-        }
+        info == null -> Text("No key yet. Paste one, pick a file, or generate a new key.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        info.isFailure -> Note("This doesn't look like a private key Tunely can read.", Tone.Bad)
         else -> {
             val k = info.getOrThrow()
-            Surface(shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
+            Surface(shape = shape, color = Fill.active) {
                 Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("${p.keyLabel.ifBlank { "Private key" }} · ${k.type}", fontWeight = FontWeight.SemiBold)
+                        Text("${p.keyLabel.ifBlank { "Private key" }} · ${k.type}", fontWeight = FontWeight.Medium)
                         Text(
                             when {
                                 !k.unlocked -> "Encrypted: enter the passphrase"
                                 else -> k.fingerprint ?: "Key loaded"
                             },
-                            fontFamily = Mono, fontSize = 11.sp,
+                            fontFamily = Mono, fontSize = 10.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    k.publicLine?.let { line -> TextButton(onClick = { onCopyPublic(line) }) { Text("Copy public") } }
+                    k.publicLine?.let { line -> GhostButton(onClick = { onCopyPublic(line) }) { Text("Copy public") } }
                 }
             }
         }
@@ -471,23 +444,20 @@ private fun KeyCard(p: Profile, info: Result<KeyTools.KeyInfo>?, onCopyPublic: (
 
 @Composable
 private fun ForwardRow(f: Forward, server: String, onToggle: (Boolean) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        color = MaterialTheme.colorScheme.surface,
+    Column(
+        Modifier.fillMaxWidth().background(Fill.inset, RoundedCornerShape(Ds.radiusM)).padding(start = 12.dp, top = 4.dp, bottom = 10.dp, end = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Column(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TypeTag(f)
-                Spacer(Modifier.padding(4.dp))
-                Text(f.label().substringAfter(' ').removePrefix("phone ").removePrefix("server "), fontFamily = Mono, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Edit forward") }
-                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete forward") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(f.explain(server), fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Switch(checked = f.enabled, onCheckedChange = onToggle, modifier = Modifier.padding(start = 8.dp, end = 8.dp))
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TypeTag(f)
+            Spacer(Modifier.width(8.dp))
+            Text(f.label().substringAfter(' ').removePrefix("phone ").removePrefix("server "), fontFamily = Mono, fontSize = Ds.textMono, modifier = Modifier.weight(1f))
+            IconAction(TnIcons.Edit, "Edit forward", onEdit, size = Ds.controlSmall)
+            IconAction(TnIcons.Trash, "Delete forward", onDelete, size = Ds.controlSmall)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(f.explain(server), fontSize = Ds.textMeta, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Toggle(checked = f.enabled, onCheckedChange = onToggle, modifier = Modifier.padding(start = 8.dp, end = 8.dp))
         }
     }
 }
@@ -500,24 +470,13 @@ fun TypeTag(f: Forward) {
         app.tunely.data.ForwardType.REMOTE_SOCKS -> "SOCKS · SERVER" to true
         app.tunely.data.ForwardType.DYNAMIC -> "SOCKS · PHONE" to false
     }
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = if (strong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (strong) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        )
-    }
+    Tag(label, if (strong) Tone.Solid else Tone.Accent)
 }
 
 /** The port of this connection's SOCKS5 proxy on the phone. Blank: any free port. */
 @Composable
 fun ProxyPortField(text: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
+    Field(
         text, { onChange(it.filter(Char::isDigit).take(5)) },
         label = { Text("Proxy port on this phone") },
         placeholder = { Text("Automatic") },
@@ -530,13 +489,7 @@ fun ProxyPortField(text: String, onChange: (String) -> Unit) {
 
 @Composable
 fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-            Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
+    ListRow(title, subtitle, trailing = { Toggle(checked = checked, onCheckedChange = onChange) })
 }
 
 private fun validate(p: Profile): String? {

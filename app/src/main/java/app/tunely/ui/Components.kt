@@ -11,9 +11,7 @@ import android.provider.Settings
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.Manifest
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,26 +19,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -48,8 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.tunely.service.Phase
 import app.tunely.service.TunnelStatus
@@ -99,24 +85,16 @@ fun statusView(st: TunnelStatus?, active: Boolean, now: Long): StatusView {
 }
 
 @Composable
-fun StatusDot(color: Color) {
-    Box(Modifier.size(8.dp).background(color, CircleShape))
+fun StatusDot(color: Color, size: Dp = 7.dp) {
+    Box(Modifier.size(size).background(color, CircleShape))
 }
 
 @Composable
-fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    TopAppBar(
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-        },
-        actions = { actions() },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-    )
+fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    DsTopBar(title = title, onBack = onBack, actions = actions)
 }
 
+/** A titled group of settings or facts on a tinted panel. */
 @Composable
 fun SectionCard(
     title: String?,
@@ -124,26 +102,19 @@ fun SectionCard(
     action: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (title != null || action != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (title != null) SectionTitle(title, Modifier.weight(1f))
-                    action?.invoke()
-                }
+    Panel(modifier = modifier, spacing = 10.dp) {
+        if (title != null || action != null) {
+            Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (title != null) SectionTitle(title, Modifier.weight(1f))
+                action?.invoke()
             }
-            content()
         }
+        content()
     }
 }
 
 /**
- * A card that starts folded. Holds settings most people never need, so the screen stays short
+ * A panel that starts folded. Holds settings most people never need, so the screen stays short
  * while every feature is still one tap away. [summary] says what is set inside while it is folded.
  */
 @Composable
@@ -154,70 +125,45 @@ fun AdvancedSection(
     onExpandedChange: (Boolean) -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Panel(
+        onClick = { onExpandedChange(!expanded) },
+        color = if (expanded) Fill.panel else Fill.inset,
+        spacing = 10.dp,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { onExpandedChange(!expanded) }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(title, fontWeight = FontWeight.Medium, fontSize = Ds.textBody)
                 if (summary.isNotBlank() && !expanded) {
-                    Text(summary, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(summary, fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Icon(
-                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                if (expanded) TnIcons.ChevronUp else TnIcons.ChevronDown,
                 contentDescription = if (expanded) "Hide $title" else "Show $title",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
             )
         }
-        if (expanded) {
-            Column(
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) { content() }
-        }
+        if (expanded) content()
     }
 }
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text.uppercase(),
-        modifier = modifier,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        letterSpacing = 0.8.sp,
-    )
+    Caption(text, modifier)
 }
 
 @Composable
 fun MonoChip(text: String) {
-    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-            fontFamily = Mono,
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
+    Tag(text, mono = true)
 }
 
 @Composable
 fun RouteChips(names: List<String>, okCount: Int = -1) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         RouteChip("This phone", ok = null)
         names.forEachIndexed { i, n ->
-            Text("→", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
+            Box(Modifier.align(Alignment.CenterVertically).size(width = 8.dp, height = 1.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)))
             RouteChip(n, ok = if (okCount < 0) null else i < okCount, last = i == names.lastIndex)
         }
     }
@@ -225,27 +171,20 @@ fun RouteChips(names: List<String>, okCount: Int = -1) {
 
 @Composable
 private fun RouteChip(text: String, ok: Boolean?, last: Boolean = false) {
-    val bg = when (ok) {
-        true -> StatusColors.Good.copy(alpha = 0.14f)
-        else -> if (last) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-    }
-    Surface(shape = RoundedCornerShape(10.dp), color = bg) {
-        Text(
-            if (ok == true) "$text ✓" else text,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-        )
-    }
+    Tag(
+        text,
+        tone = when {
+            ok == true -> Tone.Good
+            last -> Tone.Accent
+            else -> Tone.Neutral
+        },
+    )
 }
 
 @Composable
 fun WarningBanner(text: String, button: String, onClick: () -> Unit) {
-    Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFFEF3C7), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, color = Color(0xFF78350F), fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = onClick) { Text(button, color = Color(0xFF78350F), fontWeight = FontWeight.Bold) }
-        }
+    Note(text, Tone.Warn) {
+        DsButton(onClick = onClick, kind = ButtonKind.Ghost, small = true) { Text(button, color = StatusColors.Warn) }
     }
 }
 

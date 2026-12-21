@@ -1,6 +1,5 @@
 package app.tunely.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -72,25 +69,25 @@ fun ForwardSheet(initial: Forward, server: String, isNew: Boolean, onDismiss: ()
             if (error == null) onSave(draft)
         },
     ) {
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+        error?.let { Note(it, Tone.Bad) }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TypeOption("Server → phone", "A server port reaches this phone · -R", type == ForwardType.REMOTE, Modifier.weight(1f)) { pick(ForwardType.REMOTE) }
             TypeOption("Phone → server", "A phone port reaches the server side · -L", type == ForwardType.LOCAL, Modifier.weight(1f)) { pick(ForwardType.LOCAL) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TypeOption("SOCKS5 on server", "Server clients exit through this phone · -R", type == ForwardType.REMOTE_SOCKS, Modifier.weight(1f)) { pick(ForwardType.REMOTE_SOCKS) }
             TypeOption("SOCKS5 on phone", "Phone apps exit through the server · -D", type == ForwardType.DYNAMIC, Modifier.weight(1f)) { pick(ForwardType.DYNAMIC) }
         }
 
         val listenLabel = if (draft.listensOnServer) "Listen on server" else "Listen on phone"
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
+            Field(
                 bindHost, { bindHost = it }, label = { Text(listenLabel) }, singleLine = true,
                 textStyle = TextStyle(fontFamily = Mono), modifier = Modifier.weight(2f),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
-            OutlinedTextField(
+            Field(
                 bindPort, { bindPort = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true,
                 textStyle = TextStyle(fontFamily = Mono), modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -99,12 +96,12 @@ fun ForwardSheet(initial: Forward, server: String, isNew: Boolean, onDismiss: ()
         if (draft.hasTarget) {
             val targetLabel = if (type == ForwardType.REMOTE) "Send to (from phone)" else "Send to (from server)"
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+                Field(
                     targetHost, { targetHost = it }, label = { Text(targetLabel) }, singleLine = true,
                     textStyle = TextStyle(fontFamily = Mono), modifier = Modifier.weight(2f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
-                OutlinedTextField(
+                Field(
                     targetPort, { targetPort = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true,
                     textStyle = TextStyle(fontFamily = Mono), modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -112,17 +109,15 @@ fun ForwardSheet(initial: Forward, server: String, isNew: Boolean, onDismiss: ()
             }
         }
 
-        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-            Column(Modifier.padding(14.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("PREVIEW", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(draft.explain(server), fontSize = 14.sp, lineHeight = 20.sp)
+        Surface(shape = RoundedCornerShape(Ds.radiusL), color = Fill.panel) {
+            Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Caption("Preview")
+                Text(draft.explain(server), fontSize = 13.sp, lineHeight = 20.sp)
             }
         }
 
         warning(draft)?.let { w ->
-            Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFFEF3C7)) {
-                Text(w, Modifier.padding(14.dp), color = Color(0xFF78350F), fontSize = 12.5.sp, lineHeight = 18.sp)
-            }
+            Note(w, Tone.Warn)
         }
     }
 }
@@ -148,17 +143,16 @@ private fun warning(f: Forward): String? {
 private fun TypeOption(title: String, desc: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 92.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+        modifier = modifier.heightIn(min = 76.dp),
+        shape = RoundedCornerShape(Ds.radiusL),
+        color = if (selected) Fill.active else Fill.inset,
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                title, fontWeight = FontWeight.Medium, fontSize = 13.sp,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
-            Text(desc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(desc, fontSize = 11.5.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

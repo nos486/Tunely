@@ -11,11 +11,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -101,9 +98,9 @@ fun HostKeyAlertHost() {
                         "This happens after a server reinstall, or when someone is intercepting the connection. " +
                         "Tunely stopped connecting."
                 )
-                Text("Trusted: ${alert.oldFingerprint}", fontFamily = Mono, fontSize = 12.sp)
-                Text("Shown now: ${alert.newFingerprint}", fontFamily = Mono, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                OutlinedTextField(
+                Text("Trusted: ${alert.oldFingerprint}", fontFamily = Mono, fontSize = 11.5.sp)
+                Text("Shown now: ${alert.newFingerprint}", fontFamily = Mono, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error)
+                Field(
                     value = typed,
                     onValueChange = { typed = it },
                     label = { Text("Type trust to accept the new key") },
@@ -112,7 +109,7 @@ fun HostKeyAlertHost() {
             }
         },
         confirmButton = {
-            TextButton(
+            GhostButton(
                 enabled = typed.trim().equals("trust", ignoreCase = true),
                 onClick = {
                     Store.putKnownHost(alert.keyId, alert.newKeyBase64)
@@ -122,7 +119,7 @@ fun HostKeyAlertHost() {
             ) { Text("Accept new key") }
         },
         dismissButton = {
-            Button(onClick = { TunnelHub.dismissHostKey(alert) }) { Text("Keep blocked") }
+            PrimaryButton(onClick = { TunnelHub.dismissHostKey(alert) }) { Text("Keep blocked") }
         },
     )
 }

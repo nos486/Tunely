@@ -16,15 +16,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -114,7 +110,7 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(if (isNew) "New V2Ray connection" else p.displayName, onBack) {
-                Button(onClick = { save() }, modifier = Modifier.padding(end = 8.dp)) { Text("Save") }
+                PrimaryButton(onClick = { save() }) { Text("Save") }
             }
         },
     ) { pad ->
@@ -123,40 +119,35 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 .padding(pad)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = Ds.screen, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(Ds.gapL),
         ) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            error?.let { Note(it, Tone.Bad) }
 
             SectionCard("V2Ray link", action = {
-                TextButton(onClick = {
+                GhostButton(onClick = {
                     val clip = clipboard.getText()?.text?.trim().orEmpty()
                     if (clip.isBlank()) error = "The clipboard is empty" else link = clip
                 }) { Text("Paste") }
             }) {
-                OutlinedTextField(
+                Field(
                     link, { link = it.trim() },
                     placeholder = { Text("vless://…  vmess://…  trojan://…  ss://…") },
-                    textStyle = TextStyle(fontFamily = Mono, fontSize = 12.sp),
+                    textStyle = TextStyle(fontFamily = Mono, fontSize = 11.5.sp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
                 )
                 when {
                     parsed == null -> Text(
                         "Copy the link from your provider and tap Paste.",
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     parsed.isSuccess -> NodeSummary(parsed.getOrThrow())
-                    else -> Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f)) {
-                        Text(
-                            parsed.exceptionOrNull()?.message ?: "The link could not be read",
-                            Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error, fontSize = 14.sp,
-                        )
-                    }
+                    else -> Note(parsed.exceptionOrNull()?.message ?: "The link could not be read", Tone.Bad)
                 }
             }
 
             SectionCard(null) {
-                OutlinedTextField(
+                Field(
                     p.name, { p = p.copy(name = it) }, label = { Text("Name") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -175,9 +166,9 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                 ProxyPortField(proxyPortText) { proxyPortText = it }
             }
 
-            OutlinedButton(
+            TonalButton(
                 onClick = {
-                    val draft = current() ?: return@OutlinedButton
+                    val draft = current() ?: return@TonalButton
                     testing = true
                     scope.launch {
                         testResult = withContext(Dispatchers.IO) { runXrayTest(ctx, draft) }
@@ -185,11 +176,11 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                     }
                 },
                 enabled = !testing,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) { Text(if (testing) "Testing…" else "Test connection") }
 
             if (!isNew) {
-                TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                GhostButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Delete connection", color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -202,8 +193,8 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
             onDismissRequest = { testResult = null },
             properties = SafeDialog,
             title = { Text("Test connection") },
-            text = { SelectionContainer { Text(r, fontSize = 14.sp) } },
-            confirmButton = { TextButton(onClick = { testResult = null }) { Text("OK") } },
+            text = { SelectionContainer { Text(r, fontSize = 13.sp) } },
+            confirmButton = { GhostButton(onClick = { testResult = null }) { Text("OK") } },
         )
     }
 
@@ -214,14 +205,14 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
             title = { Text("Delete ${p.displayName}?") },
             text = { Text("The connection stops and its link is removed from the phone.") },
             confirmButton = {
-                TextButton(onClick = {
+                GhostButton(onClick = {
                     TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id)
                     Store.delete(p.id)
                     confirmDelete = false
                     onDeleted()
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { GhostButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
 }
@@ -248,14 +239,14 @@ private fun runXrayTest(ctx: android.content.Context, p: Profile): String {
 
 @Composable
 private fun NodeSummary(n: XrayNode) {
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(n.summary(), fontWeight = FontWeight.SemiBold)
+    Surface(shape = RoundedCornerShape(Ds.radiusM), color = Fill.active) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(n.summary(), fontWeight = FontWeight.Medium)
             Row {
-                Text("${n.host}:${n.port}", fontFamily = Mono, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${n.host}:${n.port}", fontFamily = Mono, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (n.sni.isNotBlank()) {
-                Text("SNI ${n.sni}", fontFamily = Mono, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("SNI ${n.sni}", fontFamily = Mono, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

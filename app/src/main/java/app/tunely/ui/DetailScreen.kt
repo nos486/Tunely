@@ -2,6 +2,7 @@
 
 package app.tunely.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,18 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -76,23 +71,28 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar("", onBack) {
-                TextButton(onClick = { shareOpen = true }) { Text("Export") }
-                TextButton(onClick = onEdit) { Text("Edit") }
+                IconAction(TnIcons.Export, "Export", { shareOpen = true })
+                IconAction(TnIcons.Edit, "Edit", onEdit)
             }
         },
     ) { pad ->
         Column(
-            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = Ds.screen),
+            verticalArrangement = Arrangement.spacedBy(Ds.gapL),
         ) {
-            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(p.displayName, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text(p.address, fontFamily = Mono, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Surface(shape = RoundedCornerShape(50), color = sv.color.copy(alpha = 0.14f), modifier = Modifier.padding(top = 4.dp)) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatusDot(sv.color)
-                        Text(sv.text, color = sv.color, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    }
+            Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(p.displayName, fontSize = 21.sp, fontWeight = FontWeight.Normal, modifier = Modifier.weight(1f, fill = false))
+                    Tag(p.kindLabel())
+                }
+                Text(p.address, fontFamily = Mono, fontSize = Ds.textMono, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.padding(top = 4.dp).background(sv.color.copy(alpha = 0.13f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StatusDot(sv.color)
+                    Text(sv.text, color = sv.color, fontWeight = FontWeight.Medium, fontSize = Ds.textMeta)
                 }
             }
 
@@ -104,16 +104,12 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                     Stat(if (connected) formatBytes(st!!.received) else "–", "↓ Received", Modifier.weight(1f))
                 }
                 if (connected) {
-                    Text(
-                        "Traffic on this connection, counted since it connected.",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     if (p.isXray) {
                         val ms = st!!.latencyMs
                         Text(
                             if (ms >= 0) "Ping through the server: $ms ms" else "Ping through the server: no answer yet",
-                            fontSize = 13.sp,
-                            color = if (ms >= 0) MaterialTheme.colorScheme.onSurface else StatusColors.Bad,
+                            fontSize = Ds.textMeta,
+                            color = if (ms >= 0) MaterialTheme.colorScheme.onSurfaceVariant else StatusColors.Bad,
                         )
                     }
                 }
@@ -124,20 +120,19 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
             }
 
             if (p.forwards.isNotEmpty()) SectionCard("Forwards") {
-                p.forwards.forEachIndexed { i, f ->
-                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                p.forwards.forEach { f ->
                     val fs = st?.forwards?.get(f.id)
-                    val (mark, color, note) = when {
-                        !f.enabled -> Triple("–", StatusColors.Off, "Disabled")
-                        fs == null -> Triple("·", StatusColors.Off, if (st?.phase == Phase.CONNECTED) "Waiting" else "Not connected")
-                        fs.ok -> Triple("✓", StatusColors.Good, fs.message)
-                        else -> Triple("✗", StatusColors.Bad, fs.message + " · retrying")
+                    val (color, note) = when {
+                        !f.enabled -> StatusColors.Off to "Disabled"
+                        fs == null -> StatusColors.Off to if (st?.phase == Phase.CONNECTED) "Waiting" else "Not connected"
+                        fs.ok -> StatusColors.Good to fs.message
+                        else -> StatusColors.Bad to fs.message + " · retrying"
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(mark, color = color, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatusDot(color)
                         Column(Modifier.weight(1f)) {
-                            Text(f.label(), fontFamily = Mono, fontSize = 13.sp)
-                            Text(note, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(f.label(), fontFamily = Mono, fontSize = Ds.textMono)
+                            Text(note, fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -153,37 +148,36 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                             append(" Apps on this phone can use the SOCKS5 proxy 127.0.0.1:${st.proxyPort}.")
                         }
                     },
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                 )
                 if (entryVpn) {
                     val problem = vpnState.problems[p.id]
-                    val (mark, color, note) = when {
-                        vpnState.ownerId == p.id && vpnState.up -> Triple("✓", StatusColors.Good, "VPN on: all phone traffic goes through this chain")
-                        vpnState.ownerId == p.id -> Triple("·", StatusColors.Off, "VPN starting…")
-                        problem != null -> Triple("✗", StatusColors.Bad, problem)
-                        else -> Triple("·", StatusColors.Off, "VPN starts when this connects")
+                    val (color, note) = when {
+                        vpnState.ownerId == p.id && vpnState.up -> StatusColors.Good to "VPN on: all phone traffic goes through this chain"
+                        vpnState.ownerId == p.id -> StatusColors.Off to "VPN starting…"
+                        problem != null -> StatusColors.Bad to problem
+                        else -> StatusColors.Off to "VPN starts when this connects"
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(mark, color = color, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(note, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatusDot(color)
+                        Text(note, fontSize = Ds.textMeta, modifier = Modifier.weight(1f))
                     }
                 }
             }
 
             if (!st?.lastError.isNullOrBlank()) {
-                SectionCard("Last problem") { Text(st!!.lastError, fontSize = 14.sp) }
+                SectionCard("Last problem") { Text(st!!.lastError, fontSize = 13.sp) }
             }
 
             if (running) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TonalButton(
                         onClick = { TunnelService.send(ctx, TunnelService.ACTION_RECONNECT, p.id) },
-                        modifier = Modifier.weight(1f).height(52.dp),
+                        modifier = Modifier.weight(1f),
                     ) { Text("Reconnect now") }
-                    Button(
+                    DangerButton(
                         onClick = { TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id) },
-                        colors = ButtonDefaults.buttonColors(containerColor = StatusColors.Bad),
-                        modifier = Modifier.weight(1f).height(52.dp),
+                        modifier = Modifier.weight(1f),
                     ) { Text(if (above.isEmpty()) "Stop" else "Stop (+${above.size})") }
                 }
             } else {
@@ -206,15 +200,17 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 }
                 val alias = "${p.host}:${p.port}"
                 val keys = Store.knownHostsFor(alias)
-                if (!p.isXray) SectionCard("Server identity", action = {
-                    if (keys.isNotEmpty()) TextButton(onClick = { Store.forgetHost(alias) }) { Text("Forget") }
-                }) {
+                if (!p.isXray) Panel(color = Fill.inset) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle("Server identity", Modifier.weight(1f))
+                        if (keys.isNotEmpty()) GhostButton(onClick = { Store.forgetHost(alias) }) { Text("Forget") }
+                    }
                     if (keys.isEmpty()) {
-                        Text("Not seen yet. The key is trusted on the first connection.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Not seen yet. The key is trusted on the first connection.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     keys.forEach { (k, v) ->
-                        Text(k.substringAfter('|'), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(KeyTools.fingerprintOfBase64(v), fontFamily = Mono, fontSize = 12.sp)
+                        Text(k.substringAfter('|'), fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(KeyTools.fingerprintOfBase64(v), fontFamily = Mono, fontSize = Ds.textMono)
                     }
                 }
             }
@@ -228,7 +224,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
 @Composable
 private fun Stat(value: String, label: String, modifier: Modifier) {
     Column(modifier) {
-        Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Light, fontFamily = Mono)
+        Text(label, fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
