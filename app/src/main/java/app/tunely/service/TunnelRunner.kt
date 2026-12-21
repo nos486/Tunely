@@ -5,6 +5,7 @@ import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.ssh.TunnelSession
+import app.tunely.ssh.formatBytes
 import app.tunely.vpn.VpnBridge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +83,8 @@ class TunnelRunner(
                     hopsOk = 0,
                     nextRetryAt = 0,
                     forwards = emptyMap(),
+                    sent = 0,
+                    received = 0,
                 )
             }
             LogBus.i(profile, "Connecting " + chain.joinToString(" → ") { it.address })
@@ -102,7 +105,7 @@ class TunnelRunner(
 
                 var lastRetry = connectedAt
                 while (true) {
-                    if (withTimeoutOrNull(5_000) { kicks.receive() } != null) {
+                    if (withTimeoutOrNull(1_000) { kicks.receive() } != null) {
                         kicked = true
                         LogBus.i(profile, "Reconnecting now")
                         break
@@ -110,6 +113,11 @@ class TunnelRunner(
                     if (!session.isAlive()) {
                         LogBus.w(profile, "Connection lost")
                         break
+                    }
+                    val sent = session.traffic.sent
+                    val received = session.traffic.received
+                    TunnelHub.update(profileId) {
+                        if (it.sent == sent && it.received == received) it else it.copy(sent = sent, received = received)
                     }
                     val now = System.currentTimeMillis()
                     val retryEvery = if (now - connectedAt < 70_000) 10_000 else 60_000
@@ -120,6 +128,7 @@ class TunnelRunner(
                         TunnelHub.update(profileId) { it.copy(forwards = snapshot) }
                     }
                 }
+                LogBus.i(profile, "This connection sent ${formatBytes(session.traffic.sent)}, received ${formatBytes(session.traffic.received)}")
                 if (System.currentTimeMillis() - connectedAt > 60_000) attempt = 0
             } catch (e: CancellationException) {
                 throw e

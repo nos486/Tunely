@@ -56,6 +56,7 @@ import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
+import app.tunely.ssh.formatBytes
 
 @Composable
 fun HomeScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onLogs: () -> Unit, onSettings: () -> Unit) {
@@ -203,7 +204,14 @@ private fun ProfileCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusDot(sv.color)
-                Text(sv.text, color = sv.color, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(sv.text, color = sv.color, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
+                if (st?.phase == Phase.CONNECTED) {
+                    Text(
+                        "↑ ${formatBytes(st.sent)}  ↓ ${formatBytes(st.received)}",
+                        fontFamily = Mono, fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             val enabled = p.forwards.filter { it.enabled }
             if (enabled.isNotEmpty() || p.vpn) {
