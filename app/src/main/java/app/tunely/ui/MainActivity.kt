@@ -63,6 +63,7 @@ fun AppRoot() {
             onAdd = { kind -> go(Screen.Edit(null, kind)) },
             onLogs = { go(Screen.Logs) },
             onSettings = { go(Screen.Settings) },
+            onDns = { go(Screen.Dns) },
         )
         is Screen.Edit -> {
             val onDeleted: () -> Unit = {
@@ -74,8 +75,9 @@ fun AppRoot() {
                 if (stack.getOrNull(stack.lastIndex - 1) == Screen.Detail(id)) back() else go(Screen.Detail(id))
             }
             val isXray = Store.profile(s.id)?.isXray ?: (s.kind == Kind.XRAY)
-            if (isXray) XrayEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails)
-            else EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails)
+            val onOpenDns: () -> Unit = { go(Screen.Dns) }
+            if (isXray) XrayEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns)
+            else EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns)
         }
         is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onEdit = {
             if (stack.getOrNull(stack.lastIndex - 1) == Screen.Edit(s.id)) back() else go(Screen.Edit(s.id))

@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetails: (String) -> Unit) {
+fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetails: (String) -> Unit, onOpenDns: () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -80,6 +80,8 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetai
     var confirmDelete by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
     var advancedOpen by remember(id) { mutableStateOf(false) }
+    var ownDns by remember(id) { mutableStateOf(p.dns != null) }
+    val dnsDraft = remember(id) { DnsDraft(p.dns ?: Store.vault.value.dns) }
 
     val keyInfo = remember(p.privateKey, p.passphrase) {
         if (p.privateKey.isBlank()) null
@@ -110,7 +112,8 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetai
         error = validate(final)
         if (error?.contains("Advanced settings") == true) advancedOpen = true
         if (error != null) return
-        Store.upsert(final)
+        if (ownDns) dnsDraft.problem()?.let { error = "DNS: $it"; return }
+        applyDns(Store.effectiveDns()) { Store.upsert(final.copy(dns = if (ownDns) dnsDraft.value() else null)) }
         if (final.active) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
         onBack()
     }
@@ -240,6 +243,8 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetai
                     ProxyPortField(proxyPortText) { proxyPortText = it }
                 }
             }
+
+            ConnectionDnsSection(ownDns, { ownDns = it }, dnsDraft, onOpenDns)
 
             TonalButton(
                 onClick = {

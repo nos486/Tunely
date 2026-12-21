@@ -39,6 +39,16 @@ import app.tunely.BuildConfig
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import app.tunely.geo.IranRules
+import app.tunely.vpn.VpnBridge
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
 import app.tunely.data.ShareLinks
@@ -120,6 +130,8 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
                 ) { Store.setIpv6(it) }
             }
 
+            IranSection(bypass = dns.bypassIran)
+
             SectionCard("Keep running") {
                 CheckRow(
                     ok = notifOk, title = "Notifications",
@@ -179,6 +191,45 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** "Iran without VPN": the switch, the lists' size and age, and an update button. */
+@Composable
+private fun IranSection(bypass: Boolean) {
+    val geo by IranRules.status.collectAsState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { IranRules.ensureLoaded() } }
+    SectionCard("Iran without VPN") {
+        SwitchRow(
+            "Iran goes direct",
+            "While the VPN is on, Iranian sites and addresses (GeoIP and GeoSite lists) skip the chain and use the phone's own internet.",
+            bypass,
+        ) {
+            Store.setBypassIran(it)
+            VpnBridge.reloadDns()
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${geo.ipRanges} IP ranges · ${geo.domains} domains", fontSize = Ds.textBody)
+                Text(
+                    if (geo.updatedAt == 0L) "Copy that came with the app"
+                    else "Updated " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(geo.updatedAt)),
+                    fontSize = Ds.textMeta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            GhostButton(
+                onClick = { scope.launch(Dispatchers.IO) { runCatching { IranRules.update() } } },
+                enabled = !geo.updating,
+            ) { Text(if (geo.updating) "Updating…" else "Update") }
+        }
+        geo.error?.let { Text("Update failed: $it", fontSize = Ds.textMeta, color = StatusColors.Bad) }
+        Text(
+            "Lists: Chocolate4U/Iran-v2ray-rules on GitHub (geoip:ir, geosite:ir). Updated weekly by themselves, through the running chain if there is one.",
+            fontSize = Ds.textMeta,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

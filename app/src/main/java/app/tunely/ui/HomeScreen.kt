@@ -3,6 +3,11 @@
 package app.tunely.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
+import app.tunely.data.ChainEntry
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +69,7 @@ fun HomeScreen(
     onAdd: (Kind) -> Unit,
     onLogs: () -> Unit,
     onSettings: () -> Unit,
+    onDns: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
@@ -85,8 +91,17 @@ fun HomeScreen(
     val chain = vault.chain.mapNotNull { e -> vault.profiles.firstOrNull { it.id == e.id }?.let { e to it } }
     val closed = chain.lastOrNull()?.first?.vpn == true
 
+    val resume = rememberResume()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (vault.profiles.isNotEmpty()) SessionButton(
+                running = chain.isNotEmpty(),
+                last = vault.lastChain.mapNotNull { e -> vault.profiles.firstOrNull { it.id == e.id }?.let { e to it } },
+                onStart = { resume(Store.vault.value.lastChain.ifEmpty { Store.tileChain() }) },
+                onStop = { TunnelService.send(ctx, TunnelService.ACTION_STOP_ALL) },
+            )
+        },
         topBar = {
             DsTopBar(
                 title = "Tunely",
@@ -100,6 +115,7 @@ fun HomeScreen(
                 },
             ) {
                 IconAction(TnIcons.Logs, "Logs", onLogs)
+                IconAction(TnIcons.Globe, "DNS server", onDns)
                 IconAction(TnIcons.Settings, "Settings", onSettings)
                 IconAction(TnIcons.Plus, "Add", { addOpen = true }, filled = true)
             }
@@ -356,5 +372,50 @@ private fun ProfileRow(
                 enabled.forEach { MonoChip(it.chip()) }
             }
         }
+    }
+}
+
+/**
+ * The big button at the bottom: stops everything, or starts the last session again exactly as it
+ * was (the same connections in the same order and modes).
+ */
+@Composable
+private fun SessionButton(
+    running: Boolean,
+    last: List<Pair<ChainEntry, Profile>>,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val color = if (running) StatusColors.Bad else MaterialTheme.colorScheme.primary
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
+            .padding(top = 8.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .background(color.copy(alpha = 0.16f), CircleShape)
+                .clickable(role = Role.Button, onClickLabel = if (running) "Stop" else "Start") { if (running) onStop() else onStart() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(TnIcons.Power, contentDescription = if (running) "Stop all" else "Start last session", tint = color, modifier = Modifier.size(28.dp))
+        }
+        Text(
+            when {
+                running -> "Stop"
+                last.isEmpty() -> "Start"
+                else -> "Start " + last.joinToString(" › ") { (e, p) -> p.displayName + if (e.vpn) " (VPN)" else "" }
+            },
+            fontSize = Ds.textMeta,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        )
     }
 }

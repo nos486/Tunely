@@ -51,7 +51,7 @@ import kotlinx.coroutines.withContext
 
 /** Add or edit a V2Ray connection: paste a share link, name it, choose VPN. */
 @Composable
-fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetails: (String) -> Unit) {
+fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetails: (String) -> Unit, onOpenDns: () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -68,6 +68,8 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
     var testResult by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var advancedOpen by remember(id) { mutableStateOf(false) }
+    var ownDns by remember(id) { mutableStateOf(p.dns != null) }
+    val dnsDraft = remember(id) { DnsDraft(p.dns ?: Store.vault.value.dns) }
     var proxyPortText by remember(id) { mutableStateOf(if (p.proxyPort > 0) p.proxyPort.toString() else "") }
 
     val parsed: Result<XrayNode>? = remember(link) {
@@ -101,7 +103,8 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
         val final = current()
         if (error?.contains("Advanced settings") == true) advancedOpen = true
         if (final == null) return
-        Store.upsert(final)
+        if (ownDns) dnsDraft.problem()?.let { error = "DNS: $it"; return }
+        applyDns(Store.effectiveDns()) { Store.upsert(final.copy(dns = if (ownDns) dnsDraft.value() else null)) }
         if (final.active) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
         onBack()
     }
@@ -168,6 +171,8 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
                 SwitchRow("Start on boot", "Connect after the phone restarts", p.autoStart) { p = p.copy(autoStart = it) }
                 ProxyPortField(proxyPortText) { proxyPortText = it }
             }
+
+            ConnectionDnsSection(ownDns, { ownDns = it }, dnsDraft, onOpenDns)
 
             TonalButton(
                 onClick = {
