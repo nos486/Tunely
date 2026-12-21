@@ -199,4 +199,22 @@ class XrayLinksTest {
         assertEquals(null, XrayLinks.parse("vless://u@h.com:443?type=ws&security=tls").udpTransport())
         assertEquals(null, XrayLinks.parse("vless://u@h.com:443").udpTransport())
     }
+
+    @Test
+    fun dialingAnAddressKeepsTheName() {
+        val n = XrayLinks.parse("vless://u@s.example.com:443?type=xhttp&security=tls&path=%2Fx").dialing("203.0.113.7")
+        assertEquals("203.0.113.7", n.host)
+        assertEquals("s.example.com", n.sni)
+        assertEquals("s.example.com", n.hostHeader)
+        val out = obj(XrayLinks.config(listOf(n), 1080, 2000))["outbounds"]!!.jsonArray[0].jsonObject
+        assertEquals("s.example.com", out.o("streamSettings").o("tlsSettings").s("serverName"))
+        // A name the link already sets is kept.
+        val set = XrayLinks.parse("vless://u@s.example.com:443?type=ws&security=tls&sni=a.com&host=b.com").dialing("203.0.113.7")
+        assertEquals("a.com", set.sni)
+        assertEquals("b.com", set.hostHeader)
+        // Plain TCP without TLS has nothing to carry the name.
+        val plain = XrayLinks.parse("vless://u@s.example.com:443").dialing("203.0.113.7")
+        assertEquals("", plain.sni)
+        assertEquals("", plain.hostHeader)
+    }
 }
