@@ -128,7 +128,7 @@ object VpnBridge {
         main.post { service?.shutdown() }
     }
 
-    /** The DNS route changed between the far end and the global DNS server: rebuild the VPN to switch. */
+    /** DNS or Iran-bypass settings changed in a way the running VPN can't pick up: rebuild it. */
     fun reloadDns() {
         main.post { service?.reload() }
     }

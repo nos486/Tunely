@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import app.tunely.data.ChainEntry
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
@@ -47,5 +48,35 @@ fun rememberVpnConsent(): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     return {
         runCatching { VpnService.prepare(ctx) }.getOrNull()?.let { launcher.launch(it) }
+    }
+}
+
+/**
+ * Starts the last session again: the chain as it was last built (for example SSH as proxy, then
+ * V2Ray as VPN through it), asking for VPN permission first if the chain ends in a VPN.
+ */
+@Composable
+fun rememberResume(): (List<ChainEntry>) -> Unit {
+    val ctx = LocalContext.current
+    var pending by remember { mutableStateOf<List<ChainEntry>?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val entries = pending ?: return@rememberLauncherForActivityResult
+        pending = null
+        if (r.resultCode == Activity.RESULT_OK) {
+            Store.setChain(entries)
+            TunnelService.send(ctx, TunnelService.ACTION_START_ACTIVE)
+        } else {
+            LogBus.w(null, "VPN permission not given, so the last session was not started")
+        }
+    }
+    return { entries ->
+        val ask = if (entries.any { it.vpn }) runCatching { VpnService.prepare(ctx) }.getOrNull() else null
+        if (ask != null) {
+            pending = entries
+            launcher.launch(ask)
+        } else {
+            Store.setChain(entries)
+            TunnelService.send(ctx, TunnelService.ACTION_START_ACTIVE)
+        }
     }
 }

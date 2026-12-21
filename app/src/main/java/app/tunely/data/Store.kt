@@ -101,8 +101,11 @@ object Store {
     fun push(id: String, vpn: Boolean): Boolean {
         val v = _vault.value
         if (v.chain.lastOrNull()?.vpn == true || v.chain.any { it.id == id } || profile(id) == null) return false
+        val chain = v.chain + ChainEntry(id, vpn)
         save(v.copy(
-            chain = v.chain + ChainEntry(id, vpn),
+            chain = chain,
+            // The session to bring back with the start button: the chain as last built.
+            lastChain = chain,
             profiles = v.profiles.map { if (it.id == id) it.copy(active = true, vpn = vpn) else it },
         ))
         return true
@@ -215,6 +218,22 @@ object Store {
     fun setDns(dns: DnsSettings) {
         val v = _vault.value
         save(v.copy(dns = dns))
+    }
+
+    /**
+     * The DNS settings for the VPN right now: those of the connection that holds the VPN (the top of
+     * the chain, when it runs as VPN) if it has its own, else the global ones.
+     */
+    fun effectiveDns(): DnsSettings {
+        val v = _vault.value
+        val top = v.chain.lastOrNull()?.takeIf { it.vpn }
+        return top?.let { e -> v.profiles.firstOrNull { it.id == e.id }?.dns } ?: v.dns
+    }
+
+    @Synchronized
+    fun setBypassIran(on: Boolean) {
+        val v = _vault.value
+        save(v.copy(bypassIran = on))
     }
 
     @Synchronized

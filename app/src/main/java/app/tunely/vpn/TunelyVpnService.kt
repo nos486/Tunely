@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import app.tunely.data.DnsRoute
 import app.tunely.data.Store
+import app.tunely.geo.IranRules
 import app.tunely.ui.MainActivity
 import java.io.File
 import java.util.concurrent.Executors
@@ -84,9 +85,12 @@ class TunelyVpnService : VpnService() {
             return
         }
         val conf = File(cacheDir, "tproxy.yml")
-        val ownDns = Store.vault.value.dns.route != DnsRoute.REMOTE
+        val ownDns = Store.effectiveDns().route != DnsRoute.REMOTE
+        // The front answers DNS (own DNS) and sends Iran traffic around the chain (bypass).
+        val useFront = ownDns || Store.vault.value.bypassIran
+        if (Store.vault.value.bypassIran) IranRules.warmUp(this)
         val started = try {
-            val enginePort = if (ownDns) DnsFront(port).start().also { front = it }.port else port
+            val enginePort = if (useFront) DnsFront(port).start().also { front = it }.port else port
             conf.writeText(VpnConfig.yaml(enginePort, mapDns = !ownDns))
             TProxy.TProxyStartService(conf.absolutePath, fd.fd)
         } catch (e: Throwable) {

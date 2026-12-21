@@ -1,6 +1,9 @@
 package app.tunely.vpn
 
+import app.tunely.data.DnsRoute
 import app.tunely.data.Net
+import app.tunely.data.Store
+import app.tunely.geo.IranRules
 import app.tunely.ssh.Socks5
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -51,7 +54,34 @@ class DnsFront(private val upstreamPort: Int) {
         dnsPool.shutdownNow()
     }
 
-    private class Request(val cmd: Int, val raw: ByteArray, val port: Int, val ipv6: Boolean)
+    private class Request(val cmd: Int, val raw: ByteArray, val port: Int, val ipv6: Boolean, val host: String)
+
+    /** DNS is answered here (not by the far end) only when a DNS route of our own is chosen. */
+    private val ownDns: Boolean get() = Store.effectiveDns().route != DnsRoute.REMOTE
+
+    /** Iran goes straight out of the phone. */
+    private val bypass: Boolean get() = IranRules.enabled
+
+    /** Connects to the target from the phone itself (Tunely is outside the VPN) and joins the streams. */
+    private fun direct(client: Socket, req: Request, out: OutputStream) {
+        val s = Socket()
+        try {
+            s.connect(InetSocketAddress(Net.resolve(req.host), req.port), 10_000)
+            s.tcpNoDelay = true
+        } catch (e: Exception) {
+            runCatching { Socks5.reply(out, 5) }
+            runCatching { s.close(); client.close() }
+            return
+        }
+        Socks5.replySuccess(out)
+        thread(isDaemon = true, name = "dns-front-direct") {
+            Socks5.pump(s.getInputStream(), out)
+            runCatching { client.shutdownOutput() }
+            runCatching { s.close(); client.close() }
+        }
+        Socks5.pump(client.getInputStream(), s.getOutputStream())
+        runCatching { s.shutdownOutput() }
+    }
 
     private fun handle(client: Socket) {
         try {
@@ -70,7 +100,8 @@ class DnsFront(private val upstreamPort: Int) {
                     Socks5.reply(out, 2)
                     client.close()
                 }
-                req.cmd == 1 && req.port == 53 -> tcpDns(client, input, out)
+                req.cmd == 1 && req.port == 53 && ownDns -> tcpDns(client, input, out)
+                req.cmd == 1 && bypass && IranRules.matchesHost(req.host) -> direct(client, req, out)
                 req.cmd == 1 -> passThrough(client, req)
                 req.cmd == 3 -> UdpRelay(client, input, out).run()
                 else -> {
@@ -97,7 +128,11 @@ class DnsFront(private val upstreamPort: Int) {
         val rest = ByteArray(addrLen + 2).also { input.readFully(it) }
         buf.write(rest)
         val port = ((rest[addrLen].toInt() and 0xFF) shl 8) or (rest[addrLen + 1].toInt() and 0xFF)
-        return Request(head[1].toInt(), buf.toByteArray(), port, head[3].toInt() == 4)
+        val host = when (head[3].toInt()) {
+            3 -> String(rest, 0, addrLen, Charsets.US_ASCII)
+            else -> InetAddress.getByAddress(rest.copyOf(addrLen)).hostAddress ?: ""
+        }
+        return Request(head[1].toInt(), buf.toByteArray(), port, head[3].toInt() == 4, host)
     }
 
     /** DNS over TCP to any address: length-prefixed messages, answered here. */
@@ -191,7 +226,8 @@ class DnsFront(private val upstreamPort: Int) {
                     }
                     if (n <= headerLen) continue
                     val dstPort = ((buf[headerLen - 2].toInt() and 0xFF) shl 8) or (buf[headerLen - 1].toInt() and 0xFF)
-                    if (dstPort == 53) {
+                    val target = directTarget(buf, headerLen, dstPort)
+                    if (dstPort == 53 && ownDns) {
                         val header = buf.copyOfRange(0, headerLen)
                         val query = buf.copyOfRange(headerLen, n)
                         val to = pkt.socketAddress
@@ -199,6 +235,8 @@ class DnsFront(private val upstreamPort: Int) {
                             val answer = DnsResolver.answer(query)
                             if (answer.isNotEmpty()) send(header + answer, to)
                         }
+                    } else if (target != null) {
+                        sendDirect(target, buf.copyOfRange(headerLen, n))
                     } else {
                         forward(buf.copyOf(n))
                     }
@@ -206,6 +244,50 @@ class DnsFront(private val upstreamPort: Int) {
             } catch (_: Exception) {
             }
             close()
+        }
+
+        /** Where to send this datagram directly, when it is for Iran; null to send it through the chain. */
+        private fun directTarget(buf: ByteArray, headerLen: Int, port: Int): InetSocketAddress? {
+            if (!bypass) return null
+            return when (buf[3].toInt()) {
+                1 -> {
+                    val ip = buf.copyOfRange(4, 8)
+                    if (IranRules.matchesIp(ip)) InetSocketAddress(InetAddress.getByAddress(ip), port) else null
+                }
+                3 -> {
+                    val name = String(buf, 5, buf[4].toInt() and 0xFF, Charsets.US_ASCII)
+                    if (IranRules.matchesDomain(name)) runCatching { InetSocketAddress(Net.resolve(name), port) }.getOrNull() else null
+                }
+                else -> null
+            }
+        }
+
+        private var directUdp: DatagramSocket? = null
+
+        /** Sends [payload] from the phone itself; answers come back to the client with their source in the header. */
+        @Synchronized
+        private fun sendDirect(to: InetSocketAddress, payload: ByteArray) {
+            if (closed) return
+            val sock = directUdp ?: DatagramSocket().also { s ->
+                directUdp = s
+                thread(isDaemon = true, name = "dns-front-udp-direct") {
+                    val buf = ByteArray(65_535)
+                    try {
+                        while (!closed) {
+                            val pkt = DatagramPacket(buf, buf.size)
+                            s.receive(pkt)
+                            val from = pkt.address.address
+                            if (from.size != 4) continue
+                            val c = clientAddr ?: continue
+                            val p = pkt.port
+                            val head = byteArrayOf(0, 0, 0, 1, from[0], from[1], from[2], from[3], (p shr 8).toByte(), p.toByte())
+                            send(head + buf.copyOf(pkt.length), c)
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            runCatching { sock.send(DatagramPacket(payload, payload.size, to)) }
         }
 
         private fun send(data: ByteArray, to: SocketAddress) {
@@ -280,6 +362,7 @@ class DnsFront(private val upstreamPort: Int) {
             closed = true
             runCatching { local.close() }
             runCatching { upUdp?.close() }
+            runCatching { directUdp?.close() }
             runCatching { upControl?.close() }
             runCatching { control.close() }
         }

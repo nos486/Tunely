@@ -124,6 +124,9 @@ object DnsWire {
         return out
     }
 
+    /** The name in the first question, lower case, without the final dot. */
+    fun questionName(msg: ByteArray): String? = questionKey(msg)?.substringBefore('|')?.trimEnd('.')
+
     private fun skipName(msg: ByteArray, start: Int): Int {
         var i = start
         while (true) {

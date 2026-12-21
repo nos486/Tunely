@@ -75,41 +75,46 @@ private val presets = listOf(
     "8.8.8.8" to "8.8.8.8",
 )
 
+/** The DNS settings being edited, on the global screen or in a connection's settings. */
+class DnsDraft(initial: DnsSettings) {
+    var route by mutableStateOf(initial.route)
+    var serversText by mutableStateOf(initial.servers.joinToString("\n"))
+    var cache by mutableStateOf(initial.cache)
+
+    val lines: List<String> get() = serversText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val bad: List<String> get() = lines.filter { DnsUpstream.parse(it) == null }
+
+    fun value() = DnsSettings(route = route, servers = lines, cache = cache)
+
+    /** Why these settings can't be saved, or null. */
+    fun problem(): String? = when {
+        bad.isNotEmpty() -> "Can't read: ${bad.joinToString(", ")}"
+        route != DnsRoute.REMOTE && lines.isEmpty() -> "Add at least one DNS server, or pick the far end of the chain"
+        else -> null
+    }
+}
+
+/**
+ * Saves DNS settings and makes a running VPN use them: the cache is cleared, and the VPN is
+ * rebuilt when hev's mapped DNS has to be switched on or off.
+ */
+fun applyDns(old: DnsSettings, save: () -> Unit) {
+    save()
+    DnsResolver.clearCache()
+    val next = Store.effectiveDns()
+    if ((old.route == DnsRoute.REMOTE) != (next.route == DnsRoute.REMOTE)) VpnBridge.reloadDns()
+}
+
 /** The global DNS server: which way DNS goes while a connection runs as VPN, and which servers answer it. */
 @Composable
 fun DnsScreen(onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val saved = remember { Store.vault.value.dns }
-    var route by remember { mutableStateOf(saved.route) }
-    var serversText by remember { mutableStateOf(saved.servers.joinToString("\n")) }
-    var cache by remember { mutableStateOf(saved.cache) }
+    val draft = remember { DnsDraft(Store.vault.value.dns) }
     var error by remember { mutableStateOf<String?>(null) }
-    var testName by remember { mutableStateOf("google.com") }
-    var testing by remember { mutableStateOf(false) }
-    var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-    var cacheCount by remember { mutableStateOf(DnsResolver.cacheSize) }
-
-    val lines = serversText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-    val bad = lines.filter { DnsUpstream.parse(it) == null }
-    val usesServers = route != DnsRoute.REMOTE
-
-    fun draft() = DnsSettings(route = route, servers = lines, cache = cache)
 
     fun save() {
-        if (bad.isNotEmpty()) {
-            error = "Can't read: ${bad.joinToString(", ")}"
-            return
-        }
-        if (usesServers && lines.isEmpty()) {
-            error = "Add at least one DNS server, or pick the far end of the chain"
-            return
-        }
-        val next = draft()
-        val old = Store.vault.value.dns
-        Store.setDns(next)
-        DnsResolver.clearCache()
-        // hev's mapped DNS is set when the VPN starts, so switching it on or off rebuilds the VPN.
-        if ((old.route == DnsRoute.REMOTE) != (next.route == DnsRoute.REMOTE)) VpnBridge.reloadDns()
+        error = draft.problem()
+        if (error != null) return
+        applyDns(Store.effectiveDns()) { Store.setDns(draft.value()) }
         onBack()
     }
 
@@ -131,112 +136,152 @@ fun DnsScreen(onBack: () -> Unit) {
         ) {
             error?.let { Note(it, Tone.Bad) }
             Text(
-                "Used for every app while a connection runs as VPN. Apps that use a connection's SOCKS proxy resolve names their own way.",
+                "Used for every app while a connection runs as VPN, unless that connection has DNS settings of its own. " +
+                    "Apps that use a connection's SOCKS proxy resolve names their own way.",
                 fontSize = Ds.textMeta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
-
-            SectionCard("Which way DNS goes") {
-                routeOptions.forEach { o ->
-                    val on = o.route == route
-                    Panel(
-                        onClick = { route = o.route },
-                        color = if (on) Fill.active else Fill.inset,
-                        spacing = 1.dp,
-                        padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusDot(if (on) MaterialTheme.colorScheme.primary else StatusColors.Off)
-                            Text(
-                                o.title,
-                                fontSize = Ds.textBody,
-                                fontWeight = FontWeight.Medium,
-                                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        Text(o.subtitle, fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                    }
-                }
-            }
-
-            if (usesServers) {
-                SectionCard("DNS servers") {
-                    Field(
-                        value = serversText,
-                        onValueChange = { serversText = it; error = null },
-                        label = { Text("One per line, tried in order") },
-                        textStyle = TextStyle(fontFamily = Mono, fontSize = 12.5.sp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.fillMaxWidth(),
-                        supportingText = {
-                            Text(
-                                if (bad.isNotEmpty()) "Can't read: ${bad.joinToString(", ")}"
-                                else "1.1.1.1 · tcp://1.1.1.1 · https://host/dns-query (DoH) · tls://host (DoT)",
-                                color = if (bad.isNotEmpty()) StatusColors.Bad else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                    )
-                    Caption("Add a known one")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        presets.forEach { (name, spec) ->
-                            Pill(name, selected = spec in lines) {
-                                serversText = if (spec in lines) lines.filter { it != spec }.joinToString("\n")
-                                else (lines + spec).joinToString("\n")
-                            }
-                        }
-                    }
-                }
-
-                SectionCard("Cache") {
-                    SwitchRow(
-                        "Keep answers",
-                        "A name is asked once and the answer is reused until it expires (its TTL, at most an hour).",
-                        cache,
-                    ) { cache = it }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("$cacheCount names cached", fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        GhostButton(onClick = {
-                            DnsResolver.clearCache()
-                            cacheCount = 0
-                        }) { Text("Clear") }
-                    }
-                }
-
-                SectionCard("Test") {
-                    Field(
-                        value = testName,
-                        onValueChange = { testName = it },
-                        label = { Text("Name to look up") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TonalButton(
-                        onClick = {
-                            val name = testName.trim()
-                            if (name.isEmpty() || bad.isNotEmpty() || lines.isEmpty()) return@TonalButton
-                            testing = true
-                            testResult = null
-                            val settings = draft()
-                            scope.launch {
-                                testResult = withContext(Dispatchers.IO) { runDnsTest(name, settings) }
-                                testing = false
-                            }
-                        },
-                        enabled = !testing && lines.isNotEmpty() && bad.isEmpty(),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (testing) "Looking up…" else "Look it up") }
-                    testResult?.let { (ok, text) ->
-                        SelectionContainer {
-                            Text(text, fontFamily = Mono, fontSize = Ds.textMono, color = if (ok) StatusColors.Good else StatusColors.Bad)
-                        }
-                    }
-                }
-            }
+            DnsEditor(draft)
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+/** Route, servers, cache and a lookup test for [draft]. */
+@Composable
+fun DnsEditor(draft: DnsDraft) {
+    val scope = rememberCoroutineScope()
+    var testName by remember { mutableStateOf("google.com") }
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var cacheCount by remember { mutableStateOf(DnsResolver.cacheSize) }
+    val lines = draft.lines
+    val bad = draft.bad
+
+    SectionCard("Which way DNS goes") {
+        routeOptions.forEach { o ->
+            val on = o.route == draft.route
+            Panel(
+                onClick = { draft.route = o.route },
+                color = if (on) Fill.active else Fill.inset,
+                spacing = 1.dp,
+                padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusDot(if (on) MaterialTheme.colorScheme.primary else StatusColors.Off)
+                    Text(
+                        o.title,
+                        fontSize = Ds.textBody,
+                        fontWeight = FontWeight.Medium,
+                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Text(o.subtitle, fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+            }
+        }
+    }
+
+    if (draft.route == DnsRoute.REMOTE) return
+
+    SectionCard("DNS servers") {
+        Field(
+            value = draft.serversText,
+            onValueChange = { draft.serversText = it },
+            label = { Text("One per line, tried in order") },
+            textStyle = TextStyle(fontFamily = Mono, fontSize = 12.5.sp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+            supportingText = {
+                Text(
+                    if (bad.isNotEmpty()) "Can't read: ${bad.joinToString(", ")}"
+                    else "1.1.1.1 · tcp://1.1.1.1 · https://host/dns-query (DoH) · tls://host (DoT)",
+                    color = if (bad.isNotEmpty()) StatusColors.Bad else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+        )
+        Caption("Add a known one")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            presets.forEach { (name, spec) ->
+                Pill(name, selected = spec in lines) {
+                    draft.serversText = if (spec in lines) lines.filter { it != spec }.joinToString("\n")
+                    else (lines + spec).joinToString("\n")
+                }
+            }
+        }
+    }
+
+    SectionCard("Cache") {
+        SwitchRow(
+            "Keep answers",
+            "A name is asked once and the answer is reused until it expires (its TTL, at most an hour).",
+            draft.cache,
+        ) { draft.cache = it }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$cacheCount names cached", fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            GhostButton(onClick = {
+                DnsResolver.clearCache()
+                cacheCount = 0
+            }) { Text("Clear") }
+        }
+    }
+
+    SectionCard("Test") {
+        Field(
+            value = testName,
+            onValueChange = { testName = it },
+            label = { Text("Name to look up") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        TonalButton(
+            onClick = {
+                val name = testName.trim()
+                if (name.isEmpty() || bad.isNotEmpty() || lines.isEmpty()) return@TonalButton
+                testing = true
+                testResult = null
+                val settings = draft.value()
+                scope.launch {
+                    testResult = withContext(Dispatchers.IO) { runDnsTest(name, settings) }
+                    testing = false
+                }
+            },
+            enabled = !testing && lines.isNotEmpty() && bad.isEmpty(),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (testing) "Looking up…" else "Look it up") }
+        testResult?.let { (ok, text) ->
+            SelectionContainer {
+                Text(text, fontFamily = Mono, fontSize = Ds.textMono, color = if (ok) StatusColors.Good else StatusColors.Bad)
+            }
+        }
+    }
+}
+
+/**
+ * A connection's own DNS settings: off uses the global DNS server. Shown in the connection's
+ * settings; [draft] is null while it uses the global ones.
+ */
+@Composable
+fun ConnectionDnsSection(own: Boolean, onOwnChange: (Boolean) -> Unit, draft: DnsDraft, onOpenGlobal: () -> Unit) {
+    SectionCard("DNS") {
+        SwitchRow(
+            "Own DNS settings",
+            if (own) "Used while this connection holds the VPN, instead of the global DNS server."
+            else "Off: uses the global DNS server (${globalSummary()}).",
+            own,
+            onOwnChange,
+        )
+        if (!own) GhostButton(onClick = onOpenGlobal) { Text("Open global DNS settings") }
+    }
+    if (own) DnsEditor(draft)
+}
+
+private fun globalSummary(): String = when (Store.vault.value.dns.route) {
+    DnsRoute.REMOTE -> "far end of the chain"
+    DnsRoute.TUNNEL -> "through the whole chain"
+    DnsRoute.FIRST_HOP -> "through the first connection"
+    DnsRoute.DIRECT -> "direct"
 }
 
 /** Asks [name] (A record) with [settings], bypassing the cache. Returns success and a line to show. */
