@@ -141,7 +141,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
                     p = p,
                     st = statuses[p.id],
                     now = now,
-                    hopNames = p.jumpIds.mapNotNull { id -> vault.profiles.firstOrNull { it.id == id }?.displayName },
+                    hopNames = Store.chainFor(p)?.dropLast(1)?.map { it.displayName } ?: listOf("deleted connection"),
                     onClick = { onOpen(p.id) },
                     onToggle = { on ->
                         if (on) connect(p) else TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id)

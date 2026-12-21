@@ -139,6 +139,31 @@ class XrayLinksTest {
     }
 
     @Test
+    fun routeOverSshAndV2Ray() {
+        val first = XrayLinks.parse("trojan://pw@first.example:443#a")
+        val last = XrayLinks.parse("ss://aes-256-gcm:pw@10.0.0.5:8388#b")
+        val cfg = obj(XrayLinks.config(listOf(first, last), 10808, viaSocksPort = 40000))
+        val outs = cfg["outbounds"]!!.jsonArray.map { it.jsonObject }
+        // The last hop is first: it is Xray's default route.
+        assertEquals(listOf("proxy", "hop1", "ssh", "direct"), outs.map { it.s("tag") })
+        assertEquals("hop1", outs[0].o("streamSettings").o("sockopt").s("dialerProxy"))
+        assertEquals("ssh", outs[1].o("streamSettings").o("sockopt").s("dialerProxy"))
+        val ssh = outs[2]
+        assertEquals("socks", ssh.s("protocol"))
+        assertEquals("40000", ssh.o("settings")["servers"]!!.jsonArray[0].jsonObject.s("port"))
+
+        // Direct, single hop: no dialer proxy and no ssh outbound.
+        val direct = obj(XrayLinks.config(XrayLinks.parse("vless://u@h.com:443?security=tls"), 1080))
+        val douts = direct["outbounds"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("proxy", "direct"), douts.map { it.s("tag") })
+        assertFalse(douts[0].o("streamSettings").containsKey("sockopt"))
+        // Probe config keeps the route.
+        val probe = obj(XrayLinks.probeConfig(listOf(last), 40000))
+        assertTrue(probe["inbounds"]!!.jsonArray.isEmpty())
+        assertEquals("ssh", probe["outbounds"]!!.jsonArray[0].jsonObject.o("streamSettings").o("sockopt").s("dialerProxy"))
+    }
+
+    @Test
     fun statsTextIsSummed() {
         val (up, down) = XrayLinks.parseStats("proxy,uplink,100;direct,uplink,5;proxy,downlink,2000;proxy,uplink,1;")
         assertEquals(101L, up)

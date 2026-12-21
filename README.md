@@ -5,6 +5,7 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
 ## Features
 
 - **V2Ray connections**: paste a `vless://`, `vmess://`, `trojan://` or `ss://` link (TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, mKCP; TLS and REALITY). Runs on [Xray-core](https://github.com/XTLS/Xray-core). With VPN on, every app goes through it, UDP included. A real ping through the server is checked every 30 seconds, and the core restarts if the server stops answering
+- **Connect through** another saved connection: V2Ray over SSH (SSH connects first and the V2Ray server only has to be reachable from the SSH server, jump hosts included), or V2Ray over V2Ray. The VPN sits on top of the whole route
 - Servers with password or SSH key login (OpenSSH, PEM, PKCS#8; RSA, ECDSA, Ed25519), optional passphrase
 - Generate an Ed25519 key on the phone and copy the public key for `authorized_keys`
 - Four kinds of forward per server

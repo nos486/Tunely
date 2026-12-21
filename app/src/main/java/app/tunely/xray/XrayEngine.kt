@@ -35,12 +35,6 @@ object XrayEngine {
 
     fun version(): String = runCatching { Libv2ray.checkVersionX() }.getOrDefault("?")
 
-    /** Real delay through [node] to [PROBE_URL], in ms. Throws with Xray's reason if it fails. */
-    fun measure(ctx: Context, node: XrayNode): Long {
-        check(init(ctx)) { "Xray could not load on this phone (${loadError?.javaClass?.simpleName})" }
-        return Libv2ray.measureOutboundDelay(XrayLinks.probeConfig(node), PROBE_URL)
-    }
-
     /** A free TCP port on 127.0.0.1 for Xray's SOCKS inbound. */
     fun freePort(): Int = ServerSocket(0).use { it.localPort }
 }
@@ -62,17 +56,23 @@ class XraySession(
     var received = 0L
         private set
 
-    /** Starts the core. Throws [XrayConfigException] for a link that can't work as written. */
-    fun start() {
+    /**
+     * Starts the core for [route]: V2Ray profiles in order, the last being [profile]. With
+     * [viaSocksPort], the first one connects through that local SOCKS5 proxy (an SSH tunnel).
+     * Throws [XrayConfigException] for a link that can't work as written.
+     */
+    fun start(route: List<Profile>, viaSocksPort: Int = 0) {
         if (!XrayEngine.init(ctx)) {
             throw XrayConfigException("Xray could not load on this phone (${XrayEngine.loadError?.javaClass?.simpleName})")
         }
-        val node = try {
-            XrayLinks.parse(profile.xrayLink)
-        } catch (e: BadLinkException) {
-            throw XrayConfigException(e.message ?: "The V2Ray link could not be read")
+        val nodes = route.map { hop ->
+            try {
+                XrayLinks.parse(hop.xrayLink)
+            } catch (e: BadLinkException) {
+                throw XrayConfigException("${hop.displayName}: ${e.message ?: "the V2Ray link could not be read"}")
+            }
         }
-        val config = XrayLinks.config(node, socksPort)
+        val config = XrayLinks.config(nodes, socksPort, viaSocksPort)
         val c = Libv2ray.newCoreController(object : CoreCallbackHandler {
             override fun startup(): Long = 0
             override fun shutdown(): Long = 0
@@ -93,7 +93,16 @@ class XraySession(
             throw e
         }
         controller = c
-        LogBus.ok(profile, "Xray ${XrayEngine.version()} started: ${node.summary()} to ${node.host}:${node.port}")
+        val last = nodes.last()
+        val through = buildList {
+            if (viaSocksPort > 0) add("SSH")
+            nodes.dropLast(1).forEach { add(it.host) }
+        }
+        LogBus.ok(
+            profile,
+            "Xray ${XrayEngine.version()} started: ${last.summary()} to ${last.host}:${last.port}" +
+                if (through.isEmpty()) "" else " through ${through.joinToString(" → ")}",
+        )
     }
 
     /** Real delay through the running core, in ms. Throws if the server did not answer. */

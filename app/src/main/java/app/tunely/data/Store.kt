@@ -60,9 +60,22 @@ object Store {
 
     fun profile(id: String?): Profile? = id?.let { pid -> profiles.firstOrNull { it.id == pid } }
 
-    /** Jump hosts in order, then the profile itself. Null if a hop was deleted. */
-    fun chainFor(p: Profile): List<Profile>? {
-        if (p.isXray) return listOf(p)
+    /**
+     * Every connection on the way, in order, ending with the profile itself. Null if a hop was
+     * deleted or the route loops back on itself.
+     *
+     * SSH: its jump hosts, then itself. V2Ray: the route of its [Profile.viaId] (if any), then itself,
+     * so V2Ray over SSH is [jumps…, ssh, v2ray] and V2Ray over V2Ray is [v2ray1, v2ray2].
+     */
+    fun chainFor(p: Profile): List<Profile>? = chainFor(p, emptySet())
+
+    private fun chainFor(p: Profile, seen: Set<String>): List<Profile>? {
+        if (p.id in seen) return null
+        if (p.isXray) {
+            val viaId = p.viaId ?: return listOf(p)
+            val via = profile(viaId) ?: return null
+            return chainFor(via, seen + p.id)?.plus(p)
+        }
         val hops = p.jumpIds.map { id -> profile(id) ?: return null }
         return hops + p
     }

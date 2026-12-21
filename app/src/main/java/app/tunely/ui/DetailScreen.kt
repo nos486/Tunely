@@ -61,7 +61,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
     }
     val st = statuses[p.id]
     val sv = statusView(st, p.active, now)
-    val hops = p.jumpIds.mapNotNull { hid -> vault.profiles.firstOrNull { it.id == hid }?.displayName }
+    val hops = Store.chainFor(p)?.dropLast(1)?.map { it.displayName } ?: listOf("deleted connection")
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

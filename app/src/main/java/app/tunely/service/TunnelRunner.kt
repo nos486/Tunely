@@ -76,7 +76,7 @@ class TunnelRunner(
             val profile = Store.profile(profileId) ?: return
             val chain = Store.chainFor(profile)
             if (chain == null) {
-                fail(profile, "A jump host of this server was deleted. Edit the route.")
+                fail(profile, if (profile.isXray) "The connection to go through was deleted, or the route loops. Edit the route." else "A jump host of this server was deleted. Edit the route.")
                 return
             }
             TunnelHub.update(profileId) {
@@ -95,7 +95,11 @@ class TunnelRunner(
 
             val session: Link = if (profile.isXray) {
                 if (xrayPort == 0) xrayPort = XrayEngine.freePort()
-                XrayLink(ctx, profile, xrayPort) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
+                XrayLink(
+                    ctx, profile, chain, xrayPort,
+                    onHop = { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } },
+                    onLatency = { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } },
+                )
             } else {
                 TunnelSession(profile, chain) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
             }
@@ -103,7 +107,6 @@ class TunnelRunner(
             var kicked = false
             try {
                 runInterruptible { session.connect() }
-                if (profile.isXray) TunnelHub.update(profileId) { it.copy(hopsOk = 1) }
                 while (kicks.tryReceive().isSuccess) { /* drop kicks that came in while connecting */ }
                 var forwards = session.startForwards()
                 val connectedAt = System.currentTimeMillis()

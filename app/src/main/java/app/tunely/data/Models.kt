@@ -86,6 +86,11 @@ data class Profile(
     val vpn: Boolean = false,
     /** True while the user wants this tunnel up. */
     val active: Boolean = false,
+    /**
+     * XRAY: another saved connection to go through first, or null to connect directly.
+     * An SSH server (V2Ray over SSH) or another V2Ray connection (V2Ray over V2Ray).
+     */
+    val viaId: String? = null,
     /** XRAY: the share link (vless://, vmess://, trojan://, ss://). host and port are copied from it. */
     val xrayLink: String = "",
 ) {

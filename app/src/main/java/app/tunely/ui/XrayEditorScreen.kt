@@ -17,7 +17,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,7 +46,9 @@ import androidx.compose.ui.unit.sp
 import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.Store
+import app.tunely.service.TunnelRunner
 import app.tunely.service.TunnelService
+import app.tunely.service.XrayLink
 import app.tunely.xray.XrayEngine
 import app.tunely.xray.XrayLinks
 import app.tunely.xray.XrayNode
@@ -152,6 +158,7 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
                     p.name, { p = p.copy(name = it) }, label = { Text("Name") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                ViaPicker(p) { p = p.copy(viaId = it) }
                 SwitchRow(
                     "Use as VPN",
                     "Send every app's traffic through this server while connected",
@@ -172,17 +179,10 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
 
             OutlinedButton(
                 onClick = {
-                    val node = current()?.let { parsed?.getOrNull() } ?: return@OutlinedButton
+                    val draft = current() ?: return@OutlinedButton
                     testing = true
                     scope.launch {
-                        testResult = withContext(Dispatchers.IO) {
-                            try {
-                                val ms = XrayEngine.measure(ctx, node)
-                                "✓ The server answered in $ms ms."
-                            } catch (e: Throwable) {
-                                "✗ No answer through this server.\n\n${e.message ?: e.javaClass.simpleName}"
-                            }
-                        }
+                        testResult = withContext(Dispatchers.IO) { runXrayTest(ctx, draft) }
                         testing = false
                     }
                 },
@@ -225,6 +225,94 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * "Connect through": Direct, or another saved connection. An SSH server makes this V2Ray over SSH
+ * (for a V2Ray server you can only reach from that SSH server); a V2Ray connection makes it V2Ray
+ * over V2Ray. Connections whose own route already goes through this one are left out.
+ */
+@Composable
+private fun ViaPicker(p: Profile, onChange: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val all = Store.profiles
+    val via = p.viaId?.let { id -> all.firstOrNull { it.id == id } }
+    val candidates = all.filter { c ->
+        c.id != p.id && Store.chainFor(c)?.none { it.id == p.id } == true
+    }
+    val route = buildList {
+        add("Phone")
+        via?.let { v -> Store.chainFor(v)?.forEach { add(it.displayName) } }
+        add(p.displayName.ifBlank { "this server" })
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Connect through", fontWeight = FontWeight.Medium, fontSize = 15.sp)
+        ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
+            OutlinedTextField(
+                value = when {
+                    p.viaId == null -> "Direct"
+                    via == null -> "Deleted connection"
+                    else -> "${via.displayName} · ${if (via.isXray) "V2Ray" else "SSH"}"
+                },
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
+                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+            )
+            ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(
+                    text = { Text("Direct") },
+                    onClick = { onChange(null); open = false },
+                )
+                candidates.forEach { c ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(c.displayName)
+                                Text(
+                                    if (c.isXray) "V2Ray over V2Ray" else "V2Ray over SSH · ${c.address}",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                        onClick = { onChange(c.id); open = false },
+                    )
+                }
+            }
+        }
+        if (p.viaId != null) RouteChips(route)
+        Text(
+            when {
+                p.viaId == null -> "Connects straight to the V2Ray server."
+                via?.isXray == false -> "Tunely connects to the SSH server first, then reaches the V2Ray server from there. Use this when the V2Ray server can't be reached directly."
+                else -> "Tunely goes through each connection in order."
+            },
+            fontSize = 12.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** One-off: connect the whole route, measure a real delay through it, disconnect. */
+private fun runXrayTest(ctx: android.content.Context, p: Profile): String {
+    val via = p.viaId?.let { id ->
+        val v = Store.profile(id) ?: return "✗ The connection to go through was deleted. Pick another one."
+        Store.chainFor(v) ?: return "✗ The route of ${v.displayName} is broken."
+    }.orEmpty()
+    val chain = via + p
+    val link = XrayLink(ctx, p, chain, XrayEngine.freePort())
+    return try {
+        link.connect()
+        val route = if (via.isEmpty()) "" else " through ${via.joinToString(" → ") { it.displayName }}"
+        if (link.latencyMs >= 0) "✓ The server answered in ${link.latencyMs} ms$route."
+        else "✗ Connected$route, but no answer through the V2Ray server.\n\n${link.lastProbeError.orEmpty()}"
+    } catch (e: Throwable) {
+        "✗ ${TunnelRunner.friendly(e)}"
+    } finally {
+        link.close()
     }
 }
 
