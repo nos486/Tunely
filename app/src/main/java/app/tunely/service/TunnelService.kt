@@ -12,7 +12,9 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -114,8 +116,21 @@ class TunnelService : Service() {
         super.onDestroy()
     }
 
+    private val main = Handler(Looper.getMainLooper())
+
     private fun runnerFor(id: String): TunnelRunner =
-        runners.getOrPut(id) { TunnelRunner(applicationContext, id, scope) }
+        runners.getOrPut(id) { TunnelRunner(applicationContext, id, scope, ::onRunnerGaveUp) }
+
+    /** A runner hit a login or host key error. Keep its error on screen, stop the service if nothing else runs. */
+    private fun onRunnerGaveUp(id: String) = main.post {
+        runners.remove(id)
+        if (runners.isEmpty()) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        } else {
+            updateNotification()
+        }
+    }
 
     private fun registerNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java)

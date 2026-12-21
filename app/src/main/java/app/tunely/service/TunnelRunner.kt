@@ -37,6 +37,8 @@ class TunnelRunner(
     private val ctx: Context,
     val profileId: String,
     private val scope: CoroutineScope,
+    /** Called when the runner stops for good (login or host key problem) and waits for the user. */
+    private val onGiveUp: (String) -> Unit = {},
 ) {
     private var job: Job? = null
     private val kicks = Channel<Unit>(Channel.CONFLATED)
@@ -147,27 +149,43 @@ class TunnelRunner(
         }
     }
 
+    /** Stop retrying: mark the tunnel off and wait until the user fixes it and turns it on again. */
     private fun fail(profile: Profile, msg: String) {
-        LogBus.e(profile, msg)
-        TunnelHub.update(profileId) { it.copy(phase = Phase.ERROR, message = msg, lastError = msg, forwards = emptyMap()) }
-        Notifier.alert(ctx, profileId.hashCode(), profile.displayName, msg)
+        LogBus.e(profile, "$msg. Not retrying until you turn it on again.")
+        Store.setActive(profileId, false)
+        TunnelHub.update(profileId) { it.copy(phase = Phase.ERROR, message = msg, lastError = msg, forwards = emptyMap(), nextRetryAt = 0) }
+        Notifier.alert(ctx, profileId.hashCode(), profile.displayName, "$msg. Tunely stopped retrying.")
+        onGiveUp(profileId)
     }
 
     companion object {
+        private val fatalMarkers = listOf(
+            "Auth fail",
+            "Auth cancel",
+            "Too many authentication failures",
+            "Permission denied",
+            "USERAUTH fail",
+            "HostKey has been changed",
+            "invalid privatekey",
+            "no private key set",
+        )
+
         fun isFatal(e: Throwable): Boolean {
-            val m = e.message ?: return false
-            return m.contains("Auth fail", true) ||
-                m.contains("Auth cancel", true) ||
-                m.contains("HostKey has been changed", true) ||
-                m.contains("invalid privatekey", true) ||
-                m.contains("no private key set", true)
+            var t: Throwable? = e
+            while (t != null) {
+                val m = t.message.orEmpty()
+                if (fatalMarkers.any { m.contains(it, ignoreCase = true) }) return true
+                t = t.cause
+            }
+            return false
         }
 
         fun friendly(e: Throwable): String {
             val m = e.message.orEmpty()
             val cause = e.cause
             return when {
-                m.contains("Auth fail", true) || m.contains("Auth cancel", true) ->
+                m.contains("Auth fail", true) || m.contains("Auth cancel", true) ||
+                    m.contains("authentication failures", true) || m.contains("Permission denied", true) ->
                     "Login failed: check the username, password or key"
                 m.contains("HostKey has been changed", true) ->
                     "Server identity changed. Connection blocked."

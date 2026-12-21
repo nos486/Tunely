@@ -126,10 +126,18 @@ class TunnelSession(
         sessions.clear()
     }
 
+    /** Answers each password prompt once. A rejected password is not sent again. */
     private class PasswordInfo(private val pw: String) : UserInfo, UIKeyboardInteractive {
+        // The password is already set on the session, so the first try uses it; never prompt again.
+        private var passwordAsked = true
+        private var interactiveAsked = false
         override fun getPassphrase(): String? = null
         override fun getPassword(): String = pw
-        override fun promptPassword(message: String?): Boolean = true
+        override fun promptPassword(message: String?): Boolean {
+            if (passwordAsked) return false
+            passwordAsked = true
+            return true
+        }
         override fun promptPassphrase(message: String?): Boolean = false
         override fun promptYesNo(message: String?): Boolean = false
         override fun showMessage(message: String?) {}
@@ -139,6 +147,10 @@ class TunnelSession(
             instruction: String?,
             prompt: Array<out String>?,
             echo: BooleanArray?,
-        ): Array<String> = Array(prompt?.size ?: 0) { pw }
+        ): Array<String>? {
+            if (interactiveAsked) return null
+            interactiveAsked = true
+            return Array(prompt?.size ?: 0) { pw }
+        }
     }
 }
