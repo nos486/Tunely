@@ -86,6 +86,30 @@ object TnIcons {
         }
     }
 
+    /** Menu: three lines, for the side menu. */
+    val Menu by lazy { icon("menu") { line(4.5f, 7f, 19.5f, 7f); line(4.5f, 12f, 19.5f, 12f); line(4.5f, 17f, 19.5f, 17f) } }
+
+    /** Update: a circular arrow. */
+    val Refresh by lazy {
+        icon("refresh") {
+            moveTo(19f, 12f); arcTo(7f, 7f, 0f, true, true, 16.95f, 7.05f)
+            poly(17.5f, 3.5f, 17.5f, 7.5f, 13.5f, 7.5f)
+        }
+    }
+
+    /** Subscription: a stack of cards. */
+    val Stack by lazy {
+        icon("stack") {
+            poly(4f, 9f, 20f, 9f, 20f, 19f, 4f, 19f, closed = true)
+            line(6f, 6.5f, 18f, 6.5f)
+            line(8f, 4f, 16f, 4f)
+        }
+    }
+
+    val Check by lazy { icon("check") { poly(5f, 12.5f, 10f, 17.5f, 19f, 7f) } }
+
+    val Search by lazy { icon("search") { circle(11f, 11f, 6f); line(15.5f, 15.5f, 19.5f, 19.5f) } }
+
     private fun icon(name: String, block: PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder("tn.$name", 24.dp, 24.dp, 24f, 24f).path(
             fill = null,

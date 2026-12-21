@@ -59,6 +59,29 @@ object ConnectionTests {
         }
     }
 
+    /**
+     * Tests [list] (connections that need not be saved, such as a subscription's servers) and adds
+     * the results under their ids, next to the others. Skipped while another run is going.
+     */
+    fun runFor(ctx: Context, list: List<Profile>) {
+        if (_running.value || list.isEmpty()) return
+        val app = ctx.applicationContext
+        _running.value = true
+        _results.update { it + list.associate { p -> p.id to TestResult.Running } }
+        scope.launch {
+            val gate = Semaphore(PARALLEL)
+            list.map { p ->
+                launch {
+                    gate.withPermit {
+                        val r = test(app, p)
+                        _results.update { it + (p.id to r) }
+                    }
+                }
+            }.forEach { it.join() }
+            _running.value = false
+        }
+    }
+
     fun clear() {
         if (!_running.value) _results.value = emptyMap()
     }

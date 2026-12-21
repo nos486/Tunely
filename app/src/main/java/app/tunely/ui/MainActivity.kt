@@ -25,7 +25,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tunely.data.Kind
 import app.tunely.data.Store
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import app.tunely.service.SubscriptionUpdater
 import app.tunely.service.TunnelHub
+import kotlinx.coroutines.launch
 import app.tunely.service.TunnelService
 
 class MainActivity : ComponentActivity() {
@@ -47,6 +53,7 @@ sealed interface Screen {
     data object Logs : Screen
     data object Settings : Screen
     data object Dns : Screen
+    data class Subscription(val id: String) : Screen
 }
 
 @Composable
@@ -57,14 +64,7 @@ fun AppRoot() {
     BackHandler(enabled = stack.size > 1) { back() }
 
     when (val s = stack.last()) {
-        Screen.Home -> HomeScreen(
-            onOpen = { go(Screen.Edit(it)) },
-            onDetails = { go(Screen.Detail(it)) },
-            onAdd = { kind -> go(Screen.Edit(null, kind)) },
-            onLogs = { go(Screen.Logs) },
-            onSettings = { go(Screen.Settings) },
-            onDns = { go(Screen.Dns) },
-        )
+        Screen.Home -> HomeWithMenu(go)
         is Screen.Edit -> {
             val onDeleted: () -> Unit = {
                 stack.clear()
@@ -85,9 +85,61 @@ fun AppRoot() {
         Screen.Logs -> LogsScreen(onBack = back)
         Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) })
         Screen.Dns -> DnsScreen(onBack = back)
+        is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
     }
 
     HostKeyAlertHost()
+}
+
+/** The home screen inside the side menu, and the "Add subscription" dialog both of them open. */
+@Composable
+private fun HomeWithMenu(go: (Screen) -> Unit) {
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    var addSubOpen by remember { mutableStateOf(false) }
+    // Shut the menu as we leave, so it is closed when the user comes back.
+    val fromMenu: (() -> Unit) -> Unit = { action ->
+        scope.launch { drawer.snapTo(DrawerValue.Closed) }
+        action()
+    }
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            SideMenu(
+                onSubscription = { id -> fromMenu { go(Screen.Subscription(id)) } },
+                onAddSubscription = { fromMenu { addSubOpen = true } },
+                onSettings = { fromMenu { go(Screen.Settings) } },
+                onLogs = { fromMenu { go(Screen.Logs) } },
+                onDns = { fromMenu { go(Screen.Dns) } },
+            )
+        },
+    ) {
+        HomeScreen(
+            onOpen = { go(Screen.Edit(it)) },
+            onDetails = { go(Screen.Detail(it)) },
+            onAdd = { kind -> go(Screen.Edit(null, kind)) },
+            onLogs = { go(Screen.Logs) },
+            onSettings = { go(Screen.Settings) },
+            onDns = { go(Screen.Dns) },
+            onMenu = { scope.launch { drawer.open() } },
+            onAddSubscription = { addSubOpen = true },
+        )
+    }
+
+    if (addSubOpen) {
+        SubscriptionDialog(
+            initial = null,
+            onDismiss = { addSubOpen = false },
+            onSave = { name, url ->
+                addSubOpen = false
+                val sub = Store.addSubscription(name, url)
+                SubscriptionUpdater.update(sub.id)
+                go(Screen.Subscription(sub.id))
+            },
+        )
+    }
 }
 
 /** Shown when a server's identity key no longer matches the one we trusted. */

@@ -242,6 +242,81 @@ object Store {
         save(v.copy(ipv6 = on))
     }
 
+    // ---- Subscriptions ----
+
+    fun subscription(id: String?): Subscription? =
+        id?.takeIf { it.isNotEmpty() }?.let { sid -> _vault.value.subscriptions.firstOrNull { it.id == sid } }
+
+    @Synchronized
+    fun addSubscription(name: String, url: String): Subscription {
+        val sub = Subscription(name = name.trim(), url = url.trim())
+        val v = _vault.value
+        save(v.copy(subscriptions = v.subscriptions + sub))
+        return sub
+    }
+
+    @Synchronized
+    fun editSubscription(id: String, name: String, url: String) {
+        val v = _vault.value
+        save(v.copy(subscriptions = v.subscriptions.map { if (it.id == id) it.copy(name = name.trim(), url = url.trim()) else it }))
+    }
+
+    /** Removes the subscription and the servers picked from it. Stop those first: see [subscriptionProfiles]. */
+    @Synchronized
+    fun deleteSubscription(id: String) {
+        subscriptionProfiles(id).forEach { delete(it.id) }
+        val v = _vault.value
+        save(v.copy(subscriptions = v.subscriptions.filterNot { it.id == id }))
+    }
+
+    /** The saved connections picked from subscription [id]. */
+    fun subscriptionProfiles(id: String): List<Profile> = profiles.filter { it.subId == id }
+
+    /** The saved connection made from [node] of subscription [subId], if it was picked. */
+    fun pickedProfile(subId: String, node: SubNode): Profile? =
+        profiles.firstOrNull { it.subId == subId && it.xrayLink == node.link }
+
+    /** Puts [node] on the home screen as a saved connection. */
+    @Synchronized
+    fun pickNode(subId: String, node: SubNode): Profile {
+        pickedProfile(subId, node)?.let { return it }
+        val p = Profile(kind = Kind.XRAY, name = node.name, host = node.host, port = node.port, xrayLink = node.link, subId = subId)
+        upsert(p)
+        return p
+    }
+
+    /**
+     * Saves a fresh download of subscription [id]. Connections picked from it follow their server
+     * (see [Subscriptions.match]): the link, address and port are updated, the name is kept.
+     */
+    @Synchronized
+    fun applySubscription(id: String, nodes: List<SubNode>, usage: Subscriptions.Usage, title: String) {
+        val v = _vault.value
+        val sub = v.subscriptions.firstOrNull { it.id == id } ?: return
+        val profiles = v.profiles.map { p ->
+            if (p.subId != id) return@map p
+            val n = Subscriptions.match(p.xrayLink, p.name, nodes) ?: return@map p
+            p.copy(xrayLink = n.link, host = n.host, port = n.port)
+        }
+        val updated = sub.copy(
+            name = sub.name.ifBlank { title.take(60) },
+            nodes = nodes,
+            updatedAt = System.currentTimeMillis(),
+            error = "",
+            upload = usage.upload,
+            download = usage.download,
+            total = usage.total,
+            expire = usage.expire,
+        )
+        save(v.copy(profiles = profiles, subscriptions = v.subscriptions.map { if (it.id == id) updated else it }))
+    }
+
+    @Synchronized
+    fun subscriptionFailed(id: String, message: String) {
+        val v = _vault.value
+        save(v.copy(subscriptions = v.subscriptions.map { if (it.id == id) it.copy(error = message) else it }))
+    }
+
     fun setTheme(mode: Int) {
         theme.value = mode
         prefs.edit().putInt("theme", mode).apply()
@@ -250,7 +325,7 @@ object Store {
     /** Profiles as JSON with passwords, keys, passphrases and V2Ray links removed. */
     fun exportJson(): String = exportJson.encodeToString(
         ListSerializer(Profile.serializer()),
-        profiles.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", active = false) },
+        profiles.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", active = false, subId = "") },
     )
 
     /**

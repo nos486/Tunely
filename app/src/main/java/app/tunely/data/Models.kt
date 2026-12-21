@@ -92,6 +92,8 @@ data class Profile(
     val xrayLink: String = "",
     /** DNS while this connection holds the VPN; null uses the global DNS server settings. */
     val dns: DnsSettings? = null,
+    /** XRAY: the [Subscription] this server was picked from, or empty if it was added by hand. */
+    val subId: String = "",
 ) {
     val isXray: Boolean get() = kind == Kind.XRAY
 
@@ -126,7 +128,44 @@ data class Vault(
     val ipv6: Boolean = false,
     /** While the VPN is on, traffic to Iran (by IP and domain lists) goes directly, not through the chain. */
     val bypassIran: Boolean = true,
+    /** V2Ray subscription links. Only the servers picked from them are on the home screen. */
+    val subscriptions: List<Subscription> = emptyList(),
 )
+
+/** One server in a subscription, as last downloaded. */
+@Serializable
+data class SubNode(
+    val link: String,
+    val name: String,
+    /** vless, vmess, trojan, shadowsocks */
+    val protocol: String = "",
+    val host: String = "",
+    val port: Int = 0,
+)
+
+/**
+ * A V2Ray subscription link. Its servers are kept here; the ones picked for the home screen are
+ * ordinary saved connections with [Profile.subId] set, and follow the subscription on update.
+ */
+@Serializable
+data class Subscription(
+    val id: String = newId(),
+    val name: String = "",
+    val url: String = "",
+    val nodes: List<SubNode> = emptyList(),
+    /** When the last update succeeded (ms), or 0 if it never has. */
+    val updatedAt: Long = 0,
+    /** Why the last update failed, or empty. */
+    val error: String = "",
+    /** From the subscription-userinfo header, in bytes and seconds; 0 when not given. */
+    val upload: Long = 0,
+    val download: Long = 0,
+    val total: Long = 0,
+    val expire: Long = 0,
+) {
+    val displayName: String
+        get() = name.ifBlank { url.substringAfter("://").substringBefore('/').ifBlank { "Subscription" } }
+}
 
 /**
  * Which way the VPN's DNS questions go.
