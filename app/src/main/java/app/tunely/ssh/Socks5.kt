@@ -74,22 +74,29 @@ object Socks5 {
     }
 }
 
-/** -D: SOCKS5 on the phone; each connection becomes a direct-tcpip channel through the server. */
+/**
+ * -D: SOCKS5 on the phone; each connection becomes a direct-tcpip channel through the server.
+ * [sessionFor] gives the session to use at the time of each connection, or null while there is none
+ * (the VPN keeps one server across reconnects and swaps the session behind it).
+ */
 class LocalSocksServer(
-    private val session: Session,
     private val bindHost: String,
     private val port: Int,
-    private val profile: Profile,
+    private val profile: Profile?,
+    private val sessionFor: () -> Session?,
 ) {
     private var server: ServerSocket? = null
     @Volatile private var running = true
+
+    /** The port actually bound, useful when [port] is 0. */
+    val localPort: Int get() = server?.localPort ?: port
 
     fun start() {
         val ss = ServerSocket()
         ss.reuseAddress = true
         ss.bind(InetSocketAddress(InetAddress.getByName(bindHost), port))
         server = ss
-        thread(name = "socks-$port", isDaemon = true) {
+        thread(name = "socks-${ss.localPort}", isDaemon = true) {
             while (running) {
                 val client = try { ss.accept() } catch (_: IOException) { break }
                 thread(isDaemon = true) { handle(client) }
@@ -102,6 +109,12 @@ class LocalSocksServer(
             val input = client.getInputStream()
             val out = client.getOutputStream()
             val req = Socks5.handshake(input, out) ?: run { client.close(); return }
+            val session = sessionFor()
+            if (session == null || !session.isConnected) {
+                Socks5.reply(out, 1)
+                client.close()
+                return
+            }
             val ch = session.openChannel("direct-tcpip") as ChannelDirectTCPIP
             ch.setHost(req.host)
             ch.setPort(req.port)

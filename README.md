@@ -11,6 +11,7 @@ An Android app that keeps SSH tunnels open around the clock: it connects in the 
   - **Phone → server** (`-L`): a port on the phone reaches something next to the server
   - **SOCKS5 on server** (reverse dynamic, like `ssh -R 1080`): server clients exit through the phone's network
   - **SOCKS5 on phone** (`-D`): phone apps exit through the server
+- **VPN mode** (per server): when the server connects, Tunely also starts an Android VPN so every app's traffic leaves from the server. DNS is resolved on the server too. Only TCP goes through (SSH carries no UDP), so apps that need UDP fall back to TCP or fail while the VPN is on
 - Jump hosts (like `ssh -J a,b`): connect through other saved servers in order
 - Always on: foreground service, keepalive, reconnect with backoff, instant reconnect on network change, start on boot, a 15-minute watchdog, Quick Settings tile
 - Host key check: trusted on first use, blocked if it changes
@@ -50,11 +51,14 @@ In Tunely's Settings, allow notifications, turn battery optimization off, and al
 
 ## Build locally
 
-JDK 17 and the Android SDK, then:
+JDK 17, the Android SDK and NDK, then:
 
 ```
+git submodule update --init --recursive
 ./gradlew assembleDebug
 ```
+
+VPN mode uses [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (MIT), a submodule in `app/src/main/jni`, built by ndk-build.
 
 ## Tech
 

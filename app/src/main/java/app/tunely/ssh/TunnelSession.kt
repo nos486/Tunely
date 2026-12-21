@@ -98,7 +98,7 @@ class TunnelSession(
                 target.setPortForwardingR(f.bindHost, f.bindPort, f.targetHost, f.targetPort)
             }
             ForwardType.DYNAMIC -> {
-                val srv = LocalSocksServer(target, f.bindHost, f.bindPort, profile)
+                val srv = LocalSocksServer(f.bindHost, f.bindPort, profile) { target }
                 srv.start()
                 socksServers += srv
             }
@@ -115,6 +115,9 @@ class TunnelSession(
         LogBus.w(profile, "Forward failed: ${f.label()} · $msg")
         ForwardStatus(false, msg)
     }
+
+    /** The session to the target server (the last hop), once connected. */
+    val target: Session? get() = sessions.lastOrNull()?.takeIf { !closed }
 
     fun isAlive(): Boolean = !closed && sessions.isNotEmpty() && sessions.all { it.isConnected }
 

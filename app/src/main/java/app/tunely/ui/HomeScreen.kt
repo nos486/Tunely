@@ -62,6 +62,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onLogs: () -> Unit, 
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
+    val connect = rememberConnect()
     val now = rememberNow()
     var resumeTick by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
@@ -138,7 +139,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onLogs: () -> Unit, 
                     hopNames = p.jumpIds.mapNotNull { id -> vault.profiles.firstOrNull { it.id == id }?.displayName },
                     onClick = { onOpen(p.id) },
                     onToggle = { on ->
-                        TunnelService.send(ctx, if (on) TunnelService.ACTION_START else TunnelService.ACTION_STOP, p.id)
+                        if (on) connect(p) else TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id)
                     },
                 )
             }
@@ -205,8 +206,9 @@ private fun ProfileCard(
                 Text(sv.text, color = sv.color, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             }
             val enabled = p.forwards.filter { it.enabled }
-            if (enabled.isNotEmpty()) {
+            if (enabled.isNotEmpty() || p.vpn) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (p.vpn) MonoChip("VPN")
                     enabled.forEach { MonoChip(it.chip()) }
                 }
             }

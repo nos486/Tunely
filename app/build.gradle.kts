@@ -21,6 +21,26 @@ android {
         targetSdk = 36
         versionCode = runNumber
         versionName = "0.1.$runNumber-$shortSha"
+
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+        }
+        externalNativeBuild {
+            ndkBuild {
+                // hev-socks5-tunnel registers its natives on app.tunely.vpn.TProxy.
+                arguments += listOf(
+                    "APP_CFLAGS+=-DPKGNAME=app/tunely/vpn -DCLSNAME=TProxy -O2 -ffile-prefix-map=${rootDir}=.",
+                    "APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true",
+                )
+                targets += "hev-socks5-tunnel"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        ndkBuild {
+            path = file("src/main/jni/Android.mk")
+        }
     }
 
     signingConfigs {

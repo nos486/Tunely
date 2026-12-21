@@ -4,8 +4,10 @@ import app.tunely.data.Forward
 import app.tunely.data.ForwardType
 import app.tunely.service.Backoff
 import app.tunely.ssh.Socks5
+import app.tunely.vpn.VpnConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -43,5 +45,13 @@ class LogicTest {
         val f = Forward(type = ForwardType.REMOTE, bindHost = "0.0.0.0", bindPort = 8080, targetHost = "127.0.0.1", targetPort = 8080)
         assertEquals("R 0.0.0.0:8080 → 127.0.0.1:8080", f.label())
         assertEquals("SOCKS srv :1080", f.copy(type = ForwardType.REMOTE_SOCKS, bindPort = 1080).chip())
+    }
+
+    @Test
+    fun vpnConfigPointsAtLocalSocksAndMapsDns() {
+        val y = VpnConfig.yaml(41234)
+        assertTrue(y.contains("  port: 41234\n  address: 127.0.0.1"))
+        assertTrue(y.contains("mapdns:\n  address: ${VpnConfig.DNS_V4}\n  port: 53"))
+        assertTrue(y.lines().none { it.startsWith("|") })
     }
 }
