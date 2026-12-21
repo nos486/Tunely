@@ -1,8 +1,9 @@
 name: Android CI
 
+# APKs are built only for version tags (v1.2.3), so pushes to main cost nothing.
+# Pull requests get a compile and unit-test check only. Run it by hand from the Actions tab if needed.
 on:
   push:
-    branches: [ main ]
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
@@ -33,6 +34,18 @@ jobs:
             echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > app/debug.keystore
           fi
 
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          if ! [[ "$tag" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error title=Bad tag::Use tags like v0.2.0 (got $GITHUB_REF_NAME)"
+            exit 1
+          fi
+          code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          echo "TUNELY_VERSION_NAME=$tag" >> "$GITHUB_ENV"
+          echo "TUNELY_VERSION_CODE=$code" >> "$GITHUB_ENV"
+
       - name: Build debug APK and run unit tests
         run: |
           chmod +x gradlew
@@ -47,37 +60,35 @@ jobs:
           echo "::error title=Build failed::${msg}"
 
       - name: Lint
-        if: success()
+        if: success() && startsWith(github.ref, 'refs/tags/v')
         run: ./gradlew lintDebug
 
-      - name: Rename APK
-        run: |
-          mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk "out/tunely-debug-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}.apk"
-
-      - name: Publish to the public "debug" release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp out/*.apk out/tunely-debug.apk
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/tunely-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk out/tunely-debug.apk
           # The app reads this to know whether a newer build is out (Settings > Updates).
-          printf '{"versionCode":%s,"versionName":"0.1.%s-%s","sha":"%s"}\n' \
-            "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$GITHUB_SHA" > out/version.json
+          printf '{"versionCode":%s,"versionName":"%s","sha":"%s"}\n' \
+            "$TUNELY_VERSION_CODE" "$TUNELY_VERSION_NAME" "$GITHUB_SHA" > out/version.json
+
+          # The versioned release, kept for history.
+          gh release create "$GITHUB_REF_NAME" "out/tunely-${GITHUB_REF_NAME}.apk" out/version.json \
+            --title "Tunely ${GITHUB_REF_NAME}" --generate-notes --latest
+
+          # The fixed "debug" release: its link never changes and the app checks it for updates.
           gh release delete debug --yes --cleanup-tag || true
           gh release create debug out/tunely-debug.apk out/version.json \
             --target "$GITHUB_SHA" \
             --prerelease \
-            --title "Debug build #${GITHUB_RUN_NUMBER}" \
-            --notes "Test build from commit ${GITHUB_SHA::7}. Replaced on every push to main.
+            --latest=false \
+            --title "Latest build (${GITHUB_REF_NAME})" \
+            --notes "Same APK as [${GITHUB_REF_NAME}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}). This link always points to the newest version.
 
-          Download **tunely-debug.apk** below and open it on your Android phone (allow installing from unknown sources)."
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tunely-debug-${{ github.run_number }}
-          path: out/*.apk
-          retention-days: 30
+          Download **tunely-debug.apk** below and open it on your Android phone (allow installing from unknown sources). Installed copies update themselves from Settings > Updates."
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -87,30 +98,4 @@ jobs:
             build.log
             app/build/reports/
           if-no-files-found: ignore
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: recursive
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build release APK
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: |
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > app/release.keystore; fi
-          chmod +x gradlew
-          ./gradlew assembleRelease
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: app/build/outputs/apk/release/*.apk
+          retention-days: 7

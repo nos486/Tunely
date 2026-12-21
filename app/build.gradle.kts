@@ -7,8 +7,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// CI gives every build a higher versionCode so a new APK installs over the old one.
-val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+// Tag builds (v1.2.3) get versionCode 1002003 so each new tag installs over the old one.
+// Other builds count as version 0 and are never offered as updates.
+val tagVersionCode = System.getenv("TUNELY_VERSION_CODE")?.toIntOrNull()
+val tagVersionName = System.getenv("TUNELY_VERSION_NAME")
 val shortSha = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
 
 android {
@@ -19,8 +21,8 @@ android {
         applicationId = "app.tunely"
         minSdk = 26
         targetSdk = 36
-        versionCode = runNumber
-        versionName = "0.1.$runNumber-$shortSha"
+        versionCode = tagVersionCode ?: 1
+        versionName = tagVersionName ?: "0.0.0-$shortSha"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")

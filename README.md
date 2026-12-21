@@ -18,19 +18,23 @@ An Android app that keeps SSH tunnels open around the clock: it connects in the 
 - Logs screen, profile export/import (secrets left out), light and dark theme
 - Passwords and keys are encrypted with a key held in Android Keystore and excluded from backups
 
-## Get a test build
+## Get a build
 
-Every push to `main` builds a debug APK and puts it on the public **debug** release:
+APKs are built only when a version tag is pushed, so pushes to `main` don't use any CI time:
 
-**[Download tunely-debug.apk](https://github.com/nos486/Tunely/releases/download/debug/tunely-debug.apk)** · [release page](https://github.com/nos486/Tunely/releases/tag/debug)
+```
+git tag v0.2.0 && git push origin v0.2.0
+```
 
-Once one of these builds is installed, **Settings → Updates** checks this release and installs a newer build in place.
+That builds the APK and publishes it twice: as its own release (`v0.2.0`) and on the **debug** release, whose link never changes:
 
-The same APK is also attached to each run under **Actions** → **Artifacts** (needs a GitHub login).
+**[Download tunely-debug.apk](https://github.com/nos486/Tunely/releases/download/debug/tunely-debug.apk)** · [all releases](https://github.com/nos486/Tunely/releases)
 
-Builds are signed with the fixed debug key in `app/debug.keystore`, so a newer build installs over an older one and keeps your servers. This key is only for test builds. To use your own, put it base64-encoded in the `DEBUG_KEYSTORE_BASE64` repository secret.
+Once installed, **Settings → Updates** checks that link and installs a newer version in place. Tags must look like `vMAJOR.MINOR.PATCH`; the app treats a higher number as newer.
 
-For a signed release, push a tag like `v0.1.0` after adding these secrets: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.
+Builds are signed with the fixed debug key in `app/debug.keystore`, so a newer build installs over an older one and keeps your servers. To use your own key, put it base64-encoded in the `DEBUG_KEYSTORE_BASE64` repository secret.
+
+Pull requests still get a compile and unit-test check, without publishing anything.
 
 ## Server setup
 
