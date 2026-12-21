@@ -59,6 +59,20 @@ data class XrayNode(
         else -> null
     }
 
+    /**
+     * The same server dialed at [ip], still presenting its name in TLS (SNI) and in the HTTP Host
+     * header, as Xray would have done from the name itself.
+     */
+    fun dialing(ip: String): XrayNode {
+        if (ip == host) return this
+        val name = host
+        return copy(
+            host = ip,
+            sni = if (security == "none") sni else sni.ifBlank { hostHeader.substringBefore(',').ifBlank { name } },
+            hostHeader = if (network in listOf("ws", "httpupgrade", "xhttp", "h2", "http")) hostHeader.ifBlank { name } else hostHeader,
+        )
+    }
+
     /** "VLESS · ws · tls" */
     fun summary(): String = buildList {
         add(protocol.uppercase().replace("SHADOWSOCKS", "Shadowsocks"))

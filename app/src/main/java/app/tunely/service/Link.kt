@@ -41,6 +41,8 @@ class XrayLink(
     private val profile: Profile,
     socksPort: Int,
     private val viaSocksPort: Int = 0,
+    /** Dial the server at this address instead of by name (see [XraySession.start]). */
+    private val serverIp: String? = null,
     private val onLatency: (Long) -> Unit = {},
 ) : Link {
     private val xray = XraySession(ctx, profile, socksPort)
@@ -53,7 +55,7 @@ class XrayLink(
         private set
 
     override fun connect() {
-        xray.start(listOf(profile), viaSocksPort)
+        xray.start(listOf(profile), viaSocksPort, serverIp)
         // The first probe tells the user right away whether the server answers.
         probe()
         thread(isDaemon = true, name = "xray-probe-${profile.id}") {

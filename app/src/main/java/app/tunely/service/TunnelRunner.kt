@@ -7,6 +7,8 @@ import app.tunely.data.Store
 import app.tunely.ssh.TunnelSession
 import app.tunely.ssh.formatBytes
 import app.tunely.ssh.LocalSocksServer
+import app.tunely.vpn.DnsResolver
+import app.tunely.vpn.Socks5Client
 import app.tunely.vpn.VpnBridge
 import app.tunely.vpn.VpnUpstream
 import app.tunely.xray.XrayLinks
@@ -125,18 +127,35 @@ class TunnelRunner(
             }
             LogBus.i(profile, "Connecting " + chain.joinToString(" → ") { it.address })
 
+            if (viaPort > 0 && attempt == 0) LogBus.i(profile, "Going through ${viaName ?: "the connection below"} (127.0.0.1:$viaPort)")
+            var serverIp: String? = null
             if (profile.isXray && viaSsh) {
+                val node = runCatching { XrayLinks.parse(profile.xrayLink) }.getOrNull()
                 // Xray reaches the V2Ray server through the SSH proxy, which carries TCP only.
-                val udp = runCatching { XrayLinks.parse(profile.xrayLink).udpTransport() }.getOrNull()
+                val udp = node?.udpTransport()
                 if (udp != null) {
                     fail(profile, "This V2Ray link uses $udp, which runs over UDP and can't go through SSH ($viaName). Put a V2Ray connection below it instead, or use a TCP transport")
                     return
                 }
+                // Over SSH, the SSH server would look the name up with its own DNS, which may lie
+                // (Iranian resolvers answer blocked names with a fake address). Look it up ourselves,
+                // with encrypted DNS through the same SSH connection, and dial the address.
+                if (node != null && !Socks5Client.isIpLiteral(node.host)) {
+                    serverIp = withContext(Dispatchers.IO) {
+                        try {
+                            val (ip, by) = DnsResolver.lookupThrough(node.host, viaPort)
+                            LogBus.i(profile, "${node.host} is $ip (asked $by through ${viaName ?: "SSH"})")
+                            ip
+                        } catch (e: Exception) {
+                            LogBus.w(profile, "Could not look up ${node.host} through ${viaName ?: "SSH"} (${e.message}). Leaving it to the SSH server's DNS")
+                            null
+                        }
+                    }
+                }
             }
-            if (viaPort > 0 && attempt == 0) LogBus.i(profile, "Going through ${viaName ?: "the connection below"} (127.0.0.1:$viaPort)")
 
             val session: Link = if (profile.isXray) {
-                XrayLink(ctx, profile, proxyPort, viaPort) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
+                XrayLink(ctx, profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
             } else {
                 TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
             }

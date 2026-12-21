@@ -118,6 +118,38 @@ object DnsResolver {
     /** Thrown when the chosen route has nothing to go through (for example, nothing is running). */
     class NoRoute(message: String) : IOException(message)
 
+    /**
+     * Encrypted public servers, by IP so the server at the other end needn't resolve their names.
+     * Port 53 is often hijacked on the way (it is in Iran); DoH and DoT can't be.
+     */
+    private val outsideServers = listOf("https://1.1.1.1/dns-query", "tls://8.8.8.8", "https://9.9.9.9/dns-query")
+        .mapNotNull { DnsUpstream.parse(it) }
+
+    /**
+     * Looks up [name] through the SOCKS5 proxy on 127.0.0.1:[socksPort], asking public encrypted
+     * DNS servers rather than the one the far end uses (which may lie, as Iranian resolvers do for
+     * blocked names). Returns an IPv4 address (IPv6 only if there is none and IPv6 is on) and the
+     * server that answered.
+     */
+    fun lookupThrough(name: String, socksPort: Int): Pair<String, String> {
+        var last: Exception? = null
+        for (s in outsideServers) {
+            try {
+                val types = if (Net.ipv6) listOf(DnsWire.TYPE_A, DnsWire.TYPE_AAAA) else listOf(DnsWire.TYPE_A)
+                for (type in types) {
+                    val answer = ask(s, DnsWire.query(name, type, 0x5454), socksPort)
+                    if (DnsWire.rcode(answer) == DnsWire.RCODE_NXDOMAIN) throw IOException("$name does not exist")
+                    val ip = DnsWire.addresses(answer).firstOrNull { (':' in it) == (type == DnsWire.TYPE_AAAA) }
+                    if (ip != null) return ip to s.label
+                }
+                throw IOException("$name has no address")
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw IOException(last?.message ?: last?.javaClass?.simpleName, last)
+    }
+
     fun clearCache() {
         synchronized(cache) { cache.clear() }
         synchronized(idle) {
