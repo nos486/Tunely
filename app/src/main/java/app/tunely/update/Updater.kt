@@ -37,7 +37,12 @@ object Updater {
 
     suspend fun fetchLatest(): Remote = withContext(Dispatchers.IO) {
         // A query string sidesteps caches between the phone and GitHub.
-        val text = open("$VERSION_URL?t=${System.currentTimeMillis()}").use { it.inputStream.readBytes().decodeToString() }
+        val conn = open("$VERSION_URL?t=${System.currentTimeMillis()}")
+        val text = try {
+            conn.inputStream.use { it.readBytes().decodeToString() }
+        } finally {
+            conn.disconnect()
+        }
         json.decodeFromString(Remote.serializer(), text)
     }
 
