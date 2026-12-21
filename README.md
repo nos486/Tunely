@@ -21,11 +21,10 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
 
 ## Get a build
 
-APKs are built only when a version tag is pushed, so pushes to `main` don't use any CI time:
+APKs are built only for versions, so pushes to `main` don't use any CI time. To make one, either:
 
-```
-git tag v0.2.0 && git push origin v0.2.0
-```
+- open **Actions → Android CI → Run workflow**, type a version like `0.2.0`, and run it (the tag is created for you), or
+- push a tag: `git tag v0.2.0 && git push origin v0.2.0`
 
 That builds the APK and publishes it twice: as its own release (`v0.2.0`) and on the **debug** release, whose link never changes:
 

@@ -1,12 +1,19 @@
 name: Android CI
 
-# APKs are built only for version tags (v1.2.3), so pushes to main cost nothing.
-# Pull requests get a compile and unit-test check only. Run it by hand from the Actions tab if needed.
+# APKs are built only for versions, so pushes to main cost nothing. Two ways to make one:
+#  - push a tag like v1.2.3, or create a release with that tag on GitHub
+#  - Actions > Android CI > Run workflow, and type the version (1.2.3); the tag is made for you
+# Pull requests get a compile and unit-test check only.
 on:
   push:
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, like 0.2.0 (leave empty to only build)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -34,17 +41,25 @@ jobs:
             echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > app/debug.keystore
           fi
 
-      - name: Version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Version from tag or input
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          if ! [[ "$tag" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error title=Bad tag::Use tags like v0.2.0 (got $GITHUB_REF_NAME)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+          elif [ -n "$INPUT_VERSION" ]; then
+            ver="${INPUT_VERSION#v}"
+          else
+            exit 0   # plain build, nothing to publish
+          fi
+          if ! [[ "$ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error title=Bad version::Use versions like 0.2.0 (got $ver)"
             exit 1
           fi
           code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-          echo "TUNELY_VERSION_NAME=$tag" >> "$GITHUB_ENV"
+          echo "TUNELY_VERSION_NAME=$ver" >> "$GITHUB_ENV"
           echo "TUNELY_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "TUNELY_TAG=v$ver" >> "$GITHUB_ENV"
 
       - name: Build debug APK and run unit tests
         run: |
@@ -60,24 +75,28 @@ jobs:
           echo "::error title=Build failed::${msg}"
 
       - name: Lint
-        if: success() && startsWith(github.ref, 'refs/tags/v')
+        if: success() && env.TUNELY_TAG != ''
         run: ./gradlew lintDebug
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.TUNELY_TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk "out/tunely-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "out/tunely-${TUNELY_TAG}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk out/tunely-debug.apk
           # The app reads this to know whether a newer build is out (Settings > Updates).
           printf '{"versionCode":%s,"versionName":"%s","sha":"%s"}\n' \
             "$TUNELY_VERSION_CODE" "$TUNELY_VERSION_NAME" "$GITHUB_SHA" > out/version.json
 
-          # The versioned release, kept for history.
-          gh release create "$GITHUB_REF_NAME" "out/tunely-${GITHUB_REF_NAME}.apk" out/version.json \
-            --title "Tunely ${GITHUB_REF_NAME}" --generate-notes --latest
+          # The versioned release, kept for history. It may already exist if it was made on GitHub.
+          if gh release view "$TUNELY_TAG" >/dev/null 2>&1; then
+            gh release upload "$TUNELY_TAG" "out/tunely-${TUNELY_TAG}.apk" out/version.json --clobber
+          else
+            gh release create "$TUNELY_TAG" "out/tunely-${TUNELY_TAG}.apk" out/version.json \
+              --target "$GITHUB_SHA" --title "Tunely ${TUNELY_TAG}" --generate-notes --latest
+          fi
 
           # The fixed "debug" release: its link never changes and the app checks it for updates.
           gh release delete debug --yes --cleanup-tag || true
@@ -85,8 +104,8 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --latest=false \
-            --title "Latest build (${GITHUB_REF_NAME})" \
-            --notes "Same APK as [${GITHUB_REF_NAME}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}). This link always points to the newest version.
+            --title "Latest build (${TUNELY_TAG})" \
+            --notes "Same APK as [${TUNELY_TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TUNELY_TAG}). This link always points to the newest version.
 
           Download **tunely-debug.apk** below and open it on your Android phone (allow installing from unknown sources). Installed copies update themselves from Settings > Updates."
 
