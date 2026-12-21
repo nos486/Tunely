@@ -128,6 +128,8 @@ data class Vault(
     val ipv6: Boolean = false,
     /** While the VPN is on, traffic to Iran (by IP and domain lists) goes directly, not through the chain. */
     val bypassIran: Boolean = true,
+    /** While the VPN is on, local networks (10.x, 172.16-31.x, 192.168.x, link-local, multicast) stay out of it. */
+    val bypassLan: Boolean = true,
     /** V2Ray subscription links. Only the servers picked from them are on the home screen. */
     val subscriptions: List<Subscription> = emptyList(),
 )

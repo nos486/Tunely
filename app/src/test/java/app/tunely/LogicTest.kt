@@ -111,4 +111,26 @@ class LogicTest {
         assertEquals(10L, counter.sent)
         assertEquals(20L, counter.received)
     }
+
+    @Test
+    fun vpnRoutesLeaveTheLocalNetworkOut() {
+        val routes = VpnConfig.routesExcluding(VpnConfig.LOCAL_V4)
+        fun covered(ip: String): Boolean {
+            val v = ip.split('.').fold(0L) { a, x -> (a shl 8) or x.toLong() }
+            return routes.count { (a, p) ->
+                val base = a.split('.').fold(0L) { acc, x -> (acc shl 8) or x.toLong() }
+                v >= base && v < base + (1L shl (32 - p))
+            } == 1 // exactly one route: no gaps, no overlaps
+        }
+        listOf("8.8.8.8", "1.1.1.1", "9.255.255.255", "11.0.0.0", "172.15.255.255", "172.32.0.0", "192.167.255.255",
+            "192.169.0.0", "100.64.0.1", "198.18.0.2", "223.255.255.255").forEach { assertTrue(it, covered(it)) }
+        listOf("10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.1.1", "224.0.0.251", "239.255.255.250", "255.255.255.255")
+            .forEach { assertTrue(it, !covered(it)) }
+        val total = routes.sumOf { (_, p) -> 1L shl (32 - p) }
+        assertEquals((1L shl 32) - (1L shl 24) - (1L shl 20) - (1L shl 16) - (1L shl 16) - (1L shl 29), total)
+
+        val v6 = VpnConfig.routesExcludingV6(VpnConfig.LOCAL_V6)
+        assertTrue(v6.contains("0::" to 1))
+        assertTrue(v6.none { (a, _) -> a.startsWith("fe8") || a.startsWith("fd") || a.startsWith("ff") })
+    }
 }

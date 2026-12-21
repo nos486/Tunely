@@ -130,7 +130,7 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
                 ) { Store.setIpv6(it) }
             }
 
-            IranSection(bypass = dns.bypassIran)
+            IranSection(bypass = dns.bypassIran, lan = dns.bypassLan)
 
             SectionCard("Keep running") {
                 CheckRow(
@@ -196,11 +196,20 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
 
 /** "Iran without VPN": the switch, the lists' size and age, and an update button. */
 @Composable
-private fun IranSection(bypass: Boolean) {
+private fun IranSection(bypass: Boolean, lan: Boolean) {
     val geo by IranRules.status.collectAsState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { IranRules.ensureLoaded() } }
-    SectionCard("Iran without VPN") {
+    SectionCard("Direct, outside the VPN") {
+        SwitchRow(
+            "Local network goes direct",
+            "While the VPN is on, 10.x, 172.16–31.x, 192.168.x, link-local and multicast addresses stay off it: " +
+                "printers, routers and other devices at home are reached directly and never through the chain.",
+            lan,
+        ) {
+            Store.setBypassLan(it)
+            VpnBridge.reloadDns()
+        }
         SwitchRow(
             "Iran goes direct",
             "While the VPN is on, Iranian sites and addresses (GeoIP and GeoSite lists) skip the chain and use the phone's own internet.",
