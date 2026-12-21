@@ -61,7 +61,8 @@ class TunelyVpnService : VpnService() {
                 .addRoute("0.0.0.0", 0)
                 .addDnsServer(VpnConfig.DNS_V4)
                 .setBlocking(false)
-            // IPv6 goes into the tunnel too, so it cannot leak around it.
+            // IPv6 goes into the tunnel too, so it cannot leak around it. With IPv6 off (the default)
+            // it is refused there at once (SOCKS "not allowed" / Xray blackhole), so apps fall back to IPv4.
             runCatching { b.addAddress(VpnConfig.ADDRESS_V6, 128).addRoute("::", 0) }
             b.addDisallowedApplication(packageName)
             b.setConfigureIntent(

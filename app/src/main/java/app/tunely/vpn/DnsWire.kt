@@ -99,8 +99,14 @@ object DnsWire {
         return out.toByteArray()
     }
 
+    /** The type of the first question, or -1. */
+    fun questionType(msg: ByteArray): Int = questionKey(msg)?.split('|')?.getOrNull(1)?.toIntOrNull() ?: -1
+
     /** A SERVFAIL answer to [query]: same id and question, no records. Empty if [query] has no header. */
-    fun servfail(query: ByteArray): ByteArray {
+    fun servfail(query: ByteArray): ByteArray = reply(query, RCODE_SERVFAIL)
+
+    /** An answer to [query] with no records and [rcode] (NOERROR: "no such address"). */
+    fun reply(query: ByteArray, rcode: Int): ByteArray {
         if (query.size < 12) return ByteArray(0)
         val end = try {
             var i = 12
@@ -111,7 +117,7 @@ object DnsWire {
         }
         val out = query.copyOf(end)
         out[2] = ((query[2].toInt() and 0x79) or 0x80).toByte() // QR, keep opcode and RD
-        out[3] = (0x80 or RCODE_SERVFAIL).toByte() // RA, SERVFAIL
+        out[3] = (0x80 or rcode).toByte() // RA, rcode
         val qd = if (end > 12) u16(query, 4) else 0
         out[4] = (qd shr 8).toByte(); out[5] = qd.toByte()
         for (k in 6 until 12) out[k] = 0

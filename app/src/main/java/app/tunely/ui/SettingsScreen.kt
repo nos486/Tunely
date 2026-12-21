@@ -110,6 +110,16 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
                 )
             }
 
+            SectionCard("Network") {
+                SwitchRow(
+                    "Use IPv6",
+                    if (dns.ipv6) "On: servers and apps may use IPv6."
+                    else "Off: servers are reached over IPv4 only, the DNS server gives no IPv6 addresses, " +
+                        "and IPv6 traffic in the VPN is refused at once so apps use IPv4. Reconnect to apply.",
+                    dns.ipv6,
+                ) { Store.setIpv6(it) }
+            }
+
             SectionCard("Keep running") {
                 CheckRow(
                     ok = notifOk, title = "Notifications",

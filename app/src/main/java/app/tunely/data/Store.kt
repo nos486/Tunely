@@ -217,6 +217,12 @@ object Store {
         save(v.copy(dns = dns))
     }
 
+    @Synchronized
+    fun setIpv6(on: Boolean) {
+        val v = _vault.value
+        save(v.copy(ipv6 = on))
+    }
+
     fun setTheme(mode: Int) {
         theme.value = mode
         prefs.edit().putInt("theme", mode).apply()
