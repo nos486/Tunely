@@ -222,6 +222,18 @@ object Store {
         profiles.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", active = false) },
     )
 
+    /**
+     * Adds every connection in [text]: Tunely links, V2Ray links, or an older JSON export.
+     * Returns how many were added and how many lines could not be read.
+     */
+    @Synchronized
+    fun importText(text: String): Pair<Int, Int> {
+        if (text.trimStart().startsWith("[")) return importJson(text) to 0
+        val (list, bad) = ShareLinks.decodeAll(text)
+        list.forEach { upsert(it) }
+        return list.size to bad
+    }
+
     @Synchronized
     fun importJson(text: String): Int {
         val list = json.decodeFromString(ListSerializer(Profile.serializer()), text)

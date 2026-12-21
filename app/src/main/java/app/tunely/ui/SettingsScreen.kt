@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tunely.BuildConfig
+import app.tunely.data.ShareLinks
 import app.tunely.data.Store
 import app.tunely.update.UpdateController
 import app.tunely.update.UpdateState
@@ -74,19 +75,21 @@ fun SettingsScreen(onBack: () -> Unit) {
     var advancedOpen by remember { mutableStateOf(false) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) {
             val ok = runCatching {
-                ctx.contentResolver.openOutputStream(uri)?.use { it.write(Store.exportJson().toByteArray()) }
+                val text = ShareLinks.encodeAll(Store.profiles) + "\n"
+                ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
             }.isSuccess
-            Toast.makeText(ctx, if (ok) "Servers exported" else "Export failed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, if (ok) "${Store.profiles.size} connection(s) exported" else "Export failed", Toast.LENGTH_SHORT).show()
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val msg = runCatching {
                 val text = ctx.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) }.orEmpty()
-                "Imported ${Store.importJson(text)} server(s). Add their passwords or keys."
+                val (added, bad) = Store.importText(text)
+                "Imported $added connection(s)" + if (bad > 0) ", skipped $bad line(s) that weren't links" else ""
             }.getOrElse { "That file isn't a Tunely export" }
             Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
         }
@@ -142,14 +145,18 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             AdvancedSection(
-                summary = "Export and import servers, server setup help",
+                summary = "Export and import connections, server setup help",
                 expanded = advancedOpen,
                 onExpandedChange = { advancedOpen = it },
             ) {
-                ActionRow("Export servers", "JSON file. Passwords and keys are left out.", "Export") {
-                    exportLauncher.launch("tunely-profiles.json")
+                ActionRow(
+                    "Export all connections",
+                    "One tunely:// link per line, SSH and V2Ray alike. Includes passwords, keys and links: keep the file private.",
+                    "Export",
+                ) {
+                    exportLauncher.launch("tunely-connections.txt")
                 }
-                ActionRow("Import servers", "From a Tunely export file", "Import") {
+                ActionRow("Import connections", "A Tunely export, or a file of V2Ray links", "Import") {
                     importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 }
                 ActionRow("Server setup help", "GatewayPorts, keepalive, firewall", if (helpOpen) "Hide" else "Show") { helpOpen = !helpOpen }

@@ -17,7 +17,8 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
 - Jump hosts (like `ssh -J a,b`): connect through other saved servers in order
 - Always on: foreground service, keepalive, reconnect with backoff, instant reconnect on network change, start on boot, a 15-minute watchdog, Quick Settings tile
 - Host key check: trusted on first use, blocked if it changes
-- Logs screen, profile export/import (secrets left out), light and dark theme
+- **Export and import**: every connection, SSH or V2Ray, exports as one `tunely://` link (copy or share it from the connection's page, or export all to a file). Add → Import from clipboard takes Tunely links, V2Ray links and base64 subscription lists. Links include passwords, keys and V2Ray links, so keep them private
+- Logs screen, light and dark theme
 - Passwords and keys are encrypted with a key held in Android Keystore and excluded from backups
 
 ## Get a build

@@ -54,6 +54,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
     val connect = rememberConnect()
     val now = rememberNow()
     var detailsOpen by remember { mutableStateOf(false) }
+    var shareOpen by remember { mutableStateOf(false) }
     val p = vault.profiles.firstOrNull { it.id == id }
     if (p == null) {
         LaunchedEffect(Unit) { onBack() }
@@ -73,7 +74,12 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { BackTopBar("", onBack) { TextButton(onClick = onEdit) { Text("Edit") } } },
+        topBar = {
+            BackTopBar("", onBack) {
+                TextButton(onClick = { shareOpen = true }) { Text("Export") }
+                TextButton(onClick = onEdit) { Text("Edit") }
+            }
+        },
     ) { pad ->
         Column(
             Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -215,6 +221,8 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
             Spacer(Modifier.height(24.dp))
         }
     }
+
+    if (shareOpen) ShareDialog(p) { shareOpen = false }
 }
 
 @Composable

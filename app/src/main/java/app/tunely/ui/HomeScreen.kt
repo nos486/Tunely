@@ -46,7 +46,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +80,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
     val batteryOk = remember(resumeTick) { SystemChecks.ignoringBattery(ctx) }
     val notifOk = remember(resumeTick) { SystemChecks.notificationsAllowed(ctx) }
     var addOpen by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     var confirmStop by remember { mutableStateOf<Profile?>(null) }
     val chain = vault.chain.mapNotNull { e -> vault.profiles.firstOrNull { it.id == e.id }?.let { e to it } }
     val closed = chain.lastOrNull()?.first?.vpn == true
@@ -202,13 +205,24 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
                 addOpen = false
                 onAdd(kind)
             },
+            onImport = {
+                addOpen = false
+                val text = clipboard.getText()?.text.orEmpty()
+                val (added, bad) = if (text.isBlank()) 0 to 0 else Store.importText(text)
+                val msg = when {
+                    text.isBlank() -> "The clipboard is empty"
+                    added == 0 -> "No Tunely or V2Ray links on the clipboard"
+                    else -> "Added $added connection" + (if (added == 1) "" else "s") + if (bad > 0) " ($bad line(s) skipped)" else ""
+                }
+                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+            },
         )
     }
 }
 
 /** Asks what to add: a V2Ray link (most people) or an SSH server. */
 @Composable
-private fun AddSheet(onDismiss: () -> Unit, onPick: (Kind) -> Unit) {
+private fun AddSheet(onDismiss: () -> Unit, onPick: (Kind) -> Unit, onImport: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
@@ -217,6 +231,7 @@ private fun AddSheet(onDismiss: () -> Unit, onPick: (Kind) -> Unit) {
             Text("Add a connection", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
             AddOption("V2Ray link", "Paste a vless://, vmess://, trojan:// or ss:// link") { onPick(Kind.XRAY) }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
+            AddOption("Import from clipboard", "Tunely links (SSH or V2Ray) or V2Ray links, one or many") { onImport() }
         }
     }
 }
