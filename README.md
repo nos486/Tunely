@@ -24,6 +24,8 @@ Every push to `main` builds a debug APK and puts it on the public **debug** rele
 
 **[Download tunely-debug.apk](https://github.com/nos486/Tunely/releases/download/debug/tunely-debug.apk)** · [release page](https://github.com/nos486/Tunely/releases/tag/debug)
 
+Once one of these builds is installed, **Settings → Updates** checks this release and installs a newer build in place.
+
 The same APK is also attached to each run under **Actions** → **Artifacts** (needs a GitHub login).
 
 Builds are signed with the fixed debug key in `app/debug.keystore`, so a newer build installs over an older one and keeps your servers. This key is only for test builds. To use your own, put it base64-encoded in the `DEBUG_KEYSTORE_BASE64` repository secret.
