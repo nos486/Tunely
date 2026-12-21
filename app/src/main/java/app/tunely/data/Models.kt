@@ -90,6 +90,8 @@ data class Profile(
     val proxyPort: Int = 0,
     /** XRAY: the share link (vless://, vmess://, trojan://, ss://). host and port are copied from it. */
     val xrayLink: String = "",
+    /** DNS while this connection holds the VPN; null uses the global DNS server settings. */
+    val dns: DnsSettings? = null,
 ) {
     val isXray: Boolean get() = kind == Kind.XRAY
 
@@ -122,6 +124,8 @@ data class Vault(
     val dns: DnsSettings = DnsSettings(),
     /** Use IPv6 at all. Off: IPv4 only everywhere (see [Net]). */
     val ipv6: Boolean = false,
+    /** While the VPN is on, traffic to Iran (by IP and domain lists) goes directly, not through the chain. */
+    val bypassIran: Boolean = true,
 )
 
 /**

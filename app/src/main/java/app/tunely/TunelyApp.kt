@@ -16,6 +16,7 @@ class TunelyApp : Application() {
         super.onCreate()
         JschSetup.init()
         Store.init(this)
+        app.tunely.geo.IranRules.init(this)
 
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(

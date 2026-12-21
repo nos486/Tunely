@@ -5,6 +5,7 @@ import app.tunely.data.DnsSettings
 import app.tunely.data.LogBus
 import app.tunely.data.Net
 import app.tunely.data.Store
+import app.tunely.geo.IranRules
 import app.tunely.service.TunnelHub
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -93,7 +94,7 @@ sealed class DnsUpstream(val host: String, val port: Int) {
  * the user's servers (plain, DoH or DoT) along the chosen route, and answers are cached for their TTL.
  */
 object DnsResolver {
-    private const val TIMEOUT_MS = 5_000
+    const val TIMEOUT_MS = 5_000
     private const val MAX_CACHE = 4_000
     private const val IDLE_MS = 20_000L
 
@@ -129,7 +130,7 @@ object DnsResolver {
 
     /** Answers [query] (a DNS message). Never throws: a failure becomes a SERVFAIL answer. */
     fun answer(query: ByteArray): ByteArray = try {
-        resolve(query, Store.vault.value.dns, useCache = true).first
+        resolve(query, Store.effectiveDns(), useCache = true).first.also { IranRules.learn(query, it) }
     } catch (e: Exception) {
         val now = System.currentTimeMillis()
         if (now - lastWarnAt > 60_000) {
@@ -315,7 +316,7 @@ object DnsResolver {
     }
 
     /** A TCP (optionally TLS) connection to [host]:[port], directly or through the SOCKS5 proxy on [socksPort]. */
-    private fun open(host: String, port: Int, socksPort: Int, tls: Boolean): Socket {
+    fun open(host: String, port: Int, socksPort: Int, tls: Boolean): Socket {
         val raw = if (socksPort > 0) Socks5Client.connect(socksPort, host, port, TIMEOUT_MS)
         else Socket().apply {
             connect(InetSocketAddress(Net.resolve(host), port), TIMEOUT_MS)
@@ -339,7 +340,7 @@ object DnsResolver {
         }
     }
 
-    private fun readLine(input: InputStream): String? {
+    fun readLine(input: InputStream): String? {
         val sb = StringBuilder()
         while (true) {
             val b = input.read()
@@ -350,7 +351,7 @@ object DnsResolver {
         }
     }
 
-    private fun readChunked(input: InputStream): ByteArray {
+    fun readChunked(input: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         val din = DataInputStream(input)
         while (true) {
