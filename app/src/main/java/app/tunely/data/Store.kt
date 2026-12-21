@@ -231,6 +231,12 @@ object Store {
     }
 
     @Synchronized
+    fun setBypassLan(on: Boolean) {
+        val v = _vault.value
+        save(v.copy(bypassLan = on))
+    }
+
+    @Synchronized
     fun setBypassIran(on: Boolean) {
         val v = _vault.value
         save(v.copy(bypassIran = on))
