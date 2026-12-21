@@ -62,6 +62,7 @@ object Store {
 
     /** Jump hosts in order, then the profile itself. Null if a hop was deleted. */
     fun chainFor(p: Profile): List<Profile>? {
+        if (p.isXray) return listOf(p)
         val hops = p.jumpIds.map { id -> profile(id) ?: return null }
         return hops + p
     }
@@ -110,10 +111,10 @@ object Store {
         prefs.edit().putInt("theme", mode).apply()
     }
 
-    /** Profiles as JSON with passwords, keys and passphrases removed. */
+    /** Profiles as JSON with passwords, keys, passphrases and V2Ray links removed. */
     fun exportJson(): String = exportJson.encodeToString(
         ListSerializer(Profile.serializer()),
-        profiles.map { it.copy(password = "", privateKey = "", passphrase = "", active = false) },
+        profiles.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", active = false) },
     )
 
     @Synchronized

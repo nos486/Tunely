@@ -8,6 +8,10 @@ fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(10)
 @Serializable
 enum class AuthType { PASSWORD, KEY }
 
+/** What a saved connection is: an SSH server, or a V2Ray/Xray config from a share link. */
+@Serializable
+enum class Kind { SSH, XRAY }
+
 /**
  * REMOTE       -R  a port on the server reaches a host:port seen from the phone
  * LOCAL        -L  a port on the phone reaches a host:port seen from the server
@@ -62,6 +66,7 @@ data class Forward(
 @Serializable
 data class Profile(
     val id: String = newId(),
+    val kind: Kind = Kind.SSH,
     val name: String = "",
     val host: String = "",
     val port: Int = 22,
@@ -81,8 +86,13 @@ data class Profile(
     val vpn: Boolean = false,
     /** True while the user wants this tunnel up. */
     val active: Boolean = false,
+    /** XRAY: the share link (vless://, vmess://, trojan://, ss://). host and port are copied from it. */
+    val xrayLink: String = "",
 ) {
-    val address: String get() = "$username@$host:$port"
+    val isXray: Boolean get() = kind == Kind.XRAY
+
+    val address: String
+        get() = if (isXray) "${xrayLink.substringBefore("://").uppercase()} · $host:$port" else "$username@$host:$port"
     val displayName: String get() = name.ifBlank { host }
 }
 

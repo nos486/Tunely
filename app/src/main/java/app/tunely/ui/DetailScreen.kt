@@ -94,6 +94,14 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                         "Traffic on this connection, counted since it connected.",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (p.isXray) {
+                        val ms = st!!.latencyMs
+                        Text(
+                            if (ms >= 0) "Ping through the server: $ms ms" else "Ping through the server: no answer yet",
+                            fontSize = 13.sp,
+                            color = if (ms >= 0) MaterialTheme.colorScheme.onSurface else StatusColors.Bad,
+                        )
+                    }
                 }
             }
 
@@ -162,7 +170,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
             }
             AdvancedSection(
                 title = "Connection details",
-                summary = "Reconnects, server identity",
+                summary = if (p.isXray) "Reconnects" else "Reconnects, server identity",
                 expanded = detailsOpen,
                 onExpandedChange = { detailsOpen = it },
             ) {
@@ -175,7 +183,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 }
                 val alias = "${p.host}:${p.port}"
                 val keys = Store.knownHostsFor(alias)
-                SectionCard("Server identity", action = {
+                if (!p.isXray) SectionCard("Server identity", action = {
                     if (keys.isNotEmpty()) TextButton(onClick = { Store.forgetHost(alias) }) { Text("Forget") }
                 }) {
                     if (keys.isEmpty()) {

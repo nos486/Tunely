@@ -1,0 +1,148 @@
+package app.tunely
+
+import app.tunely.xray.BadLinkException
+import app.tunely.xray.XrayLinks
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+class XrayLinksTest {
+    private fun obj(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
+    private fun JsonObject.o(k: String) = this[k]!!.jsonObject
+    private fun JsonObject.s(k: String) = this[k]!!.jsonPrimitive.content
+
+    @Test
+    fun vlessRealityVision() {
+        val link = "vless://11111111-2222-3333-4444-555555555555@example.com:443" +
+            "?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.speedtest.net&fp=chrome" +
+            "&pbk=AbCdEf123&sid=6ba85179e30d4fc2&spx=%2F&type=tcp&headerType=none#%F0%9F%87%A9%F0%9F%87%AA%20Germany"
+        val n = XrayLinks.parse(link)
+        assertEquals("vless", n.protocol)
+        assertEquals("example.com", n.host)
+        assertEquals(443, n.port)
+        assertEquals("xtls-rprx-vision", n.flow)
+        assertEquals("reality", n.security)
+        assertEquals("🇩🇪 Germany", n.name)
+
+        val out = XrayLinks.outbound(n)
+        val user = out.o("settings")["vnext"]!!.jsonArray[0].jsonObject["users"]!!.jsonArray[0].jsonObject
+        assertEquals("11111111-2222-3333-4444-555555555555", user.s("id"))
+        assertEquals("none", user.s("encryption"))
+        assertEquals("xtls-rprx-vision", user.s("flow"))
+        val reality = out.o("streamSettings").o("realitySettings")
+        assertEquals("AbCdEf123", reality.s("publicKey"))
+        assertEquals("www.speedtest.net", reality.s("serverName"))
+        assertEquals("6ba85179e30d4fc2", reality.s("shortId"))
+        assertEquals("/", reality.s("spiderX"))
+        assertFalse(out.o("streamSettings").containsKey("tcpSettings"))
+    }
+
+    @Test
+    fun vlessWsTlsWithIpv6AndUnescapedName() {
+        val n = XrayLinks.parse("vless://uuid-1@[2001:db8::1]:8443?type=ws&security=tls&path=%2Fray%3Fed%3D2048&host=cdn.example.org&alpn=h2,http/1.1#My server")
+        assertEquals("2001:db8::1", n.host)
+        assertEquals(8443, n.port)
+        assertEquals("My server", n.name)
+        val st = XrayLinks.outbound(n).o("streamSettings")
+        assertEquals("ws", st.s("network"))
+        assertEquals("/ray?ed=2048", st.o("wsSettings").s("path"))
+        assertEquals("cdn.example.org", st.o("wsSettings").s("host"))
+        // No sni in the link: the Host header is used as the TLS server name.
+        assertEquals("cdn.example.org", st.o("tlsSettings").s("serverName"))
+        assertEquals(2, st.o("tlsSettings")["alpn"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun vlessXhttpAndGrpc() {
+        val x = XrayLinks.outbound(XrayLinks.parse("vless://u@h.com:443?type=xhttp&security=tls&path=%2Fx&mode=packet-up"))
+        assertEquals("packet-up", x.o("streamSettings").o("xhttpSettings").s("mode"))
+        val g = XrayLinks.outbound(XrayLinks.parse("vless://u@h.com:443?type=grpc&security=tls&serviceName=svc&mode=multi"))
+        assertEquals("svc", g.o("streamSettings").o("grpcSettings").s("serviceName"))
+        assertEquals("true", g.o("streamSettings").o("grpcSettings").s("multiMode"))
+    }
+
+    @Test
+    fun vmessBase64Json() {
+        val body = """{"v":"2","ps":"vm test","add":"1.2.3.4","port":"8080","id":"abc-def","aid":"0","scy":"auto","net":"tcp","type":"http","host":"bing.com","path":"/a","tls":""}"""
+        val link = "vmess://" + Base64.getEncoder().encodeToString(body.toByteArray())
+        val n = XrayLinks.parse(link)
+        assertEquals("vmess", n.protocol)
+        assertEquals("1.2.3.4", n.host)
+        assertEquals(8080, n.port)
+        assertEquals("vm test", n.name)
+        assertEquals("none", n.security)
+        val st = XrayLinks.outbound(n).o("streamSettings")
+        val header = st.o("tcpSettings").o("header")
+        assertEquals("http", header.s("type"))
+        assertEquals("bing.com", header.o("request").o("headers")["Host"]!!.jsonArray[0].jsonPrimitive.content)
+    }
+
+    @Test
+    fun trojanDefaultsToTls() {
+        val n = XrayLinks.parse("trojan://p%40ss@t.example.com:443?sni=t.example.com#tr")
+        assertEquals("p@ss", n.secret)
+        assertEquals("tls", n.security)
+        val out = XrayLinks.outbound(n)
+        assertEquals("p@ss", out.o("settings")["servers"]!!.jsonArray[0].jsonObject.s("password"))
+    }
+
+    @Test
+    fun shadowsocksBothForms() {
+        val sip002 = "ss://" + Base64.getUrlEncoder().withoutPadding().encodeToString("aes-256-gcm:secret".toByteArray()) + "@5.6.7.8:8388#ss1"
+        val a = XrayLinks.parse(sip002)
+        assertEquals("aes-256-gcm", a.flow)
+        assertEquals("secret", a.secret)
+        assertEquals(8388, a.port)
+
+        val legacy = "ss://" + Base64.getEncoder().encodeToString("chacha20-ietf-poly1305:pw@9.9.9.9:443".toByteArray()) + "#old"
+        val b = XrayLinks.parse(legacy)
+        assertEquals("9.9.9.9", b.host)
+        assertEquals("pw", b.secret)
+
+        val plain = XrayLinks.parse("ss://2022-blake3-aes-128-gcm:a2V5%3D@1.1.1.1:443#p")
+        assertEquals("2022-blake3-aes-128-gcm", plain.flow)
+        assertEquals("a2V5=", plain.secret)
+        assertFalse(XrayLinks.outbound(plain).containsKey("streamSettings"))
+    }
+
+    @Test
+    fun badLinksExplainWhy() {
+        listOf("hello", "vless://@host:443", "vless://id@host", "foo://x").forEach { bad ->
+            try {
+                XrayLinks.parse(bad)
+                throw AssertionError("should fail: $bad")
+            } catch (e: BadLinkException) {
+                assertTrue(e.message!!.isNotBlank())
+            }
+        }
+        assertTrue(XrayLinks.looksLikeLink("  VLESS://x"))
+        assertFalse(XrayLinks.looksLikeLink("ssh://x"))
+    }
+
+    @Test
+    fun fullConfigHasSocksWithUdpAndStats() {
+        val cfg = obj(XrayLinks.config(XrayLinks.parse("vless://u@h.com:443?security=tls"), 10808))
+        val inbound = cfg["inbounds"]!!.jsonArray[0].jsonObject
+        assertEquals("127.0.0.1", inbound.s("listen"))
+        assertEquals("10808", inbound.s("port"))
+        assertEquals("true", inbound.o("settings").s("udp"))
+        assertEquals("proxy", cfg["outbounds"]!!.jsonArray[0].jsonObject.s("tag"))
+        assertEquals("true", cfg.o("policy").o("system").s("statsOutboundUplink"))
+        assertTrue(obj(XrayLinks.probeConfig(XrayLinks.parse("vless://u@h.com:443")))["inbounds"]!!.jsonArray.isEmpty())
+    }
+
+    @Test
+    fun statsTextIsSummed() {
+        val (up, down) = XrayLinks.parseStats("proxy,uplink,100;direct,uplink,5;proxy,downlink,2000;proxy,uplink,1;")
+        assertEquals(101L, up)
+        assertEquals(2000L, down)
+        assertEquals(0L to 0L, XrayLinks.parseStats(""))
+    }
+}

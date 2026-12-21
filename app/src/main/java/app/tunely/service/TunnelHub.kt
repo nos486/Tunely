@@ -21,6 +21,8 @@ data class TunnelStatus(
     /** Bytes sent and received on the current connection. Reset on every reconnect. */
     val sent: Long = 0,
     val received: Long = 0,
+    /** Last real delay through a V2Ray connection in ms; -1 if unknown or the server didn't answer. */
+    val latencyMs: Long = -1,
 )
 
 data class HostKeyAlert(

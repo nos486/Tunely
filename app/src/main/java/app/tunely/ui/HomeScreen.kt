@@ -26,6 +26,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tunely.R
+import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.Phase
@@ -59,7 +62,7 @@ import app.tunely.service.TunnelStatus
 import app.tunely.ssh.formatBytes
 
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onLogs: () -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
@@ -72,6 +75,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onLogs: () -> Unit, 
     }
     val batteryOk = remember(resumeTick) { SystemChecks.ignoringBattery(ctx) }
     val notifOk = remember(resumeTick) { SystemChecks.notificationsAllowed(ctx) }
+    var addOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -98,9 +102,9 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onLogs: () -> Unit, 
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = onAdd,
+                onClick = { addOpen = true },
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Add server") },
+                text = { Text("Add") },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             )
@@ -131,7 +135,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onLogs: () -> Unit, 
                     onClick = onSettings,
                 )
             }
-            if (vault.profiles.isEmpty()) item { EmptyState(onAdd) }
+            if (vault.profiles.isEmpty()) item { EmptyState { addOpen = true } }
             items(vault.profiles, key = { it.id }) { p ->
                 ProfileCard(
                     p = p,
@@ -144,6 +148,46 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onLogs: () -> Unit, 
                     },
                 )
             }
+        }
+    }
+
+    if (addOpen) {
+        AddSheet(
+            onDismiss = { addOpen = false },
+            onPick = { kind ->
+                addOpen = false
+                onAdd(kind)
+            },
+        )
+    }
+}
+
+/** Asks what to add: a V2Ray link (most people) or an SSH server. */
+@Composable
+private fun AddSheet(onDismiss: () -> Unit, onPick: (Kind) -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Add a connection", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+            AddOption("V2Ray link", "Paste a vless://, vmess://, trojan:// or ss:// link") { onPick(Kind.XRAY) }
+            AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
+        }
+    }
+}
+
+@Composable
+private fun AddOption(title: String, subtitle: String, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -161,13 +205,13 @@ private fun EmptyState(onAdd: () -> Unit) {
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(56.dp),
         )
-        Text("No servers yet", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Text("No connections yet", fontWeight = FontWeight.Bold, fontSize = 20.sp)
         Text(
-            "Add a server and Tunely keeps an SSH tunnel to it open, even after a reboot.",
+            "Paste a V2Ray link or add an SSH server. Tunely keeps the connection open, even after a reboot.",
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(onClick = onAdd) { Text("Add your first server") }
+        Button(onClick = onAdd) { Text("Add your first connection") }
     }
 }
 
@@ -214,8 +258,9 @@ private fun ProfileCard(
                 }
             }
             val enabled = p.forwards.filter { it.enabled }
-            if (enabled.isNotEmpty() || p.vpn) {
+            if (enabled.isNotEmpty() || p.vpn || p.isXray) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (p.isXray) MonoChip("V2Ray")
                     if (p.vpn) MonoChip("VPN")
                     enabled.forEach { MonoChip(it.chip()) }
                 }
