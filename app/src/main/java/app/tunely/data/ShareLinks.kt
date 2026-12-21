@@ -25,7 +25,7 @@ object ShareLinks {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
     fun encode(p: Profile): String {
-        val clean = p.copy(id = "", active = false, jumpIds = emptyList())
+        val clean = p.copy(id = "", active = false, jumpIds = emptyList(), subId = "")
         val body = json.encodeToString(Profile.serializer(), clean)
         val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(body.toByteArray())
         val name = URLEncoder.encode(p.displayName, "UTF-8").replace("+", "%20")
@@ -53,7 +53,7 @@ object ShareLinks {
                     throw BadLinkException("This Tunely link is damaged or from a newer version")
                 }
                 val name = t.substringAfter('#', "").let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
-                p.copy(id = newId(), active = false, jumpIds = emptyList(), name = p.name.ifBlank { name })
+                p.copy(id = newId(), active = false, jumpIds = emptyList(), subId = "", name = p.name.ifBlank { name })
             }
             XrayLinks.looksLikeLink(t) -> {
                 val node = XrayLinks.parse(t)

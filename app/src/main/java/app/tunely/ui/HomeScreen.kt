@@ -64,6 +64,9 @@ fun HomeScreen(
     onAdd: (Kind) -> Unit,
     onLogs: () -> Unit,
     onSettings: () -> Unit,
+    /** Opens the side menu. */
+    onMenu: () -> Unit,
+    onAddSubscription: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
@@ -91,11 +94,12 @@ fun HomeScreen(
             DsTopBar(
                 title = "Tunely",
                 leading = {
+                    IconAction(TnIcons.Menu, "Menu", onMenu, tint = MaterialTheme.colorScheme.onSurface)
                     Icon(
                         painterResource(R.drawable.ic_stat_tunnel),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 6.dp).size(20.dp),
+                        modifier = Modifier.padding(start = 2.dp).size(20.dp),
                     )
                 },
             ) {
@@ -155,6 +159,7 @@ fun HomeScreen(
                     entryVpn = chain.getOrNull(index)?.first?.vpn == true,
                     closed = closed,
                     test = tests[p.id],
+                    subName = vault.subscriptions.firstOrNull { it.id == p.subId }?.displayName,
                     onClick = { onOpen(p.id) },
                     onStart = { vpn -> connect(p, vpn) },
                     onStop = {
@@ -192,6 +197,10 @@ fun HomeScreen(
     if (addOpen) {
         AddSheet(
             onDismiss = { addOpen = false },
+            onSubscription = {
+                addOpen = false
+                onAddSubscription()
+            },
             onPick = { kind ->
                 addOpen = false
                 onAdd(kind)
@@ -213,7 +222,7 @@ fun HomeScreen(
 
 /** Asks what to add: a V2Ray link (most people) or an SSH server. */
 @Composable
-private fun AddSheet(onDismiss: () -> Unit, onPick: (Kind) -> Unit, onImport: () -> Unit) {
+private fun AddSheet(onDismiss: () -> Unit, onSubscription: () -> Unit, onPick: (Kind) -> Unit, onImport: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxWidth().padding(start = Ds.screen, end = Ds.screen, bottom = 28.dp),
@@ -221,6 +230,7 @@ private fun AddSheet(onDismiss: () -> Unit, onPick: (Kind) -> Unit, onImport: ()
         ) {
             Text("Add a connection", fontWeight = FontWeight.Medium, fontSize = Ds.textTitle, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
             AddOption("V2Ray link", "Paste a vless://, vmess://, trojan:// or ss:// link") { onPick(Kind.XRAY) }
+            AddOption("V2Ray subscription", "A link from your provider. You pick which of its servers show here") { onSubscription() }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
             AddOption("Import from clipboard", "Tunely links (SSH or V2Ray) or V2Ray links, one or many") { onImport() }
         }
@@ -277,6 +287,8 @@ private fun ProfileRow(
     closed: Boolean,
     /** The last "Test all" result for this connection, if any. */
     test: TestResult?,
+    /** The subscription this server was picked from, if any. */
+    subName: String?,
     onClick: () -> Unit,
     onStart: (vpn: Boolean) -> Unit,
     onStop: () -> Unit,
@@ -302,7 +314,7 @@ private fun ProfileRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    Tag(p.kindLabel())
+                    Tag(subName ?: p.kindLabel(), if (subName != null) Tone.Accent else Tone.Neutral)
                     when (test) {
                         TestResult.Running -> Tag("…", mono = true)
                         is TestResult.Ok -> Tag("${test.ms} ms", Tone.Good, mono = true)
