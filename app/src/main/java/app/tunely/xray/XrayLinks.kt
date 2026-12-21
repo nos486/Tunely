@@ -48,6 +48,17 @@ data class XrayNode(
     /** grpc: serviceName · kcp: seed */
     val serviceName: String = "",
 ) {
+    /**
+     * The name of the transport if it runs over UDP (mKCP, QUIC, XHTTP on HTTP/3), else null.
+     * UDP transports can't go through an SSH proxy, which carries TCP only.
+     */
+    fun udpTransport(): String? = when {
+        network == "kcp" -> "mKCP"
+        network == "quic" -> "QUIC"
+        network == "xhttp" && alpn.any { it.equals("h3", ignoreCase = true) } -> "XHTTP over HTTP/3"
+        else -> null
+    }
+
     /** "VLESS · ws · tls" */
     fun summary(): String = buildList {
         add(protocol.uppercase().replace("SHADOWSOCKS", "Shadowsocks"))

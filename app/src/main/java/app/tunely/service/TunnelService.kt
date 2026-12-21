@@ -152,13 +152,17 @@ class TunnelService : Service() {
             ports.remove(rid)
         }
         var below = 0
+        var belowName: String? = null
+        var belowSsh = false
         for (e in chain) {
             val p = Store.profile(e.id) ?: break
             val port = ports.getOrPut(e.id) { if (p.proxyPort in 1..65535) p.proxyPort else XrayEngine.freePort() }
             runners.getOrPut(e.id) {
-                TunnelRunner(applicationContext, e.id, scope, port, below, e.vpn, ::onRunnerGaveUp)
+                TunnelRunner(applicationContext, e.id, scope, port, below, e.vpn, belowName, belowSsh, ::onRunnerGaveUp)
             }.start()
             below = port
+            belowName = p.displayName
+            belowSsh = !p.isXray
         }
     }
 

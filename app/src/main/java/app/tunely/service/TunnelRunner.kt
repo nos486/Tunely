@@ -9,6 +9,7 @@ import app.tunely.ssh.formatBytes
 import app.tunely.ssh.LocalSocksServer
 import app.tunely.vpn.VpnBridge
 import app.tunely.vpn.VpnUpstream
+import app.tunely.xray.XrayLinks
 import app.tunely.xray.XrayConfigException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +55,10 @@ class TunnelRunner(
     /** The proxy of the connection below in the chain, or 0 to connect directly. */
     private val viaPort: Int,
     private val vpn: Boolean,
+    /** The connection below in the chain, for messages. */
+    private val viaName: String? = null,
+    /** True when the connection below is SSH, whose proxy carries TCP only. */
+    private val viaSsh: Boolean = false,
     /** Called when the runner stops for good (login or host key problem) and waits for the user. */
     private val onGiveUp: (String) -> Unit = {},
 ) {
@@ -119,6 +124,16 @@ class TunnelRunner(
                 )
             }
             LogBus.i(profile, "Connecting " + chain.joinToString(" → ") { it.address })
+
+            if (profile.isXray && viaSsh) {
+                // Xray reaches the V2Ray server through the SSH proxy, which carries TCP only.
+                val udp = runCatching { XrayLinks.parse(profile.xrayLink).udpTransport() }.getOrNull()
+                if (udp != null) {
+                    fail(profile, "This V2Ray link uses $udp, which runs over UDP and can't go through SSH ($viaName). Put a V2Ray connection below it instead, or use a TCP transport")
+                    return
+                }
+            }
+            if (viaPort > 0 && attempt == 0) LogBus.i(profile, "Going through ${viaName ?: "the connection below"} (127.0.0.1:$viaPort)")
 
             val session: Link = if (profile.isXray) {
                 XrayLink(ctx, profile, proxyPort, viaPort) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
