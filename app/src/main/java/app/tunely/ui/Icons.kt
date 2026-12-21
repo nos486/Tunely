@@ -35,6 +35,19 @@ object TnIcons {
         }
     }
 
+    /** Status: a pulse line. */
+    val Pulse by lazy { icon("pulse") { poly(3f, 12f, 7.5f, 12f, 10f, 6f, 14f, 18f, 16.5f, 12f, 21f, 12f) } }
+
+    /** DNS: a globe. */
+    val Globe by lazy {
+        icon("globe") {
+            circle(12f, 12f, 8.5f)
+            line(3.5f, 12f, 20.5f, 12f)
+            moveTo(12f, 3.5f); arcTo(13f, 13f, 0f, false, true, 12f, 20.5f)
+            moveTo(12f, 3.5f); arcTo(13f, 13f, 0f, false, false, 12f, 20.5f)
+        }
+    }
+
     val Trash by lazy {
         icon("trash") {
             line(5f, 7f, 19f, 7f)

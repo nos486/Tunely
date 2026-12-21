@@ -14,22 +14,38 @@ object VpnConfig {
     const val MAPPED_NETWORK = "100.64.0.0"
     const val MAPPED_NETMASK = "255.192.0.0"
 
-    fun yaml(socksPort: Int): String = """
-        |tunnel:
-        |  mtu: $MTU
-        |  ipv4: $ADDRESS_V4
-        |  ipv6: '$ADDRESS_V6'
-        |socks5:
-        |  port: $socksPort
-        |  address: 127.0.0.1
-        |  udp: 'udp'
-        |mapdns:
-        |  address: $DNS_V4
-        |  port: 53
-        |  network: $MAPPED_NETWORK
-        |  netmask: $MAPPED_NETMASK
-        |  cache-size: 10000
-        |misc:
-        |  log-level: warn
-        |""".trimMargin()
+    /**
+     * [mapDns] false: hev leaves DNS alone and sends it to the SOCKS proxy like any other packet,
+     * where [DnsFront] answers it with the global DNS server.
+     */
+    fun yaml(socksPort: Int, mapDns: Boolean = true): String = buildString {
+        append(
+            """
+            |tunnel:
+            |  mtu: $MTU
+            |  ipv4: $ADDRESS_V4
+            |  ipv6: '$ADDRESS_V6'
+            |socks5:
+            |  port: $socksPort
+            |  address: 127.0.0.1
+            |  udp: 'udp'
+            |""".trimMargin(),
+        )
+        if (mapDns) append(
+            """
+            |mapdns:
+            |  address: $DNS_V4
+            |  port: 53
+            |  network: $MAPPED_NETWORK
+            |  netmask: $MAPPED_NETMASK
+            |  cache-size: 10000
+            |""".trimMargin(),
+        )
+        append(
+            """
+            |misc:
+            |  log-level: warn
+            |""".trimMargin(),
+        )
+    }
 }

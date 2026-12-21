@@ -1,0 +1,280 @@
+package app.tunely.vpn
+
+import app.tunely.ssh.Socks5
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketAddress
+import java.util.concurrent.Executors
+import kotlin.concurrent.thread
+
+/**
+ * A SOCKS5 proxy on 127.0.0.1 that sits between the VPN engine and the connection's own proxy on
+ * [upstreamPort], used when the global DNS server is on. DNS (anything to port 53, UDP or TCP) is
+ * answered by [DnsResolver]; everything else is passed to the upstream proxy unchanged.
+ *
+ * UDP: hev asks for UDP ASSOCIATE; its datagrams come to a relay socket here. DNS ones are answered
+ * here, the rest go to the upstream proxy's own UDP relay (Xray has one; Tunely's SSH proxy doesn't,
+ * so with SSH other UDP is dropped, as it is without this front).
+ */
+class DnsFront(private val upstreamPort: Int) {
+    private val loopback: InetAddress = InetAddress.getLoopbackAddress()
+    private val server = ServerSocket(0, 128, loopback)
+    @Volatile private var running = true
+    private val dnsPool = Executors.newCachedThreadPool { r -> Thread(r, "dns-answer").apply { isDaemon = true } }
+
+    val port: Int get() = server.localPort
+
+    fun start(): DnsFront {
+        thread(name = "dns-front", isDaemon = true) {
+            while (running) {
+                val client = try { server.accept() } catch (_: IOException) { break }
+                thread(isDaemon = true, name = "dns-front-conn") { handle(client) }
+            }
+        }
+        return this
+    }
+
+    fun close() {
+        running = false
+        runCatching { server.close() }
+        dnsPool.shutdownNow()
+    }
+
+    private class Request(val cmd: Int, val raw: ByteArray, val port: Int)
+
+    private fun handle(client: Socket) {
+        try {
+            client.tcpNoDelay = true
+            val input = DataInputStream(client.getInputStream())
+            val out = client.getOutputStream()
+            // Greeting: we only offer "no login", like the proxies behind us.
+            if (input.readUnsignedByte() != 5) return client.close()
+            input.readFully(ByteArray(input.readUnsignedByte()))
+            out.write(byteArrayOf(5, 0))
+            out.flush()
+            val req = readRequest(input) ?: return client.close()
+            when {
+                req.cmd == 1 && req.port == 53 -> tcpDns(client, input, out)
+                req.cmd == 1 -> passThrough(client, req)
+                req.cmd == 3 -> UdpRelay(client, input, out).run()
+                else -> {
+                    Socks5.reply(out, 7)
+                    client.close()
+                }
+            }
+        } catch (_: Exception) {
+            runCatching { client.close() }
+        }
+    }
+
+    private fun readRequest(input: DataInputStream): Request? {
+        val buf = ByteArrayOutputStream()
+        val head = ByteArray(4).also { input.readFully(it) }
+        if (head[0].toInt() != 5) return null
+        buf.write(head)
+        val addrLen = when (head[3].toInt()) {
+            1 -> 4
+            4 -> 16
+            3 -> input.readUnsignedByte().also { buf.write(it) }
+            else -> return null
+        }
+        val rest = ByteArray(addrLen + 2).also { input.readFully(it) }
+        buf.write(rest)
+        val port = ((rest[addrLen].toInt() and 0xFF) shl 8) or (rest[addrLen + 1].toInt() and 0xFF)
+        return Request(head[1].toInt(), buf.toByteArray(), port)
+    }
+
+    /** DNS over TCP to any address: length-prefixed messages, answered here. */
+    private fun tcpDns(client: Socket, input: DataInputStream, out: OutputStream) {
+        Socks5.replySuccess(out)
+        try {
+            while (true) {
+                val len = input.readUnsignedShort()
+                val q = ByteArray(len).also { input.readFully(it) }
+                val a = DnsResolver.answer(q)
+                synchronized(out) {
+                    out.write(byteArrayOf((a.size shr 8).toByte(), a.size.toByte()))
+                    out.write(a)
+                    out.flush()
+                }
+            }
+        } catch (_: IOException) {
+        } finally {
+            runCatching { client.close() }
+        }
+    }
+
+    /** Opens the same request on the upstream proxy and joins the two streams; its reply goes to the client. */
+    private fun passThrough(client: Socket, req: Request) {
+        val up = Socket()
+        try {
+            up.connect(InetSocketAddress(loopback, upstreamPort), 5_000)
+            up.tcpNoDelay = true
+            val uin = DataInputStream(up.getInputStream())
+            val uout = up.getOutputStream()
+            uout.write(byteArrayOf(5, 1, 0))
+            uout.flush()
+            if (uin.readUnsignedByte() != 5 || uin.readUnsignedByte() != 0) throw IOException("upstream refused")
+            uout.write(req.raw)
+            uout.flush()
+        } catch (e: Exception) {
+            runCatching { Socks5.reply(client.getOutputStream(), 1) }
+            runCatching { up.close() }
+            runCatching { client.close() }
+            return
+        }
+        val cin = client.getInputStream()
+        val cout = client.getOutputStream()
+        thread(isDaemon = true, name = "dns-front-up") {
+            Socks5.pump(up.getInputStream(), cout)
+            runCatching { client.shutdownOutput() }
+            runCatching { up.close(); client.close() }
+        }
+        Socks5.pump(cin, up.getOutputStream())
+        runCatching { up.shutdownOutput() }
+    }
+
+    /** One UDP ASSOCIATE: lives as long as hev keeps its TCP control connection open. */
+    private inner class UdpRelay(private val control: Socket, private val input: InputStream, private val out: OutputStream) {
+        private val local = DatagramSocket(InetSocketAddress(loopback, 0))
+        @Volatile private var clientAddr: SocketAddress? = null
+        private var upControl: Socket? = null
+        private var upUdp: DatagramSocket? = null
+        private var upRelay: SocketAddress? = null
+        private var upFailed = false
+        @Volatile private var closed = false
+
+        fun run() {
+            val p = local.localPort
+            val a = loopback.address
+            out.write(byteArrayOf(5, 0, 0, 1, a[0], a[1], a[2], a[3], (p shr 8).toByte(), p.toByte()))
+            out.flush()
+            thread(isDaemon = true, name = "dns-front-udp") { readClient() }
+            try {
+                // The association ends when hev closes the control connection.
+                while (input.read() >= 0) { /* nothing is sent on it */ }
+            } catch (_: IOException) {
+            }
+            close()
+        }
+
+        private fun readClient() {
+            val buf = ByteArray(65_535)
+            try {
+                while (!closed) {
+                    val pkt = DatagramPacket(buf, buf.size)
+                    local.receive(pkt)
+                    if (clientAddr == null) clientAddr = pkt.socketAddress
+                    val n = pkt.length
+                    if (n < 10 || buf[2].toInt() != 0) continue // fragments are not supported
+                    val headerLen = when (buf[3].toInt()) {
+                        1 -> 10
+                        4 -> 22
+                        3 -> 7 + (buf[4].toInt() and 0xFF)
+                        else -> continue
+                    }
+                    if (n <= headerLen) continue
+                    val dstPort = ((buf[headerLen - 2].toInt() and 0xFF) shl 8) or (buf[headerLen - 1].toInt() and 0xFF)
+                    if (dstPort == 53) {
+                        val header = buf.copyOfRange(0, headerLen)
+                        val query = buf.copyOfRange(headerLen, n)
+                        val to = pkt.socketAddress
+                        dnsPool.execute {
+                            val answer = DnsResolver.answer(query)
+                            if (answer.isNotEmpty()) send(header + answer, to)
+                        }
+                    } else {
+                        forward(buf.copyOf(n))
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            close()
+        }
+
+        private fun send(data: ByteArray, to: SocketAddress) {
+            runCatching { local.send(DatagramPacket(data, data.size, to)) }
+        }
+
+        /** Sends a datagram, header and all, to the upstream proxy's UDP relay; sets that up the first time. */
+        @Synchronized
+        private fun forward(data: ByteArray) {
+            if (upFailed || closed) return
+            if (upUdp == null) {
+                try {
+                    openUpstream()
+                } catch (_: Exception) {
+                    upFailed = true
+                    return
+                }
+            }
+            runCatching { upUdp?.send(DatagramPacket(data, data.size, upRelay)) }
+        }
+
+        private fun openUpstream() {
+            val s = Socket()
+            s.connect(InetSocketAddress(loopback, upstreamPort), 5_000)
+            s.soTimeout = 5_000
+            val din = DataInputStream(s.getInputStream())
+            val o = s.getOutputStream()
+            o.write(byteArrayOf(5, 1, 0))
+            o.flush()
+            if (din.readUnsignedByte() != 5 || din.readUnsignedByte() != 0) { s.close(); throw IOException("refused") }
+            o.write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0))
+            o.flush()
+            din.readUnsignedByte()
+            val rep = din.readUnsignedByte()
+            din.readUnsignedByte()
+            val addr = when (din.readUnsignedByte()) {
+                1 -> ByteArray(4).also { din.readFully(it) }
+                4 -> ByteArray(16).also { din.readFully(it) }
+                else -> { s.close(); throw IOException("bad reply") }
+            }
+            val port = din.readUnsignedShort()
+            if (rep != 0) { s.close(); throw IOException("UDP refused") }
+            val host = InetAddress.getByAddress(addr).let { if (it.isAnyLocalAddress) loopback else it }
+            s.soTimeout = 0
+            val udp = DatagramSocket(InetSocketAddress(loopback, 0))
+            upControl = s
+            upUdp = udp
+            upRelay = InetSocketAddress(host, port)
+            thread(isDaemon = true, name = "dns-front-udp-up") {
+                val buf = ByteArray(65_535)
+                try {
+                    while (!closed) {
+                        val pkt = DatagramPacket(buf, buf.size)
+                        udp.receive(pkt)
+                        val to = clientAddr ?: continue
+                        send(buf.copyOf(pkt.length), to)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            thread(isDaemon = true, name = "dns-front-udp-ctl") {
+                try {
+                    while (s.getInputStream().read() >= 0) { /* upstream holds the association */ }
+                } catch (_: IOException) {
+                }
+                close()
+            }
+        }
+
+        fun close() {
+            if (closed) return
+            closed = true
+            runCatching { local.close() }
+            runCatching { upUdp?.close() }
+            runCatching { upControl?.close() }
+            runCatching { control.close() }
+        }
+    }
+}

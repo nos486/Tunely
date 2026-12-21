@@ -46,6 +46,7 @@ sealed interface Screen {
     data class Detail(val id: String) : Screen
     data object Logs : Screen
     data object Settings : Screen
+    data object Dns : Screen
 }
 
 @Composable
@@ -57,7 +58,8 @@ fun AppRoot() {
 
     when (val s = stack.last()) {
         Screen.Home -> HomeScreen(
-            onOpen = { go(Screen.Detail(it)) },
+            onOpen = { go(Screen.Edit(it)) },
+            onDetails = { go(Screen.Detail(it)) },
             onAdd = { kind -> go(Screen.Edit(null, kind)) },
             onLogs = { go(Screen.Logs) },
             onSettings = { go(Screen.Settings) },
@@ -67,13 +69,20 @@ fun AppRoot() {
                 stack.clear()
                 stack.add(Screen.Home)
             }
+            // Editor and status page open each other; going back and forth doesn't pile them up.
+            val onDetails: (String) -> Unit = { id ->
+                if (stack.getOrNull(stack.lastIndex - 1) == Screen.Detail(id)) back() else go(Screen.Detail(id))
+            }
             val isXray = Store.profile(s.id)?.isXray ?: (s.kind == Kind.XRAY)
-            if (isXray) XrayEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted)
-            else EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted)
+            if (isXray) XrayEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails)
+            else EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails)
         }
-        is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onEdit = { go(Screen.Edit(s.id)) })
+        is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onEdit = {
+            if (stack.getOrNull(stack.lastIndex - 1) == Screen.Edit(s.id)) back() else go(Screen.Edit(s.id))
+        })
         Screen.Logs -> LogsScreen(onBack = back)
-        Screen.Settings -> SettingsScreen(onBack = back)
+        Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) })
+        Screen.Dns -> DnsScreen(onBack = back)
     }
 
     HostKeyAlertHost()

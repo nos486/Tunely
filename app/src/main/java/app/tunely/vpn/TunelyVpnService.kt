@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import app.tunely.data.DnsRoute
+import app.tunely.data.Store
 import app.tunely.ui.MainActivity
 import java.io.File
 import java.util.concurrent.Executors
@@ -25,6 +27,9 @@ class TunelyVpnService : VpnService() {
     private val worker = Executors.newSingleThreadExecutor()
     private var tun: ParcelFileDescriptor? = null
     private var tunPort = 0
+    private var tunName = "Tunely"
+    /** The SOCKS5 front that answers DNS, when the global DNS server is on. */
+    private var front: DnsFront? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -47,6 +52,7 @@ class TunelyVpnService : VpnService() {
         if (!VpnBridge.wants(port)) return
         if (tun != null && tunPort == port) return
         teardown()
+        tunName = name
         val fd = try {
             val b = Builder()
                 .setSession(name)
@@ -77,13 +83,17 @@ class TunelyVpnService : VpnService() {
             return
         }
         val conf = File(cacheDir, "tproxy.yml")
+        val ownDns = Store.vault.value.dns.route != DnsRoute.REMOTE
         val started = try {
-            conf.writeText(VpnConfig.yaml(port))
+            val enginePort = if (ownDns) DnsFront(port).start().also { front = it }.port else port
+            conf.writeText(VpnConfig.yaml(enginePort, mapDns = !ownDns))
             TProxy.TProxyStartService(conf.absolutePath, fd.fd)
         } catch (e: Throwable) {
             false
         }
         if (!started) {
+            front?.close()
+            front = null
             runCatching { fd.close() }
             VpnBridge.onFailed("The VPN engine did not start")
             stopSelf()
@@ -98,8 +108,20 @@ class TunelyVpnService : VpnService() {
         if (tun == null) return
         runCatching { TProxy.TProxyStopService() }
         runCatching { tun?.close() }
+        front?.close()
+        front = null
         tun = null
         tunPort = 0
+    }
+
+    /** Builds the VPN again on the same proxy, so a new DNS route takes effect. */
+    fun reload() {
+        worker.execute {
+            val port = tunPort
+            if (tun == null || port == 0) return@execute
+            teardown()
+            up(port, tunName)
+        }
     }
 
     /** Called by [VpnBridge] when the tunnel that owns the VPN stops. */
