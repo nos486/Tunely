@@ -77,6 +77,8 @@ data class Profile(
     val autoStart: Boolean = true,
     val keepAliveSec: Int = 15,
     val compression: Boolean = false,
+    /** Also bring up an Android VPN while connected, so every app's traffic leaves from the server. */
+    val vpn: Boolean = false,
     /** True while the user wants this tunnel up. */
     val active: Boolean = false,
 ) {

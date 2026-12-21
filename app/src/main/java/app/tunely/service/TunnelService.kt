@@ -23,6 +23,7 @@ import app.tunely.TunelyApp
 import app.tunely.data.LogBus
 import app.tunely.data.Store
 import app.tunely.ui.MainActivity
+import app.tunely.vpn.VpnBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +70,9 @@ class TunnelService : Service() {
         registerNetwork()
         scope.launch {
             TunnelHub.status.debounce(300).collect { updateNotification() }
+        }
+        scope.launch {
+            VpnBridge.state.collect { updateNotification() }
         }
     }
 
@@ -177,7 +181,8 @@ class TunnelService : Service() {
         }
         val text = when {
             active.isEmpty() -> "Starting…"
-            active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled })
+            active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
+                if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""
             else -> active.joinToString(" · ") { "${it.displayName}: ${short(statuses[it.id])}" }
         }
 

@@ -78,6 +78,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val askVpn = rememberVpnConsent()
     val isNew = id == null || Store.profile(id) == null
 
     var p by remember(id) { mutableStateOf(Store.profile(id) ?: Profile(forwards = listOf(Forward()))) }
@@ -237,6 +238,10 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit) {
             SectionCard("Options") {
                 SwitchRow("Start on boot", "Connect after the phone restarts", p.autoStart) { p = p.copy(autoStart = it) }
                 SwitchRow("Compression", "Can help on slow mobile links", p.compression) { p = p.copy(compression = it) }
+                SwitchRow("VPN", "On connect, also start an Android VPN so every app's traffic goes through this server", p.vpn) {
+                    p = p.copy(vpn = it)
+                    if (it) askVpn()
+                }
                 OutlinedTextField(
                     keepAliveText, { keepAliveText = it.filter(Char::isDigit).take(3) },
                     label = { Text("Keepalive (seconds)") },

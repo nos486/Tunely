@@ -37,6 +37,7 @@ import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.ssh.KeyTools
+import app.tunely.vpn.VpnBridge
 import java.text.DateFormat
 import java.util.Date
 
@@ -45,6 +46,8 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
+    val vpnState by VpnBridge.state.collectAsState()
+    val connect = rememberConnect()
     val now = rememberNow()
     val p = vault.profiles.firstOrNull { it.id == id }
     if (p == null) {
@@ -110,6 +113,23 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 }
             }
 
+            if (p.vpn) {
+                val problem = vpnState.problems[p.id]
+                val (mark, color, note) = when {
+                    vpnState.ownerId == p.id && vpnState.up -> Triple("✓", StatusColors.Good, "All phone traffic goes through this server")
+                    vpnState.ownerId == p.id -> Triple("·", StatusColors.Off, "Starting…")
+                    problem != null -> Triple("✗", StatusColors.Bad, problem)
+                    p.active -> Triple("·", StatusColors.Off, "Starts when the tunnel connects")
+                    else -> Triple("–", StatusColors.Off, "Starts when you connect")
+                }
+                SectionCard("VPN") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(mark, color = color, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(note, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+
             val alias = "${p.host}:${p.port}"
             val keys = Store.knownHostsFor(alias)
             SectionCard("Server identity", action = {
@@ -142,7 +162,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 }
             } else {
                 Button(
-                    onClick = { TunnelService.send(ctx, TunnelService.ACTION_START, p.id) },
+                    onClick = { connect(p) },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("Connect") }
             }

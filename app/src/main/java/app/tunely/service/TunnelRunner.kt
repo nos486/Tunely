@@ -5,6 +5,7 @@ import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.ssh.TunnelSession
+import app.tunely.vpn.VpnBridge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +61,7 @@ class TunnelRunner(
         val s = current
         current = null
         if (s != null) thread(isDaemon = true) { s.close() }
+        VpnBridge.release(profileId)
         TunnelHub.update(profileId) { TunnelStatus() }
     }
 
@@ -96,6 +98,7 @@ class TunnelRunner(
                     it.copy(phase = Phase.CONNECTED, message = "", since = connectedAt, forwards = forwards, lastError = "")
                 }
                 LogBus.ok(profile, "Tunnel up, ${forwards.count { it.value.ok }} of ${forwards.size} forwards ready")
+                if (profile.vpn) VpnBridge.attach(ctx, profile, session.target)
 
                 var lastRetry = connectedAt
                 while (true) {
@@ -129,6 +132,7 @@ class TunnelRunner(
                 LogBus.e(profile, msg)
                 TunnelHub.update(profileId) { it.copy(lastError = msg) }
             } finally {
+                VpnBridge.detach(profileId)
                 withContext(NonCancellable) { session.close() }
                 if (current === session) current = null
             }
@@ -153,6 +157,7 @@ class TunnelRunner(
     private fun fail(profile: Profile, msg: String) {
         LogBus.e(profile, "$msg. Not retrying until you turn it on again.")
         Store.setActive(profileId, false)
+        VpnBridge.release(profileId)
         TunnelHub.update(profileId) { it.copy(phase = Phase.ERROR, message = msg, lastError = msg, forwards = emptyMap(), nextRetryAt = 0) }
         Notifier.alert(ctx, profileId.hashCode(), profile.displayName, "$msg. Tunely stopped retrying.")
         onGiveUp(profileId)
