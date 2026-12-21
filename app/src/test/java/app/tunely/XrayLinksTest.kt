@@ -189,4 +189,14 @@ class XrayLinksTest {
         assertEquals(2000L, down)
         assertEquals(0L to 0L, XrayLinks.parseStats(""))
     }
+
+    @Test
+    fun udpTransportsAreNamed() {
+        assertEquals("mKCP", XrayLinks.parse("vless://u@h.com:443?type=kcp").udpTransport())
+        assertEquals("QUIC", XrayLinks.parse("vless://u@h.com:443?type=quic&security=tls").udpTransport())
+        assertEquals("XHTTP over HTTP/3", XrayLinks.parse("vless://u@h.com:443?type=xhttp&security=tls&alpn=h3").udpTransport())
+        assertEquals(null, XrayLinks.parse("vless://u@h.com:443?type=xhttp&security=tls&alpn=h2").udpTransport())
+        assertEquals(null, XrayLinks.parse("vless://u@h.com:443?type=ws&security=tls").udpTransport())
+        assertEquals(null, XrayLinks.parse("vless://u@h.com:443").udpTransport())
+    }
 }
