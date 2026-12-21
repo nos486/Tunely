@@ -1,0 +1,102 @@
+package app.tunely.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+/**
+ * Tunely's own icons: thin 1.6 px strokes on a 24 px grid, round ends, no fills.
+ * They replace Material's filled icons so the app has one consistent, lighter line.
+ */
+object TnIcons {
+    val Back by lazy { icon("back") { line(19f, 12f, 5f, 12f); poly(11f, 6f, 5f, 12f, 11f, 18f) } }
+    val Close by lazy { icon("close") { line(6.5f, 6.5f, 17.5f, 17.5f); line(17.5f, 6.5f, 6.5f, 17.5f) } }
+    val Plus by lazy { icon("plus") { line(12f, 5f, 12f, 19f); line(5f, 12f, 19f, 12f) } }
+    val ChevronDown by lazy { icon("down") { poly(6f, 9.5f, 12f, 15f, 18f, 9.5f) } }
+    val ChevronUp by lazy { icon("up") { poly(6f, 14.5f, 12f, 9f, 18f, 14.5f) } }
+
+    /** Logs: lines of text of different lengths. */
+    val Logs by lazy {
+        icon("logs") {
+            line(5f, 6f, 19f, 6f); line(5f, 10f, 14f, 10f); line(5f, 14f, 19f, 14f); line(5f, 18f, 11f, 18f)
+        }
+    }
+
+    /** Settings: two sliders. */
+    val Settings by lazy {
+        icon("settings") {
+            line(4f, 8f, 7f, 8f); line(11f, 8f, 20f, 8f); circle(9f, 8f, 2f)
+            line(4f, 16f, 13f, 16f); line(17f, 16f, 20f, 16f); circle(15f, 16f, 2f)
+        }
+    }
+
+    val Trash by lazy {
+        icon("trash") {
+            line(5f, 7f, 19f, 7f)
+            poly(10f, 7f, 10f, 4.5f, 14f, 4.5f, 14f, 7f)
+            poly(7f, 7f, 8f, 19.5f, 16f, 19.5f, 17f, 7f)
+        }
+    }
+
+    val Edit by lazy {
+        icon("edit") {
+            poly(5f, 19f, 5f, 15.5f, 15f, 5.5f, 18.5f, 9f, 8.5f, 19f, closed = true)
+            line(12.5f, 8f, 16f, 11.5f)
+        }
+    }
+
+    val Lock by lazy {
+        icon("lock") {
+            poly(6f, 11f, 18f, 11f, 18f, 19.5f, 6f, 19.5f, closed = true)
+            moveTo(9f, 11f); lineTo(9f, 8f); arcTo(3f, 3f, 0f, false, true, 15f, 8f); lineTo(15f, 11f)
+        }
+    }
+
+    /** Export: an arrow out of a tray. */
+    val Export by lazy {
+        icon("export") {
+            line(12f, 4.5f, 12f, 14.5f); poly(8f, 8.5f, 12f, 4.5f, 16f, 8.5f)
+            poly(5f, 13f, 5f, 19f, 19f, 19f, 19f, 13f)
+        }
+    }
+
+    /** Power, for stopping. */
+    val Power by lazy {
+        icon("power") {
+            line(12f, 4f, 12f, 11f)
+            moveTo(7.5f, 7f); arcTo(7f, 7f, 0f, true, false, 16.5f, 7f)
+        }
+    }
+
+    private fun icon(name: String, block: PathBuilder.() -> Unit): ImageVector =
+        ImageVector.Builder("tn.$name", 24.dp, 24.dp, 24f, 24f).path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.6f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+            pathBuilder = block,
+        ).build()
+
+    private fun PathBuilder.line(x1: Float, y1: Float, x2: Float, y2: Float) {
+        moveTo(x1, y1); lineTo(x2, y2)
+    }
+
+    private fun PathBuilder.poly(vararg xy: Float, closed: Boolean = false) {
+        moveTo(xy[0], xy[1])
+        var i = 2
+        while (i < xy.size) { lineTo(xy[i], xy[i + 1]); i += 2 }
+        if (closed) close()
+    }
+
+    private fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
+        moveTo(cx - r, cy)
+        arcToRelative(r, r, 0f, true, true, 2 * r, 0f)
+        arcToRelative(r, r, 0f, true, true, -2 * r, 0f)
+    }
+}

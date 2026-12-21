@@ -11,11 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -48,39 +45,39 @@ fun ShareDialog(p: Profile, onDismiss: () -> Unit) {
         properties = SafeDialog,
         title = { Text("Export ${p.displayName}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "A Tunely link holds the whole connection. Paste it in Tunely on another phone with Add → Import from clipboard.",
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                 )
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                Surface(shape = RoundedCornerShape(Ds.radiusM), color = Fill.inset) {
                     SelectionContainer {
                         Text(
                             link,
                             Modifier.padding(10.dp).heightIn(max = 120.dp),
-                            fontFamily = Mono, fontSize = 11.sp, maxLines = 6,
+                            fontFamily = Mono, fontSize = 10.5.sp, maxLines = 6,
                         )
                     }
                 }
                 Text(
                     if (p.isXray) "It includes the V2Ray link. Share it only with people you trust."
                     else "It includes the password or private key. Share it only with people you trust.",
-                    fontSize = 12.5.sp, color = StatusColors.Bad,
+                    fontSize = 12.sp, color = StatusColors.Bad,
                 )
-                OutlinedButton(onClick = { copy(link, "Tunely link") }, modifier = Modifier.fillMaxWidth()) { Text("Copy Tunely link") }
+                TonalButton(onClick = { copy(link, "Tunely link") }, modifier = Modifier.fillMaxWidth()) { Text("Copy Tunely link") }
                 if (p.isXray) {
-                    OutlinedButton(onClick = { copy(p.xrayLink, "V2Ray link") }, modifier = Modifier.fillMaxWidth()) {
+                    TonalButton(onClick = { copy(p.xrayLink, "V2Ray link") }, modifier = Modifier.fillMaxWidth()) {
                         Text("Copy V2Ray link (other apps)")
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            GhostButton(onClick = {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
                 SystemChecks.tryStart(ctx, Intent.createChooser(send, "Share ${p.displayName}"))
             }) { Text("Share") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { GhostButton(onClick = onDismiss) { Text("Close") } },
     )
 }

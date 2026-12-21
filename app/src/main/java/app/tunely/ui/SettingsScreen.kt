@@ -9,11 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -22,11 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -35,9 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -100,8 +92,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         topBar = { BackTopBar("Settings", onBack) },
     ) { pad ->
         Column(
-            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = Ds.screen),
+            verticalArrangement = Arrangement.spacedBy(Ds.gapL),
         ) {
             SectionCard("Keep running") {
                 CheckRow(
@@ -121,27 +113,18 @@ fun SettingsScreen(onBack: () -> Unit) {
                     subtitle = "Some phones block apps from starting after a reboot. Allow Tunely there.",
                     button = "Open",
                 ) { SystemChecks.openAutostart(ctx) }
-                TextButton(onClick = { SystemChecks.openHelpSite(ctx) }) { Text("Phone-specific tips (dontkillmyapp.com)") }
+                GhostButton(onClick = { SystemChecks.openHelpSite(ctx) }) { Text("Phone-specific tips (dontkillmyapp.com)") }
             }
 
-            SectionCard("Appearance") {
-                Text("Theme", fontWeight = FontWeight.Medium)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("System", "Light", "Dark").forEachIndexed { i, label ->
-                        SegmentedButton(
-                            selected = theme == i,
-                            onClick = { Store.setTheme(i) },
-                            shape = SegmentedButtonDefaults.itemShape(i, 3),
-                        ) { Text(label) }
-                    }
-                }
+            SectionCard("Theme") {
+                Segmented(listOf("System", "Light", "Dark"), theme, { Store.setTheme(it) })
             }
 
             if (Updater.supported) UpdateSection()
 
             SectionCard("About") {
-                Text("Tunely", fontWeight = FontWeight.SemiBold)
-                Text("${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE}", fontFamily = Mono, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Tunely", fontWeight = FontWeight.Medium)
+                Text("${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE}", fontFamily = Mono, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             AdvancedSection(
@@ -164,9 +147,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Text(
                         "Remote forwards listen only on the server's localhost unless GatewayPorts allows more. " +
                             "ClientAlive settings free the port quickly when the phone changes network.",
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    SelectionContainer { Text(SERVER_HELP, fontFamily = Mono, fontSize = 11.5.sp) }
+                    SelectionContainer { Text(SERVER_HELP, fontFamily = Mono, fontSize = 11.sp) }
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -186,13 +169,13 @@ private fun UpdateSection() {
         when (val s = state) {
             UpdateState.Idle -> ActionRow("Check for updates", "Latest test build on GitHub", "Check") { UpdateController.check() }
             UpdateState.Checking -> {
-                Text("Checking GitHub…", fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                Text("Checking GitHub…", fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             is UpdateState.UpToDate -> ActionRow("You're up to date", "Newest on GitHub: ${label(s.remote)}", "Check again") { UpdateController.check() }
             is UpdateState.Available -> ActionRow("Update available", label(s.remote), "Update") { UpdateController.download(ctx, s.remote) }
             is UpdateState.Downloading -> {
-                Text("Downloading ${label(s.remote)}", fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                Text("Downloading ${label(s.remote)}", fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
                 if (s.progress < 0f) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
             }
@@ -206,7 +189,7 @@ private fun UpdateSection() {
         if (!Updater.canInstall(ctx)) {
             Text(
                 "The first time, Android asks you to let Tunely install apps. Turn it on, come back, and tap Install.",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -214,28 +197,14 @@ private fun UpdateSection() {
 
 @Composable
 private fun CheckRow(ok: Boolean?, title: String, subtitle: String, button: String?, onClick: () -> Unit) {
-    Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            when (ok) { true -> "✓"; false -> "!"; null -> "•" },
-            color = when (ok) { true -> StatusColors.Good; false -> StatusColors.Warn; null -> Color.Gray },
-            fontWeight = FontWeight.Bold, fontSize = 18.sp,
-            modifier = Modifier.padding(end = 14.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-            Text(subtitle, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (button != null) TextButton(onClick = onClick) { Text(button) }
-    }
+    ListRow(
+        title, subtitle,
+        leading = { StatusDot(when (ok) { true -> StatusColors.Good; false -> StatusColors.Warn; null -> StatusColors.Off }) },
+        trailing = if (button != null) { { GhostButton(onClick = onClick) { Text(button) } } } else null,
+    )
 }
 
 @Composable
 private fun ActionRow(title: String, subtitle: String, button: String, onClick: () -> Unit) {
-    Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-            Text(subtitle, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        TextButton(onClick = onClick) { Text(button) }
-    }
+    ListRow(title, subtitle, trailing = { GhostButton(onClick = onClick) { Text(button) } })
 }

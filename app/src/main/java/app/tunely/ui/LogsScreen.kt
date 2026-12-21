@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,9 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,43 +70,39 @@ fun LogsScreen(onBack: () -> Unit) {
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Ds.screen, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                FilterChip(selected = filter == "all", onClick = { filter = "all" }, label = { Text("All") })
-                vault.profiles.forEach { p ->
-                    FilterChip(selected = filter == p.id, onClick = { filter = p.id }, label = { Text(p.displayName) })
-                }
-                FilterChip(selected = filter == "errors", onClick = { filter = "errors" }, label = { Text("Problems") })
+                Pill("All", filter == "all") { filter = "all" }
+                vault.profiles.forEach { p -> Pill(p.displayName, filter == p.id) { filter = p.id } }
+                Pill("Problems", filter == "errors") { filter = "errors" }
             }
             Surface(
                 color = Color(0xFF111827),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(16.dp),
+                shape = RoundedCornerShape(Ds.radiusL),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(Ds.screen),
             ) {
                 if (shown.isEmpty()) {
                     Text("Nothing logged yet.", color = Color(0xFF9CA3AF), modifier = Modifier.padding(16.dp))
                 }
-                LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(shown) { l -> LogRow(l) }
                 }
             }
-            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
+            Row(Modifier.padding(start = Ds.screen, end = Ds.screen, bottom = Ds.screen).navigationBarsPadding(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TonalButton(
                     onClick = { clipboard.setText(AnnotatedString(shown.asReversed().joinToString("\n") { it.asText() })) },
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.weight(1f),
                 ) { Text("Copy") }
-                OutlinedButton(
+                TonalButton(
                     onClick = {
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                             .putExtra(Intent.EXTRA_TEXT, shown.asReversed().joinToString("\n") { it.asText() })
                         SystemChecks.tryStart(ctx, Intent.createChooser(send, "Share logs"))
                     },
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.weight(1f),
                 ) { Text("Share") }
-                OutlinedButton(onClick = { LogBus.clear() }, modifier = Modifier.weight(1f).height(48.dp)) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
-                }
+                DangerButton(onClick = { LogBus.clear() }, modifier = Modifier.weight(1f)) { Text("Clear") }
             }
         }
     }
@@ -123,14 +117,14 @@ private fun LogRow(l: LogLine) {
         Level.INFO -> Color(0xFF7DD3FC)
     }
     Row {
-        Text(timeFormat.format(Date(l.time)), color = Color(0xFF9CA3AF), fontFamily = Mono, fontSize = 11.5.sp, modifier = Modifier.width(66.dp))
+        Text(timeFormat.format(Date(l.time)), color = Color(0xFF9CA3AF), fontFamily = Mono, fontSize = 11.sp, modifier = Modifier.width(66.dp))
         Text(
             when (l.level) { Level.ERROR -> "ERR"; else -> l.level.name },
-            color = levelColor, fontFamily = Mono, fontSize = 11.5.sp, modifier = Modifier.width(44.dp),
+            color = levelColor, fontFamily = Mono, fontSize = 11.sp, modifier = Modifier.width(44.dp),
         )
         Text(
             (l.profileName?.let { "$it · " } ?: "") + l.text,
-            color = Color(0xFFE5E7EB), fontFamily = Mono, fontSize = 11.5.sp, lineHeight = 17.sp,
+            color = Color(0xFFE5E7EB), fontFamily = Mono, fontSize = 11.sp, lineHeight = 17.sp,
         )
     }
 }

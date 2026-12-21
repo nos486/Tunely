@@ -2,8 +2,9 @@
 
 package app.tunely.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,26 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,8 +40,8 @@ import android.widget.Toast
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tunely.R
 import app.tunely.data.Kind
@@ -84,48 +72,34 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
     var confirmStop by remember { mutableStateOf<Profile?>(null) }
     val chain = vault.chain.mapNotNull { e -> vault.profiles.firstOrNull { it.id == e.id }?.let { e to it } }
     val closed = chain.lastOrNull()?.first?.vpn == true
-    val top = chain.lastOrNull()?.second
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            painterResource(R.drawable.ic_stat_tunnel),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text("Tunely", fontWeight = FontWeight.Bold)
-                    }
+            DsTopBar(
+                title = "Tunely",
+                leading = {
+                    Icon(
+                        painterResource(R.drawable.ic_stat_tunnel),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 6.dp).size(20.dp),
+                    )
                 },
-                actions = {
-                    IconButton(onClick = onLogs) { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Logs") }
-                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { addOpen = true },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Add") },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            )
+            ) {
+                IconAction(TnIcons.Logs, "Logs", onLogs)
+                IconAction(TnIcons.Settings, "Settings", onSettings)
+                IconAction(TnIcons.Plus, "Add", { addOpen = true }, filled = true)
+            }
         },
     ) { pad ->
         LazyColumn(
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp,
-                top = pad.calculateTopPadding(),
-                bottom = pad.calculateBottomPadding() + 96.dp,
+                start = Ds.screen, end = Ds.screen,
+                top = pad.calculateTopPadding() + 4.dp,
+                bottom = pad.calculateBottomPadding() + 24.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(Ds.gapM),
         ) {
             if (chain.isNotEmpty()) item {
                 ChainCard(
@@ -145,17 +119,15 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
             }
             if (vault.profiles.isEmpty()) item { EmptyState { addOpen = true } }
             if (vault.profiles.isNotEmpty()) item {
-                Text(
-                    "Connections",
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                )
+                Row(Modifier.padding(start = 4.dp, top = 6.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Caption("Connections")
+                    Spacer(Modifier.width(6.dp))
+                    Caption("${vault.profiles.size}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                }
             }
             items(vault.profiles, key = { it.id }) { p ->
                 val index = chain.indexOfFirst { it.second.id == p.id }
-                ProfileCard(
+                ProfileRow(
                     p = p,
                     st = statuses[p.id],
                     now = now,
@@ -163,7 +135,6 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
                     position = index,
                     entryVpn = chain.getOrNull(index)?.first?.vpn == true,
                     closed = closed,
-                    topName = top?.displayName,
                     onClick = { onOpen(p.id) },
                     onStart = { vpn -> connect(p, vpn) },
                     onStop = {
@@ -189,12 +160,12 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                GhostButton(onClick = {
                     TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id)
                     confirmStop = null
                 }) { Text(if (above.size == 1) "Stop both" else "Stop ${above.size + 1}", color = StatusColors.Bad) }
             },
-            dismissButton = { TextButton(onClick = { confirmStop = null }) { Text("Cancel") } },
+            dismissButton = { GhostButton(onClick = { confirmStop = null }) { Text("Cancel") } },
         )
     }
 
@@ -225,10 +196,10 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (Kind) -> Unit, onLogs: () -> Un
 private fun AddSheet(onDismiss: () -> Unit, onPick: (Kind) -> Unit, onImport: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().padding(start = Ds.screen, end = Ds.screen, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(Ds.gapM),
         ) {
-            Text("Add a connection", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+            Text("Add a connection", fontWeight = FontWeight.Medium, fontSize = Ds.textTitle, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
             AddOption("V2Ray link", "Paste a vless://, vmess://, trojan:// or ss:// link") { onPick(Kind.XRAY) }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
             AddOption("Import from clipboard", "Tunely links (SSH or V2Ray) or V2Ray links, one or many") { onImport() }
@@ -238,44 +209,44 @@ private fun AddSheet(onDismiss: () -> Unit, onPick: (Kind) -> Unit, onImport: ()
 
 @Composable
 private fun AddOption(title: String, subtitle: String, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Panel(onClick = onClick, spacing = 1.dp, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(title, fontWeight = FontWeight.Medium, fontSize = Ds.textBody)
+        Text(subtitle, fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun EmptyState(onAdd: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 80.dp, start = 24.dp, end = 24.dp),
+        Modifier.fillMaxWidth().padding(top = 72.dp, start = 32.dp, end = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            painterResource(R.drawable.ic_stat_tunnel),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(56.dp),
-        )
-        Text("No connections yet", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Box(Modifier.size(56.dp).background(Fill.active, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(R.drawable.ic_stat_tunnel),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        Text("No connections yet", fontWeight = FontWeight.Medium, fontSize = Ds.textTitle)
         Text(
             "Paste a V2Ray link or add an SSH server. Tunely keeps the connection open, even after a reboot.",
             textAlign = TextAlign.Center,
+            fontSize = Ds.textBody,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(onClick = onAdd) { Text("Add your first connection") }
+        PrimaryButton(onClick = onAdd, modifier = Modifier.padding(top = 6.dp)) { Text("Add a connection") }
     }
 }
 
+/**
+ * One saved connection, as a compact row: name, kind and address on the left, start or stop on
+ * the right. A running connection gets a stronger fill and one more line with its state.
+ */
 @Composable
-private fun ProfileCard(
+private fun ProfileRow(
     p: Profile,
     st: TunnelStatus?,
     now: Long,
@@ -284,69 +255,75 @@ private fun ProfileCard(
     position: Int,
     entryVpn: Boolean,
     closed: Boolean,
-    topName: String?,
     onClick: () -> Unit,
     onStart: (vpn: Boolean) -> Unit,
     onStop: () -> Unit,
 ) {
     val running = position >= 0
     val sv = statusView(st, running, now)
-    Card(
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Panel(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            1.dp,
-            if (running) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant,
-        ),
+        color = if (running) Fill.active else Fill.panel,
+        spacing = 4.dp,
+        padding = PaddingValues(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(p.displayName, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.weight(1f, fill = false))
-                        MonoChip(p.kindLabel())
-                    }
-                    Text(p.address, fontFamily = Mono, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (hopNames.isNotEmpty()) {
-                        Text(
-                            "jump ${hopNames.joinToString(" → ")}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (running) StatusDot(sv.color)
+                    Text(
+                        p.displayName,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = Ds.textName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Tag(p.kindLabel())
                 }
-                if (running) CountBadge(position + 1)
+                Text(
+                    if (hopNames.isEmpty()) p.address else "${p.address}  via ${hopNames.joinToString(" › ")}",
+                    fontFamily = Mono,
+                    fontSize = Ds.textMono,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+            Spacer(Modifier.width(8.dp))
             if (running) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatusDot(sv.color)
-                    Text(sv.text, color = sv.color, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
-                    if (st?.phase == Phase.CONNECTED) {
-                        Text(
-                            "↑ ${formatBytes(st.sent)}  ↓ ${formatBytes(st.received)}",
-                            fontFamily = Mono, fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else if (st?.phase == Phase.ERROR) {
-                Text(st.message, color = StatusColors.Bad, fontSize = 13.sp)
-            }
-            val enabled = p.forwards.filter { it.enabled }
-            if (enabled.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    enabled.forEach { MonoChip(it.chip()) }
-                }
-            }
-            if (running) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ModeChip(entryVpn, st)
-                    Spacer(Modifier.weight(1f))
-                    OutlinedButton(onClick = onStop) { Text("Stop", color = StatusColors.Bad) }
-                }
+                ModeChip(entryVpn, st)
+                IconAction(TnIcons.Power, "Stop", onStop, tint = StatusColors.Bad, size = Ds.controlSmall)
             } else {
-                StartButtons(closed = closed, topName = topName, onStart = onStart)
+                StartMini(closed = closed, onStart = onStart)
+            }
+        }
+        if (running) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "#${position + 1} · ${sv.text}",
+                    color = sv.color,
+                    fontSize = Ds.textMeta,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (st?.phase == Phase.CONNECTED) {
+                    Text(
+                        "↑${formatBytes(st.sent)}  ↓${formatBytes(st.received)}",
+                        fontFamily = Mono, fontSize = Ds.textMono, color = muted,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
+            }
+        } else if (st?.phase == Phase.ERROR) {
+            Text(st.message, color = StatusColors.Bad, fontSize = Ds.textMeta, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        val enabled = p.forwards.filter { it.enabled }
+        if (enabled.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                enabled.forEach { MonoChip(it.chip()) }
             }
         }
     }
