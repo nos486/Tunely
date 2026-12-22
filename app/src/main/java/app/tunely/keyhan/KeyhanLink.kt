@@ -117,7 +117,8 @@ class KeyhanLink(
         synchronized(calls) {
             if (closed) throw IOException("Closed")
             val c = CoreJniWrapper(Callbacks())
-            if (!c.initialize(6, 11, 1, 44903, KeyhanSupport.logFile(ctx), LOG_SIZE)) throw IOException("Keyhan's library did not start")
+            val v = login.versionParts()
+            if (!c.initialize(v[0], v[1], v[2], v[3], KeyhanSupport.logFile(ctx), LOG_SIZE)) throw IOException("Keyhan's library did not start")
             core = c
         }
         call { c ->
