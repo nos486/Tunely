@@ -77,6 +77,10 @@ class TunelyVpnService : VpnService() {
                 if (lan) VpnConfig.routesExcludingV6(VpnConfig.LOCAL_V6).forEach { (a, p) -> b.addRoute(a, p) }
                 else b.addRoute("::", 0)
             }
+            // Lets apps that pick the Wi-Fi network themselves use it, which Cast and Quick Share do to
+            // reach a device nearby. Android refuses that inside a VPN by default. Apps that don't
+            // ask for a network, which is nearly all traffic, still go into the VPN.
+            if (lan) b.allowBypass()
             chooseApps(b)
             b.setConfigureIntent(
                 PendingIntent.getActivity(
@@ -127,19 +131,18 @@ class TunelyVpnService : VpnService() {
 
     /**
      * Which apps the VPN covers. Normally all but Tunely, whose own connections must go straight to
-     * the servers, and the apps set to "Direct". Android takes a list of apps to leave out or of apps
+     * the servers, and [AppRoutes.outside]. Android takes a list of apps to leave out or of apps
      * to let in, never both; the second is for "other apps direct".
      */
     private fun chooseApps(b: Builder) {
         val routes = Store.vault.value.appRoutes
         if (routes.onlyListed && AppRouter.supported) {
-            val added = routes.apps.filterValues { it != AppRoutes.DIRECT }.keys
-                .count { runCatching { b.addAllowedApplication(it) }.isSuccess }
+            val added = routes.inside.count { runCatching { b.addAllowedApplication(it) }.isSuccess }
             // With none of them installed, an empty list would mean every app, Tunely included.
             if (added > 0) return
         }
         b.addDisallowedApplication(packageName)
-        routes.appsOf(AppRoutes.DIRECT).forEach { runCatching { b.addDisallowedApplication(it) } }
+        routes.outside(Store.vault.value.bypassLan).forEach { runCatching { b.addDisallowedApplication(it) } }
     }
 
     @RequiresApi(29)

@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import app.tunely.data.AppRoutes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -38,14 +39,14 @@ object InstalledApps {
     private const val ICON_PX = 108
     private val icons = LruCache<String, ImageBitmap>(200)
 
-    /** Every app that can be opened, by name, without Tunely itself. Slow: not on the main thread. */
+    /** Every app that can be opened, by name, without Tunely itself and [AppRoutes.ALWAYS_OUTSIDE]. Slow: not on the main thread. */
     fun list(ctx: Context): List<AppInfo> {
         val pm = ctx.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return pm.queryIntentActivities(launcher, 0)
             .map { it.activityInfo.applicationInfo }
             .distinctBy { it.packageName }
-            .filter { it.packageName != ctx.packageName }
+            .filter { it.packageName != ctx.packageName && it.packageName !in AppRoutes.ALWAYS_OUTSIDE }
             .map { AppInfo(it.packageName, it.loadLabel(pm).toString()) }
             .sortedBy { it.label.lowercase() }
     }

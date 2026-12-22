@@ -204,7 +204,9 @@ private fun IranSection(bypass: Boolean, lan: Boolean) {
         SwitchRow(
             "Local network goes direct",
             "While the VPN is on, 10.x, 172.16–31.x, 192.168.x, link-local and multicast addresses stay off it: " +
-                "printers, routers and other devices at home are reached directly and never through the chain.",
+                "printers, routers and other devices at home are reached directly and never through the chain. " +
+                "Wireless display, casting and sending files over Wi-Fi stay off it too. " +
+                "For that, an app that asks Android for the Wi-Fi or mobile network itself can go around the VPN.",
             lan,
         ) {
             Store.setBypassLan(it)
