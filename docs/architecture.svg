@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1372" width="1000" height="1372" role="img" aria-labelledby="t d">
+  <title id="t">Tunely architecture</title>
+  <desc id="d">Apps send traffic into the Android VPN. A router splits it into four paths: a chain of nested tunnels, a connection of an app's own, Keyhan, or straight out. Every protocol is a local SOCKS5 proxy, kept up by a runner that reconnects.</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #9CA3AF; font-size: 15px }
+    .h1 { font-size: 34px; font-weight: 600; fill: #F3F4F6 }
+    .h2 { font-size: 22px; font-weight: 600; fill: #F3F4F6 }
+    .h3 { font-size: 17px; font-weight: 600; fill: #E5E7EB }
+    .lead { font-size: 17px }
+    .b { fill: #E5E7EB }
+    .big { font-size: 26px; font-weight: 600; fill: #67E8F9 }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+    .mid { text-anchor: middle }
+    .card { fill: #141A21; stroke: #2A3541 }
+    .chain { stroke: #67E8F9 } .app { stroke: #C4B5FD } .key { stroke: #FBBF24 } .direct { stroke: #4ADE80 }
+    .fchain { fill: #67E8F9 } .fapp { fill: #C4B5FD } .fkey { fill: #FBBF24 } .fdirect { fill: #4ADE80 }
+    .pipe { stroke-width: 1.5; fill-opacity: .1 }
+    .flow { fill: none; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 2 10; animation: flow 1s linear infinite }
+    .wire { fill: none; stroke: #4B5B6B; stroke-width: 1.5 }
+    @keyframes flow { to { stroke-dashoffset: -12 } }
+    @media (prefers-reduced-motion: reduce) { .flow { animation: none } }
+  </style>
+
+  <rect width="1000" height="1372" rx="20" fill="#0B0F14"/>
+
+  <!-- Header -->
+  <g transform="translate(26 30) scale(2.6)" fill="none" stroke="#67E8F9" stroke-width="2" stroke-linecap="round">
+    <path d="M3 21V12a9 9 0 0 1 18 0v9"/><path d="M8 21v-8a4 4 0 0 1 8 0v8"/>
+  </g>
+  <text class="h1" x="106" y="62">Tunely architecture</text>
+  <text class="lead" x="106" y="90">Every app takes the path you choose, over connections that keep themselves up.</text>
+
+  <!-- Left column: from the apps to the router -->
+  <rect class="card" x="30" y="140" width="290" height="176" rx="12"/>
+  <text class="h3" x="50" y="170">Your apps</text>
+  <circle class="fchain" cx="56" cy="195" r="5"/><text class="b" x="72" y="200">Everything on the phone</text>
+  <circle class="fapp" cx="56" cy="225" r="5"/><text class="b" x="72" y="230">Apps you pick out</text>
+  <circle class="fkey" cx="56" cy="255" r="5"/><text class="b" x="72" y="260">Work apps</text>
+  <circle class="fdirect" cx="56" cy="285" r="5"/><text class="b" x="72" y="290">Any app opening an Iranian site</text>
+
+  <path class="flow" stroke="#9CA3AF" d="M175 320V338"/>
+
+  <rect class="card" x="30" y="342" width="290" height="96" rx="12"/>
+  <text class="h3" x="50" y="372">VPN engine</text>
+  <text x="50" y="396">hev-socks5-tunnel, native C</text>
+  <text x="50" y="418">Turns packets into SOCKS5</text>
+
+  <path class="flow" stroke="#9CA3AF" d="M175 442V460"/>
+
+  <rect x="30" y="464" width="290" height="230" rx="12" fill="#0B3440" stroke="#67E8F9" stroke-width="1.5"/>
+  <text class="h3" x="50" y="496">Traffic router</text>
+  <text class="b" x="50" y="528">Which app is it?</text>
+  <text x="50" y="549">Android names the app behind it</text>
+  <text class="b" x="50" y="582">Where is it going?</text>
+  <text x="50" y="603">geoip:ir and geosite:ir lists</text>
+  <text class="b" x="50" y="636">Is it DNS?</text>
+  <text x="50" y="657">Plain, DoH or DoT, cached, sent</text>
+  <text x="50" y="677">through the route you choose</text>
+
+  <!-- From the router into the four paths -->
+  <path class="flow chain" d="M324 500C384 500 350 288 410 288"/>
+  <path class="flow app" d="M324 548C372 548 362 478 410 478"/>
+  <path class="flow key" d="M324 602C372 602 362 570 410 570"/>
+  <path class="flow direct" d="M324 662H410"/>
+
+  <!-- Path 1: the chain -->
+  <text class="h3" x="410" y="160">The chain: tunnels inside tunnels</text>
+  <text x="410" y="184">Stack SSH and V2Ray. Each one travels inside the one before it.</text>
+  <path class="pipe chain fchain" d="M410 212H552a8 8 0 0 1 8 8V340a8 8 0 0 1-8 8H410"/>
+  <path class="pipe chain fchain" d="M410 236H682a8 8 0 0 1 8 8V316a8 8 0 0 1-8 8H410"/>
+  <path class="pipe chain fchain" d="M410 260H812a8 8 0 0 1 8 8V292a8 8 0 0 1-8 8H410"/>
+  <text class="b" x="422" y="229">SSH</text>
+  <text class="b" x="422" y="253">V2Ray A</text>
+  <text class="b" x="422" y="277">V2Ray B</text>
+  <path class="flow chain" d="M410 288H896"/>
+  <path class="wire" stroke-dasharray="2 4" d="M560 348V358M690 324V358M820 300V358"/>
+  <g class="mid">
+    <text class="mid" x="560" y="376">SSH server</text>
+    <text class="mid" x="690" y="376">V2Ray server A</text>
+    <text class="mid" x="820" y="376">V2Ray server B</text>
+    <text class="mid b" x="928" y="376">Internet</text>
+  </g>
+  <g fill="none" stroke="#67E8F9" stroke-width="2">
+    <circle cx="928" cy="288" r="26"/><ellipse cx="928" cy="288" rx="11" ry="26"/><path d="M902 288H954"/>
+  </g>
+
+  <!-- Path 2: a connection per app -->
+  <text class="h3" x="410" y="436">A connection per app</text>
+  <rect class="pipe app fapp" x="410" y="446" width="390" height="44" rx="8"/>
+  <text class="b" x="422" y="466">Its own server, next to the chain</text>
+  <path class="flow app" d="M410 478H820"/>
+  <circle class="fapp" cx="830" cy="478" r="6"/>
+  <text class="b" x="848" y="466">Internet, from</text><text class="b" x="848" y="486">another address</text>
+
+  <!-- Path 3: Keyhan -->
+  <text class="h3" x="410" y="528">Keyhan Enterprise VPN <tspan font-weight="400" fill="#9CA3AF">(optional, off by default)</tspan></text>
+  <rect class="pipe key fkey" x="410" y="538" width="390" height="44" rx="8"/>
+  <text class="b" x="422" y="558">With the company's own DNS</text>
+  <path class="flow key" d="M410 570H820"/>
+  <circle class="fkey" cx="830" cy="570" r="6"/>
+  <text class="b" x="848" y="558">Company</text><text class="b" x="848" y="578">network</text>
+
+  <!-- Path 4: direct -->
+  <text class="h3" x="410" y="620">Straight out</text>
+  <rect class="pipe direct" x="410" y="630" width="390" height="44" rx="8" fill="none" stroke-dasharray="5 5"/>
+  <text class="b" x="422" y="650">No tunnel. Local devices stay outside the VPN</text>
+  <path class="flow direct" d="M410 662H820"/>
+  <circle class="fdirect" cx="830" cy="662" r="6"/>
+  <text class="b" x="848" y="650">Iranian sites,</text><text class="b" x="848" y="670">home network</text>
+
+  <!-- Protocols -->
+  <path stroke="#1F2933" d="M30 730H970"/>
+  <text class="h2" x="30" y="774">Every protocol ends up as a local SOCKS5 proxy</text>
+  <text x="30" y="799">SSH and V2Ray stack on top of each other, and any protocol can serve only the apps you choose.</text>
+
+  <rect class="card" x="30" y="822" width="220" height="164" rx="12"/>
+  <text class="h3" x="48" y="852">SSH</text>
+  <text x="48" y="878">Password or key login</text>
+  <text x="48" y="900">Jump hosts</text>
+  <text x="48" y="922">Ports both ways: -L, -R</text>
+  <text x="48" y="944">SOCKS5 both ways: -D, -R</text>
+  <text class="mono" x="48" y="970" font-size="13" style="font-size:13px">JSch</text>
+
+  <rect class="card" x="270" y="822" width="220" height="164" rx="12"/>
+  <text class="h3" x="288" y="852">V2Ray</text>
+  <text x="288" y="878">VLESS, VMess, Trojan, SS</text>
+  <text x="288" y="900">TLS and REALITY</text>
+  <text x="288" y="922">TCP, WS, gRPC, XHTTP,</text>
+  <text x="288" y="944">HTTPUpgrade, mKCP</text>
+  <text class="mono" x="288" y="970" style="font-size:13px">Xray-core</text>
+
+  <rect class="card" x="510" y="822" width="220" height="164" rx="12"/>
+  <text class="h3" x="528" y="852">Keyhan</text>
+  <text x="528" y="878">Company licence file</text>
+  <text x="528" y="900">Sign-in codes in a dialog</text>
+  <text x="528" y="922">IP packets to SOCKS5</text>
+  <text x="528" y="944">in a small network stack</text>
+  <text class="mono" x="528" y="970" style="font-size:13px">lwIP</text>
+
+  <rect x="750" y="822" width="220" height="164" rx="12" fill="none" stroke="#4B5B6B" stroke-dasharray="6 6"/>
+  <text class="h3" x="768" y="852">Room for the next one</text>
+  <text x="768" y="878">A new protocol fills in one</text>
+  <text x="768" y="900">interface. The chain, VPN</text>
+  <text x="768" y="922">and reconnecting already</text>
+  <text x="768" y="944">work with it.</text>
+  <text class="mono" x="768" y="970" style="font-size:13px">Link</text>
+
+  <path class="wire" d="M140 986V1010M380 986V1010M620 986V1010"/>
+  <path class="wire" stroke-dasharray="6 6" d="M860 986V1010"/>
+  <rect x="30" y="1010" width="940" height="56" rx="12" fill="#0B3440" stroke="#67E8F9" stroke-width="1.5"/>
+  <text class="mono" x="50" y="1044" style="font-size:17px;fill:#67E8F9">SOCKS5 on 127.0.0.1</text>
+  <text class="b" x="290" y="1044">The port stays the same after a reconnect, so whatever sits on top only sees a short gap.</text>
+
+  <!-- Staying up -->
+  <text class="h2" x="30" y="1122">It keeps itself up</text>
+  <g transform="translate(0 1162)">
+    <text class="big" x="30">At once</text><text x="30" y="26">reconnects when the</text><text x="30" y="46">network changes</text>
+    <text class="big" x="222">2 to 60 s</text><text x="222" y="26">between retries, longer</text><text x="222" y="46">after each failure</text>
+    <text class="big" x="414">30 s</text><text x="414" y="26">between real pings</text><text x="414" y="46">through V2Ray servers</text>
+    <text class="big" x="606">15 min</text><text x="606" y="26">watchdog, if Android</text><text x="606" y="46">killed the service</text>
+    <text class="big" x="798">On boot</text><text x="798" y="26">the chain starts again</text><text x="798" y="46">in the same order</text>
+  </g>
+
+  <!-- Private -->
+  <text class="h2" x="30" y="1270">It keeps secrets on the phone</text>
+  <g transform="translate(0 1300)">
+    <text class="b" x="30">Passwords and keys encrypted</text><text x="30" y="22">AES-256-GCM, Android Keystore</text>
+    <text class="b" x="350">SSH servers checked</text><text x="350" y="22">Blocked if the host key changes</text>
+    <text class="b" x="670">Left out of phone backups</text><text x="670" y="22">Exported only when you ask</text>
+  </g>
+</svg>
