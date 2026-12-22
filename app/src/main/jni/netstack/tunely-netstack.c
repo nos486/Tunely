@@ -899,12 +899,14 @@ client_associate (Client *c)
     local.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
     c->udp_fd = socket (AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     c->udp = udp_new ();
+    /* Before udp_bind: this lwIP lets only one socket without an interface be bound at a time. */
+    if (c->udp)
+        udp_bind_netif (c->udp, &c->tunnel->netif);
     if (c->udp_fd < 0 || !c->udp || bind (c->udp_fd, (struct sockaddr *)&local, sizeof (local)) ||
         getsockname (c->udp_fd, (struct sockaddr *)&local, &len) || udp_bind (c->udp, IP4_ADDR_ANY, 0) != ERR_OK) {
         client_refuse (c, REPLY_FAILED);
         return;
     }
-    udp_bind_netif (c->udp, &c->tunnel->netif);
     udp_recv (c->udp, udp_from_tunnel, c);
     c->udp_source.kind = SRC_CLIENT_UDP;
     c->udp_source.owner = c;
