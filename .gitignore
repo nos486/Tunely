@@ -9,6 +9,5 @@ captures/
 app/release.keystore
 .cxx/
 app/libs/
-# Keyhan's libraries and licence files: never in this repository
-app/keyhan/
+# Keyhan licence files: never in this repository
 *.usf

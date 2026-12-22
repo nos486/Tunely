@@ -48,6 +48,8 @@ Once installed, **Settings → Updates** checks that link and installs a newer v
 
 Builds are signed with the fixed debug key in `app/debug.keystore`, so a newer build installs over an older one and keeps your servers. To use your own key, put it base64-encoded in the `DEBUG_KEYSTORE_BASE64` repository secret.
 
+To try a branch without releasing it, run the same workflow on it with the version left empty. The APK is on the run's page for 7 days, under **Artifacts**, and installs over the latest version.
+
 Pull requests still get a compile and unit-test check, without publishing anything.
 
 ## Server setup
@@ -84,7 +86,7 @@ VPN mode uses [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (
 
 ### Keyhan
 
-Keyhan's libraries belong to Payam Pardaz. They may be used in Tunely but are not in this repository, and neither is the reader for its licence files. Without them everything else builds as usual and the Keyhan section is hidden. To include them, put the bundle in `app/keyhan/` (ignored by git):
+Keyhan's libraries belong to Payam Pardaz. They are in `app/keyhan/`, for use in Tunely only, with the reader for its licence files. Without that folder everything else builds as usual and the Keyhan section is hidden:
 
 ```
 app/keyhan/jniLibs/arm64-v8a/      libcore-api.so, libsaba.so
@@ -92,7 +94,7 @@ app/keyhan/jniLibs/armeabi-v7a/    libcore-api.so, libsaba.so
 app/keyhan/java/                   app/tunely/keyhan/UsfReader.kt
 ```
 
-On GitHub Actions, those files come from the root of a private repository, `nos486/tunely-keyhan`. Set the `KEYHAN_TOKEN` secret to a token that can only read it. Forks can point `KEYHAN_REPO` (`owner/name`) at their own, or go without.
+Never add a licence file (`.usf`) to this repository.
 
 If Keyhan's library doesn't run on a phone, only Keyhan is affected. If it crashes the app, Tunely starts again without it once, so V2Ray and SSH come back.
 
