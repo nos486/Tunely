@@ -300,12 +300,9 @@ start_proxy (int fd, const KeyhanPolicies *policies)
         config.dns_count += inet_pton (AF_INET, policies->dns[i], &config.dns[config.dns_count]) == 1;
     if (!config.dns_count)
         config.direct_dns_count = machine_dns (config.direct_dns);
-#ifdef NETSTACK_HAS_IDS
+
     int id;
     return tunely_netstack_start (&config, &id);
-#else
-    return tunely_netstack_start (&config);
-#endif
 }
 
 static int

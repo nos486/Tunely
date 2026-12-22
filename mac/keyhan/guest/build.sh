@@ -54,10 +54,8 @@ for name in libm libdl; do # everything the library wants from these is in libc.
     "${cc[@]}" -shared -fPIC -x c /dev/null -o "$fs/lib/$name.so" -Wl,-soname,$name.so
 done
 
-# The proxy is the app's own, from app/src/main/jni. It can run several at once from pull request 22 on.
-ids=()
-grep -q 'tunely_netstack_stop (int id)' "$netstack/tunely-netstack.h" && ids=(-DNETSTACK_HAS_IDS)
-"${cc[@]}" "${ids[@]}" -DFD_SET_DEFINED -DSOCKLEN_T_DEFINED -I"$java" -I"$java/linux" -I"$netstack" -I"$netstack/include" \
+# The proxy is the app's own, from app/src/main/jni.
+"${cc[@]}" -DFD_SET_DEFINED -DSOCKLEN_T_DEFINED -I"$java" -I"$java/linux" -I"$netstack" -I"$netstack/include" \
     -I"$lwip/src/include" -I"$lwip/src/ports/include" -o "$fs/init" "$here/agent.c" "$here/library.c" \
     "$netstack/tunely-netstack.c" "$lwip"/src/core/*.c "$lwip"/src/core/ipv4/*.c "$lwip"/src/core/ipv6/*.c
 
