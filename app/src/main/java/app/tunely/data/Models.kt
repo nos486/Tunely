@@ -164,6 +164,17 @@ data class AppRoutes(
     /** True when only apps with a connection use the VPN. With none, that would leave nothing in it. */
     val onlyListed: Boolean get() = othersDirect && connections.isNotEmpty()
 
+    /** The apps let into the VPN when it is [onlyListed]. */
+    val inside: Set<String> get() = apps.filterValues { it != DIRECT }.keys - ALWAYS_OUTSIDE
+
+    /**
+     * The apps left out of the VPN otherwise, besides Tunely itself. With [localDirect] ("Local network
+     * goes direct"), also those of [LocalWifiApps] without a connection of their own.
+     */
+    fun outside(localDirect: Boolean): Set<String> =
+        apps.filterValues { it == DIRECT }.keys + ALWAYS_OUTSIDE +
+            (if (localDirect) LocalWifiApps.packages - inside else emptySet())
+
     fun appsOf(target: String): List<String> = apps.filterValues { it == target }.keys.toList()
 
     /** Makes [pkgs] the apps of [target]: they leave whatever they used, and its other apps are freed. */
@@ -173,6 +184,15 @@ data class AppRoutes(
     companion object {
         /** In [apps]: stays out of the VPN and uses the phone's own internet. */
         const val DIRECT = "direct"
+
+        const val ANDROID_AUTO = "com.google.android.projection.gearhead"
+
+        /**
+         * Apps that don't work inside any VPN, so they are never put in it, whatever [apps] says.
+         * Android Auto talks to the car over the car's own Wi-Fi and won't connect from inside a VPN.
+         * The apps it shows, such as maps and music, are separate and keep using the VPN.
+         */
+        val ALWAYS_OUTSIDE = setOf(ANDROID_AUTO)
     }
 }
 
