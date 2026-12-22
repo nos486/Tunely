@@ -194,7 +194,7 @@ class TunnelService : Service() {
             }.start()
             below = port
             belowName = p.displayName
-            belowSsh = !p.isXray
+            belowSsh = p.isSsh
         }
         for (id in forApps - gaveUp) {
             val p = Store.profile(id) ?: continue

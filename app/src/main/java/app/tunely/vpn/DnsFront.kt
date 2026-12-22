@@ -4,6 +4,7 @@ import app.tunely.data.DnsRoute
 import app.tunely.data.Net
 import app.tunely.data.Store
 import app.tunely.geo.IranRules
+import app.tunely.service.TunnelStatus
 import app.tunely.ssh.Socks5
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -29,7 +30,8 @@ import kotlin.concurrent.thread
  * here, the rest go to the upstream proxy's own UDP relay (Xray has one; Tunely's SSH proxy doesn't,
  * so with SSH other UDP is dropped, as it is without this front).
  *
- * With [route], each connection can go to a different upstream proxy (see [AppRouter]).
+ * With [route], each connection can go to a different upstream proxy (see [AppRouter]). What goes to
+ * a Keyhan connection is passed on as it is, DNS included ([AppRouter.keyhanAt]).
  */
 class DnsFront(
     private val upstreamPort: Int,
@@ -43,6 +45,10 @@ class DnsFront(
     private val dnsPool = Executors.newCachedThreadPool { r -> Thread(r, "dns-answer").apply { isDaemon = true } }
 
     val port: Int get() = server.localPort
+
+    private companion object {
+        val STAND_IN_DNS: ByteArray = InetAddress.getByName(VpnConfig.DNS_V4).address
+    }
 
     fun start(): DnsFront {
         thread(name = "dns-front", isDaemon = true) {
@@ -67,6 +73,17 @@ class DnsFront(
 
     /** Iran goes straight out of the phone. */
     private val bypass: Boolean get() = IranRules.enabled
+
+    /** Private addresses go to the local network; they only come here while Keyhan uses the VPN. */
+    private fun isLocal(host: String): Boolean =
+        Store.vault.value.bypassLan && Socks5Client.isIpLiteral(host) && !Net.isIpv6Literal(host) &&
+            VpnConfig.isPrivate(InetAddress.getByName(host).address)
+
+    /** [req] with the VPN's stand-in DNS server replaced by Keyhan's own. */
+    private fun toKeyhanDns(req: Request, dns: String): Request {
+        val a = InetAddress.getByName(dns).address
+        return Request(req.cmd, byteArrayOf(5, 1, 0, 1) + a + byteArrayOf(0, 53), 53, false, dns)
+    }
 
     /** Connects to the target from the phone itself (Tunely is outside the VPN) and joins the streams. */
     private fun direct(client: Socket, req: Request, out: OutputStream) {
@@ -100,20 +117,26 @@ class DnsFront(
             out.write(byteArrayOf(5, 0))
             out.flush()
             val req = readRequest(input) ?: return client.close()
-            fun upstream() = route?.invoke(client.port) ?: upstreamPort
+            val up = route?.invoke(client.port) ?: upstreamPort
+            val keyhan = AppRouter.keyhanAt(up)
             when {
                 req.cmd == 1 && req.ipv6 && !Net.ipv6 -> {
                     // IPv6 is off: refuse at once, so the app falls back to IPv4.
                     Socks5.reply(out, 2)
                     client.close()
                 }
-                req.cmd == 1 && req.port == 53 && ownDns -> tcpDns(client, input, out)
-                req.cmd == 1 && bypass && IranRules.matchesHost(req.host) -> direct(client, req, out)
-                req.cmd == 1 -> passThrough(client, req, upstream())
-                req.cmd == 3 -> {
-                    val up = upstream()
-                    if (up == 0) refuse(client, out) else UdpRelay(client, input, out, up).run()
+                req.cmd == 1 && keyhan != null -> {
+                    val dns = keyhan.dns.firstOrNull()
+                    when {
+                        req.port != 53 || req.host != VpnConfig.DNS_V4 -> passThrough(client, req, up)
+                        dns != null -> passThrough(client, toKeyhanDns(req, dns), up)
+                        else -> tcpDns(client, input, out)
+                    }
                 }
+                req.cmd == 1 && req.port == 53 && ownDns -> tcpDns(client, input, out)
+                req.cmd == 1 && ((up != 0 && isLocal(req.host)) || bypass && IranRules.matchesHost(req.host)) -> direct(client, req, out)
+                req.cmd == 1 -> passThrough(client, req, up)
+                req.cmd == 3 -> if (up == 0) refuse(client, out) else UdpRelay(client, input, out, up, keyhan).run()
                 else -> {
                     Socks5.reply(out, 7)
                     client.close()
@@ -207,6 +230,7 @@ class DnsFront(
         private val input: InputStream,
         private val out: OutputStream,
         private val upstreamPort: Int,
+        private val keyhan: TunnelStatus?,
     ) {
         private val local = DatagramSocket(InetSocketAddress(loopback, 0))
         @Volatile private var clientAddr: SocketAddress? = null
@@ -215,6 +239,8 @@ class DnsFront(
         private var upRelay: SocketAddress? = null
         private var upFailed = false
         @Volatile private var closed = false
+        /** Keyhan's DNS server, which answers what apps send to the VPN's stand-in one. */
+        private val keyhanDns: ByteArray? = keyhan?.dns?.firstOrNull()?.let { InetAddress.getByName(it).address }
 
         fun run() {
             val p = local.localPort
@@ -247,8 +273,12 @@ class DnsFront(
                     }
                     if (n <= headerLen) continue
                     val dstPort = ((buf[headerLen - 2].toInt() and 0xFF) shl 8) or (buf[headerLen - 1].toInt() and 0xFF)
-                    val target = directTarget(buf, headerLen, dstPort)
-                    if (dstPort == 53 && ownDns) {
+                    val target = if (keyhan == null) directTarget(buf, headerLen, dstPort) else null
+                    val toStandIn = dstPort == 53 && buf[3].toInt() == 1 && buf.copyOfRange(4, 8).contentEquals(STAND_IN_DNS)
+                    if (keyhanDns != null && toStandIn) {
+                        keyhanDns.copyInto(buf, 4)
+                        forward(buf.copyOf(n))
+                    } else if (dstPort == 53 && (if (keyhan != null) toStandIn else ownDns)) {
                         val header = buf.copyOfRange(0, headerLen)
                         val query = buf.copyOfRange(headerLen, n)
                         val to = pkt.socketAddress
@@ -269,15 +299,15 @@ class DnsFront(
 
         /** Where to send this datagram directly, when it is for Iran; null to send it through the chain. */
         private fun directTarget(buf: ByteArray, headerLen: Int, port: Int): InetSocketAddress? {
-            if (!bypass) return null
             return when (buf[3].toInt()) {
                 1 -> {
                     val ip = buf.copyOfRange(4, 8)
-                    if (IranRules.matchesIp(ip)) InetSocketAddress(InetAddress.getByAddress(ip), port) else null
+                    val local = VpnConfig.isPrivate(ip) && Store.vault.value.bypassLan
+                    if (local || bypass && IranRules.matchesIp(ip)) InetSocketAddress(InetAddress.getByAddress(ip), port) else null
                 }
                 3 -> {
                     val name = String(buf, 5, buf[4].toInt() and 0xFF, Charsets.US_ASCII)
-                    if (IranRules.matchesDomain(name)) runCatching { InetSocketAddress(Net.resolve(name), port) }.getOrNull() else null
+                    if (bypass && IranRules.matchesDomain(name)) runCatching { InetSocketAddress(Net.resolve(name), port) }.getOrNull() else null
                 }
                 else -> null
             }
@@ -364,6 +394,10 @@ class DnsFront(
                         val pkt = DatagramPacket(buf, buf.size)
                         udp.receive(pkt)
                         val to = clientAddr ?: continue
+                        // The app asked the stand-in DNS server, so that is who has to answer.
+                        if (keyhanDns != null && pkt.length > 10 && buf[3].toInt() == 1 && buf[8].toInt() == 0 && buf[9].toInt() == 53 &&
+                            buf.copyOfRange(4, 8).contentEquals(keyhanDns)
+                        ) STAND_IN_DNS.copyInto(buf, 4)
                         send(buf.copyOf(pkt.length), to)
                     }
                 } catch (_: Exception) {

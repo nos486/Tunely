@@ -71,7 +71,8 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar("", onBack) {
-                IconAction(TnIcons.Export, "Export", { shareOpen = true })
+                // A Keyhan licence is personal, so there is nothing to share.
+                if (!p.isKeyhan) IconAction(TnIcons.Export, "Export", { shareOpen = true })
                 IconAction(TnIcons.Edit, "Edit", onEdit)
             }
         },
@@ -187,7 +188,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
             }
             AdvancedSection(
                 title = "Connection details",
-                summary = if (p.isXray) "Reconnects" else "Reconnects, server identity",
+                summary = if (!p.isSsh) "Reconnects" else "Reconnects, server identity",
                 expanded = detailsOpen,
                 onExpandedChange = { detailsOpen = it },
             ) {
@@ -200,7 +201,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 }
                 val alias = "${p.host}:${p.port}"
                 val keys = Store.knownHostsFor(alias)
-                if (!p.isXray) Panel(color = Fill.inset) {
+                if (p.isSsh) Panel(color = Fill.inset) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SectionTitle("Server identity", Modifier.weight(1f))
                         if (keys.isNotEmpty()) GhostButton(onClick = { Store.forgetHost(alias) }) { Text("Forget") }

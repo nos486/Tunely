@@ -57,6 +57,7 @@ import app.tunely.service.ConnectionTests
 import app.tunely.service.IpChecks
 import app.tunely.service.Phase
 import app.tunely.service.TestResult
+import app.tunely.keyhan.KeyhanSupport
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
@@ -78,6 +79,8 @@ fun HomeScreen(
     /** Opens the side menu. */
     onMenu: () -> Unit,
     onAddSubscription: () -> Unit,
+    /** Opens the Keyhan section. */
+    onKeyhan: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
@@ -101,6 +104,9 @@ fun HomeScreen(
     val chain = vault.chain.mapNotNull { e -> vault.profiles.firstOrNull { it.id == e.id }?.let { e to it } }
     val closed = chain.lastOrNull()?.first?.vpn == true
     val forApps = AppRouter.extras(vault)
+    // Keyhan has a section of its own; here it only gets a line that leads there.
+    val profiles = vault.profiles.filterNot { it.isKeyhan }
+    val keyhan = vault.profiles.firstOrNull { it.isKeyhan }
 
     val resume = rememberResume()
     Scaffold(
@@ -159,12 +165,13 @@ fun HomeScreen(
                     onClick = onSettings,
                 )
             }
-            if (vault.profiles.isEmpty()) item { EmptyState { addOpen = true } }
-            if (vault.profiles.isNotEmpty()) item {
+            if (keyhan != null) item { KeyhanPanel(keyhan, statuses[keyhan.id], onKeyhan) }
+            if (profiles.isEmpty()) item { EmptyState { addOpen = true } }
+            if (profiles.isNotEmpty()) item {
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Caption("Connections")
                     Spacer(Modifier.width(6.dp))
-                    Caption("${vault.profiles.size}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                    Caption("${profiles.size}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                     Spacer(Modifier.weight(1f))
                     if (tests.isNotEmpty() && !testing) {
                         GhostButton(onClick = { ConnectionTests.clear() }) { Text("Clear") }
@@ -177,7 +184,7 @@ fun HomeScreen(
                     }
                 }
             }
-            items(vault.profiles, key = { it.id }) { p ->
+            items(profiles, key = { it.id }) { p ->
                 val index = chain.indexOfFirst { it.second.id == p.id }
                 ProfileRow(
                     p = p,
@@ -238,7 +245,7 @@ fun HomeScreen(
             },
             onPick = { kind ->
                 addOpen = false
-                onAdd(kind)
+                if (kind == Kind.KEYHAN) onKeyhan() else onAdd(kind)
             },
             onImport = {
                 addOpen = false
@@ -267,6 +274,7 @@ private fun AddSheet(onDismiss: () -> Unit, onSubscription: () -> Unit, onPick: 
             AddOption("V2Ray link", "Paste a vless://, vmess://, trojan:// or ss:// link") { onPick(Kind.XRAY) }
             AddOption("V2Ray subscription", "A link from your provider. You pick which of its servers show here") { onSubscription() }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
+            if (KeyhanSupport.built) AddOption("Keyhan VPN", "Your company's Keyhan licence file (.usf) and its password") { onPick(Kind.KEYHAN) }
             AddOption("Import from clipboard", "Tunely links (SSH or V2Ray) or V2Ray links, one or many") { onImport() }
         }
     }

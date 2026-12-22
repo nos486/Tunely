@@ -28,12 +28,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
+import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.service.Phase
 import app.tunely.service.TunnelStatus
 
-/** "V2Ray" or "SSH". */
-fun Profile.kindLabel(): String = if (isXray) "V2Ray" else "SSH"
+/** "V2Ray", "SSH" or "Keyhan". */
+fun Profile.kindLabel(): String = when (kind) {
+    Kind.SSH -> "SSH"
+    Kind.XRAY -> "V2Ray"
+    Kind.KEYHAN -> "Keyhan"
+}
 
 /** "Proxy · 127.0.0.1:10809" or "VPN". */
 fun modeLabel(vpn: Boolean, st: TunnelStatus?): String =

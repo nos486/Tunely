@@ -58,6 +58,8 @@ sealed interface Screen {
     /** Pick the apps of [target]: a connection's id, or AppRoutes.DIRECT. */
     data class PickApps(val target: String) : Screen
     data class Subscription(val id: String) : Screen
+    /** Keyhan Enterprise VPN: its licence file, password and connection. */
+    data object Keyhan : Screen
 }
 
 @Composable
@@ -85,7 +87,9 @@ fun AppRoot() {
             else EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
         }
         is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onEdit = {
-            if (stack.getOrNull(stack.lastIndex - 1) == Screen.Edit(s.id)) back() else go(Screen.Edit(s.id))
+            if (Store.profile(s.id)?.isKeyhan == true) {
+                if (stack.getOrNull(stack.lastIndex - 1) == Screen.Keyhan) back() else go(Screen.Keyhan)
+            } else if (stack.getOrNull(stack.lastIndex - 1) == Screen.Edit(s.id)) back() else go(Screen.Edit(s.id))
         })
         Screen.Logs -> LogsScreen(onBack = back)
         Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) })
@@ -93,9 +97,11 @@ fun AppRoot() {
         Screen.Apps -> AppsScreen(onBack = back, onPick = { go(Screen.PickApps(it)) })
         is Screen.PickApps -> PickAppsScreen(target = s.target, onBack = back)
         is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
+        Screen.Keyhan -> KeyhanScreen(onBack = back, onDetails = { go(Screen.Detail(it)) }, onApps = { go(Screen.PickApps(it)) })
     }
 
     HostKeyAlertHost()
+    KeyhanPromptHost()
 }
 
 /** The home screen inside the side menu, and the "Add subscription" dialog both of them open. */
@@ -121,6 +127,7 @@ private fun HomeWithMenu(go: (Screen) -> Unit) {
                 onLogs = { fromMenu { go(Screen.Logs) } },
                 onDns = { fromMenu { go(Screen.Dns) } },
                 onApps = { fromMenu { go(Screen.Apps) } },
+                onKeyhan = { fromMenu { go(Screen.Keyhan) } },
             )
         },
     ) {
@@ -134,6 +141,7 @@ private fun HomeWithMenu(go: (Screen) -> Unit) {
             onApps = { go(Screen.PickApps(it)) },
             onMenu = { scope.launch { drawer.open() } },
             onAddSubscription = { addSubOpen = true },
+            onKeyhan = { go(Screen.Keyhan) },
         )
     }
 

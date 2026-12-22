@@ -2,6 +2,7 @@ package app.tunely.service
 
 import android.content.Context
 import app.tunely.data.ExitIp
+import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
@@ -47,7 +48,8 @@ object IpChecks {
     val errors: StateFlow<Map<String, String>> = _errors
 
     fun runAll(ctx: Context) {
-        val list = Store.profiles
+        // Keyhan is not signed in to just for this: that may need a code from the user.
+        val list = Store.profiles.filter { !it.isKeyhan || TunnelHub.get(it.id)?.phase == Phase.CONNECTED }
         if (list.isEmpty() || !_checking.compareAndSet(emptySet(), list.map { it.id }.toSet())) return
         val app = ctx.applicationContext
         _errors.value = emptyMap()
@@ -74,7 +76,11 @@ object IpChecks {
     private fun check(ctx: Context, p: Profile): ExitIp {
         val st = TunnelHub.get(p.id)
         if (st?.phase == Phase.CONNECTED && st.proxyPort > 0) return ask(st.proxyPort)
-        return if (p.isXray) checkXray(ctx, p) else checkSsh(p)
+        return when (p.kind) {
+            Kind.XRAY -> checkXray(ctx, p)
+            Kind.SSH -> checkSsh(p)
+            Kind.KEYHAN -> throw IOException("Connect it first")
+        }
     }
 
     private fun checkXray(ctx: Context, p: Profile): ExitIp {

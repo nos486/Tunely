@@ -21,6 +21,12 @@ val xrayLibTag = "v26.11.9"
 val xrayLibSha256 = "cdfef146218233a31a8b52c8b1016557730d3b63fc121d4c84cacea50e669155"
 val xrayLib = file("libs/libv2ray.aar")
 
+// Keyhan's own libraries and the reader for its licence files. They belong to Payam Pardaz and may be
+// used in Tunely, but not published here, so they come from a private place (see README). Without
+// them the app builds and runs as usual, only without Keyhan.
+val keyhanDir = file("keyhan")
+val hasKeyhan = file("keyhan/jniLibs/arm64-v8a/libcore-api.so").exists()
+
 fun sha256(f: File): String =
     MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
 
@@ -48,6 +54,7 @@ android {
         targetSdk = 36
         versionCode = tagVersionCode ?: 1
         versionName = tagVersionName ?: "0.0.0-$shortSha"
+        buildConfigField("boolean", "KEYHAN", hasKeyhan.toString())
 
         ndk {
             // 32-bit x86 is left out: only old emulators use it, and each ABI adds ~30 MB of Xray.
@@ -60,7 +67,7 @@ android {
                     "APP_CFLAGS+=-DPKGNAME=app/tunely/vpn -DCLSNAME=TProxy -O2 -ffile-prefix-map=${rootDir}=.",
                     "APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true",
                 )
-                targets += "hev-socks5-tunnel"
+                targets += listOf("hev-socks5-tunnel", "tunely-netstack")
             }
         }
     }
@@ -69,6 +76,11 @@ android {
         ndkBuild {
             path = file("src/main/jni/Android.mk")
         }
+    }
+
+    if (hasKeyhan) sourceSets.getByName("main") {
+        jniLibs.srcDir(keyhanDir.resolve("jniLibs"))
+        java.srcDir(keyhanDir.resolve("java"))
     }
 
     signingConfigs {

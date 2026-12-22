@@ -8,9 +8,9 @@ fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(10)
 @Serializable
 enum class AuthType { PASSWORD, KEY }
 
-/** What a saved connection is: an SSH server, or a V2Ray/Xray config from a share link. */
+/** What a saved connection is: an SSH server, a V2Ray/Xray config from a share link, or a Keyhan VPN licence. */
 @Serializable
-enum class Kind { SSH, XRAY }
+enum class Kind { SSH, XRAY, KEYHAN }
 
 /**
  * REMOTE       -R  a port on the server reaches a host:port seen from the phone
@@ -94,16 +94,53 @@ data class Profile(
     val dns: DnsSettings? = null,
     /** XRAY: the [Subscription] this server was picked from, or empty if it was added by hand. */
     val subId: String = "",
+    /** KEYHAN: what was read from the licence file. Its password is [password]. */
+    val keyhan: KeyhanLogin? = null,
 ) {
+    val isSsh: Boolean get() = kind == Kind.SSH
     val isXray: Boolean get() = kind == Kind.XRAY
+    val isKeyhan: Boolean get() = kind == Kind.KEYHAN
 
     val address: String
-        get() = if (isXray) "${xrayLink.substringBefore("://").uppercase()} · $host:$port" else "$username@$host:$port"
-    val displayName: String get() = name.ifBlank { host }
+        get() = when (kind) {
+            Kind.SSH -> "$username@$host:$port"
+            Kind.XRAY -> "${xrayLink.substringBefore("://").uppercase()} · $host:$port"
+            Kind.KEYHAN -> keyhan?.fileName.orEmpty()
+        }
+    val displayName: String get() = name.ifBlank { if (isKeyhan) "Keyhan VPN" else host }
 
     /** Changes when the connection leads to another server, so its last known [ExitIp] no longer holds. */
-    val exitKey: String get() = if (isXray) xrayLink.substringBefore('#') else "$host:$port"
+    val exitKey: String
+        get() = when (kind) {
+            Kind.SSH -> "$host:$port"
+            Kind.XRAY -> xrayLink.substringBefore('#')
+            Kind.KEYHAN -> keyhan?.params.orEmpty()
+        }
 }
+
+@Serializable
+data class KeyhanServer(val address: String, val id: Long, val name: String = "")
+
+/** A Keyhan licence, as read from its file. A personal credential: never exported or shared. */
+@Serializable
+data class KeyhanLogin(
+    val fileName: String = "",
+    /** The file's format, as Keyhan's library numbers them. */
+    val module: Int = 0,
+    /** The part of the file the library signs in with, base64. */
+    val params: String = "",
+    val userId: Long = 0,
+    val servers: List<KeyhanServer> = emptyList(),
+    /** Try [servers] in random order. */
+    val random: Boolean = false,
+    val clientPort: Int = 999,
+    /** This phone's address in the tunnel, given by the server on the last connection. */
+    val localIp: String = "",
+    /** DNS servers for the tunnel set by the user; empty uses the server's. */
+    val dnsServers: List<String> = emptyList(),
+    /** Tells the server one device from another. Random, made once per saved licence. */
+    val machineId: Long = UUID.randomUUID().let { it.mostSignificantBits xor it.leastSignificantBits },
+)
 
 /**
  * One running connection in the chain. Connections are stacked in the order they were started:
@@ -139,6 +176,8 @@ data class Vault(
     val exitIps: Map<String, ExitIp> = emptyMap(),
     /** Apps with a connection of their own while the VPN is on. Empty: every app uses the VPN's connection. */
     val appRoutes: AppRoutes = AppRoutes(),
+    /** Connections the user stopped that would otherwise run for the apps given to them. */
+    val paused: Set<String> = emptySet(),
 ) {
     /**
      * Connections that must run next to the chain because apps were given to them: only while a VPN
@@ -146,8 +185,19 @@ data class Vault(
      */
     fun appConnections(): List<String> {
         if (chain.lastOrNull()?.vpn != true) return emptyList()
-        return appRoutes.connections.filter { id -> chain.none { it.id == id } && profiles.any { it.id == id } }
+        return appRoutes.connections.filter { id -> id !in paused && chain.none { it.id == id } && profiles.any { it.id == id } }
     }
+
+    /**
+     * True while the VPN carries traffic for Keyhan, all of it or that of some apps. Keyhan leads to
+     * a company network, so private addresses have to go into the VPN then.
+     */
+    val keyhanInVpn: Boolean
+        get() {
+            val top = chain.lastOrNull()?.takeIf { it.vpn } ?: return false
+            val ids = profiles.filter { it.isKeyhan }.map { it.id }
+            return top.id in ids || appRoutes.connections.any { it in ids }
+        }
 }
 
 /** Which connection each app uses while the VPN is on. */

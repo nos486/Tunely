@@ -75,7 +75,7 @@ object Store {
 
     /** Jump hosts in order, then the profile itself. Null if a hop was deleted. */
     fun chainFor(p: Profile): List<Profile>? {
-        if (p.isXray) return listOf(p)
+        if (!p.isSsh) return listOf(p)
         val hops = p.jumpIds.map { id -> profile(id) ?: return null }
         return hops + p
     }
@@ -198,6 +198,7 @@ object Store {
             lastChain = v.lastChain.filter { it.id != id },
             appRoutes = v.appRoutes.assign(id, emptyList()),
             exitIps = v.exitIps - id,
+            paused = v.paused - id,
         ))
     }
 
@@ -270,6 +271,28 @@ object Store {
     fun setOthersDirect(on: Boolean) {
         val v = _vault.value
         save(v.copy(appRoutes = v.appRoutes.copy(othersDirect = on)))
+    }
+
+    // ---- Keyhan ----
+
+    /** The Keyhan connection. There is one at most: its library can't run twice. */
+    val keyhan: Profile? get() = profiles.firstOrNull { it.isKeyhan }
+
+    /** Changes the licence of [id], unless another file ([params]) replaced it meanwhile. */
+    @Synchronized
+    fun updateKeyhan(id: String, params: String, change: (KeyhanLogin) -> KeyhanLogin) {
+        val v = _vault.value
+        val old = profile(id)?.keyhan?.takeIf { it.params == params } ?: return
+        val new = change(old)
+        if (new != old) save(v.copy(profiles = v.profiles.map { if (it.id == id) it.copy(keyhan = new) else it }))
+    }
+
+    /** Stops or allows [id] running for the apps given to it. While stopped, those apps have no connection. */
+    @Synchronized
+    fun setPaused(id: String, on: Boolean) {
+        val v = _vault.value
+        val paused = if (on) v.paused + id else v.paused - id
+        if (paused != v.paused) save(v.copy(paused = paused))
     }
 
     // ---- Subscriptions ----
@@ -357,10 +380,10 @@ object Store {
         prefs.edit().putInt("theme", mode).apply()
     }
 
-    /** Profiles as JSON with passwords, keys, passphrases and V2Ray links removed. */
+    /** Profiles as JSON with passwords, keys, passphrases and V2Ray links removed. Keyhan licences are left out. */
     fun exportJson(): String = exportJson.encodeToString(
         ListSerializer(Profile.serializer()),
-        profiles.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", active = false, subId = "") },
+        profiles.filterNot { it.isKeyhan }.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", active = false, subId = "") },
     )
 
     /**

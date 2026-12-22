@@ -18,3 +18,9 @@
 # Xray-core (gomobile): Go calls back into these by name.
 -keep class go.** { *; }
 -keep class libv2ray.** { *; }
+
+# Keyhan's library looks these up by name (com.ppnetsec.corejni), and the licence reader comes from
+# a separate bundle.
+-keep class com.ppnetsec.corejni.** { *; }
+-keep class app.tunely.keyhan.Netstack { *; }
+-keep class app.tunely.keyhan.UsfReader { <init>(); }

@@ -32,8 +32,8 @@ object ShareLinks {
         return "$SCHEME$b64#$name"
     }
 
-    /** All the given connections, one link per line. */
-    fun encodeAll(list: List<Profile>): String = list.joinToString("\n") { encode(it) }
+    /** All the given connections, one link per line. Keyhan licences are personal, so they are left out. */
+    fun encodeAll(list: List<Profile>): String = list.filterNot { it.isKeyhan }.joinToString("\n") { encode(it) }
 
     /** Reads one link into a new connection (new id, not running). Throws [BadLinkException]. */
     fun decode(link: String): Profile {
