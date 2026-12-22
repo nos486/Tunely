@@ -78,7 +78,7 @@ final class Session {
     private func signIn() {
         var servers = saved.servers ?? licence.servers
         if saved.random ?? licence.random { servers.shuffle() }
-        DispatchQueue.global().async { // looking names up can take a while
+        DispatchQueue.global().async { [servers] in // looking names up can take a while
             let found = servers.compactMap { s in resolve(s.address).map { (s, $0) } }
             DispatchQueue.main.async { self.signIn(found) }
         }

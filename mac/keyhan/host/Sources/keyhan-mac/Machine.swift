@@ -23,7 +23,7 @@ final class Machine: NSObject, VZVirtualMachineDelegate {
         network.attachment = VZNATNetworkDeviceAttachment()
         if let address = VZMACAddress(string: mac) { network.macAddress = address }
 
-        FileManager.default.createFile(atPath: console.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: console.path, contents: nil)
         let serial = VZVirtioConsoleDeviceSerialPortConfiguration()
         serial.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: try FileHandle(forWritingTo: console))
 

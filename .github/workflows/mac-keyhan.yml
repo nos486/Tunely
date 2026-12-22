@@ -11,6 +11,11 @@ on:
       - '.github/workflows/mac-keyhan.yml'
   workflow_dispatch:
 
+# GitHub has few Macs to give: a newer push takes the place of an older one still waiting for one.
+concurrency:
+  group: mac-keyhan-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -53,22 +58,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build and test
+      - name: Test
         working-directory: mac/keyhan/host
-        run: |
-          swift build -c release
-          swift test
+        run: swift test
 
       - uses: actions/download-artifact@v4
         with:
           name: keyhan-linux
           path: keyhan-mac/linux
 
-      - name: Sign and pack
+      - name: Build, sign and pack
         run: |
-          cp mac/keyhan/host/.build/release/keyhan-mac keyhan-mac/
-          codesign --force --sign - --entitlements mac/keyhan/host/keyhan-mac.entitlements keyhan-mac/keyhan-mac
-          codesign --display --entitlements - keyhan-mac/keyhan-mac
+          mac/keyhan/host/build.sh keyhan-mac
           tar czf keyhan-mac.tar.gz keyhan-mac
 
       - uses: actions/upload-artifact@v4

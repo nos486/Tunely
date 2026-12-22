@@ -21,7 +21,7 @@ Keyhan's libraries are used unchanged, from `app/keyhan/`.
 
 ## Build
 
-`guest/build.sh <out>` on Linux, then `guest/test.py <out>` to boot it in QEMU with a made-up licence. `swift build -c release` in `host/` on a Mac, then sign it with `keyhan-mac.entitlements`. The **Mac Keyhan sample** workflow does all of it and keeps the result on the run's page.
+`guest/build.sh <out>` on Linux, then `guest/test.py <out>` to boot it in QEMU with a made-up licence. On a Mac, put the result in a folder named `linux` and run `host/build.sh <the folder that holds linux>`: it builds the command there and signs it. The **Mac Keyhan sample** workflow does all of it and keeps the result on the run's page.
 
 ## Limits
 

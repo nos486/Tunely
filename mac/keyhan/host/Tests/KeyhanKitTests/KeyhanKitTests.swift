@@ -42,7 +42,11 @@ final class KeyhanKitTests: XCTestCase {
             XCTAssertEqual(l.password, "1234")
             XCTAssertFalse(l.random)
             XCTAssertEqual(l.params.count, 113)
-            XCTAssertEqual([UInt8](l.params), (52..<116).map { UInt8($0) } + [UInt8](repeating: 0xAB, count: 32) + (36..<52).map { UInt8($0) } + [1])
+            var params = [UInt8](52..<116)
+            params += [UInt8](repeating: 0xAB, count: 32)
+            params += [UInt8](36..<52)
+            params.append(1)
+            XCTAssertEqual([UInt8](l.params), params)
         }
     }
 
