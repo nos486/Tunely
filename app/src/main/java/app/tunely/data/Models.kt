@@ -167,8 +167,13 @@ data class AppRoutes(
     /** The apps let into the VPN when it is [onlyListed]. */
     val inside: Set<String> get() = apps.filterValues { it != DIRECT }.keys - ALWAYS_OUTSIDE
 
-    /** The apps left out of the VPN otherwise, besides Tunely itself. */
-    val outside: Set<String> get() = apps.filterValues { it == DIRECT }.keys + ALWAYS_OUTSIDE
+    /**
+     * The apps left out of the VPN otherwise, besides Tunely itself. With [localDirect] ("Local network
+     * goes direct"), also those of [LocalWifiApps] without a connection of their own.
+     */
+    fun outside(localDirect: Boolean): Set<String> =
+        apps.filterValues { it == DIRECT }.keys + ALWAYS_OUTSIDE +
+            (if (localDirect) LocalWifiApps.packages - inside else emptySet())
 
     fun appsOf(target: String): List<String> = apps.filterValues { it == target }.keys.toList()
 

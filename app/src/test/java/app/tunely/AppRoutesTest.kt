@@ -2,6 +2,7 @@ package app.tunely
 
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
+import app.tunely.data.LocalWifiApps
 import app.tunely.data.Profile
 import app.tunely.data.Vault
 import app.tunely.ssh.Socks5
@@ -15,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.DataInputStream
+import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -44,10 +46,27 @@ class AppRoutesTest {
     @Test
     fun androidAutoNeverEntersTheVpn() {
         val auto = AppRoutes.ANDROID_AUTO
-        assertEquals(setOf(auto), AppRoutes().outside)
+        assertEquals(setOf(auto), AppRoutes().outside(localDirect = false))
         val r = AppRoutes(othersDirect = true).assign("a", listOf(insta, auto)).assign(AppRoutes.DIRECT, listOf(bank))
         assertEquals(setOf(insta), r.inside)
-        assertEquals(setOf(bank, auto), r.outside)
+        assertEquals(setOf(bank, auto), r.outside(localDirect = false))
+    }
+
+    @Test
+    fun localWifiAppsStayOutUnlessGivenAConnection() {
+        val home = "com.google.android.apps.chromecast.app"
+        assertTrue(AppRoutes().outside(localDirect = true).containsAll(LocalWifiApps.packages))
+        val r = AppRoutes().assign("a", listOf(home))
+        assertFalse(home in r.outside(localDirect = true))
+        assertTrue("com.oplus.cast" in r.outside(localDirect = true))
+    }
+
+    /** Android 11+ hides apps the manifest doesn't name, and those could not be left out of the VPN. */
+    @Test
+    fun theManifestNamesEveryAppKeptOutside() {
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        val named = Regex("<package android:name=\"([^\"]+)\"").findAll(manifest).map { it.groupValues[1] }.toSet()
+        assertEquals(LocalWifiApps.packages + AppRoutes.ALWAYS_OUTSIDE, named)
     }
 
     @Test

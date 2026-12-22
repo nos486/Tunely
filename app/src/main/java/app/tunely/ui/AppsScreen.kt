@@ -212,7 +212,7 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
                 items(shown, key = { it.pkg }) { app ->
                     val other = routes.apps[app.pkg]?.takeIf { it != target }?.let { t ->
                         if (t == AppRoutes.DIRECT) "Direct" else vault.profiles.firstOrNull { it.id == t }?.displayName
-                    }
+                    } ?: "Direct".takeIf { !direct && app.pkg !in routes.apps && app.pkg in routes.outside(vault.bypassLan) }
                     AppRow(app, on = app.pkg in chosen, other = other) {
                         chosen = if (app.pkg in chosen) chosen - app.pkg else chosen + app.pkg
                     }

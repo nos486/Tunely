@@ -74,6 +74,10 @@ class TunelyVpnService : VpnService() {
                 if (lan) VpnConfig.routesExcludingV6(VpnConfig.LOCAL_V6).forEach { (a, p) -> b.addRoute(a, p) }
                 else b.addRoute("::", 0)
             }
+            // Lets apps that pick the Wi-Fi network themselves use it, which Cast and Quick Share do to
+            // reach a device nearby. Android refuses that inside a VPN by default. Apps that don't
+            // ask for a network, which is nearly all traffic, still go into the VPN.
+            if (lan) b.allowBypass()
             chooseApps(b)
             b.setConfigureIntent(
                 PendingIntent.getActivity(
@@ -135,7 +139,7 @@ class TunelyVpnService : VpnService() {
             if (added > 0) return
         }
         b.addDisallowedApplication(packageName)
-        routes.outside.forEach { runCatching { b.addDisallowedApplication(it) } }
+        routes.outside(Store.vault.value.bypassLan).forEach { runCatching { b.addDisallowedApplication(it) } }
     }
 
     @RequiresApi(29)

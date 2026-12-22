@@ -21,6 +21,48 @@
         <!-- Android Auto has no launcher icon. Unless it is named here, Android 11+ hides it from
              Tunely, and leaving it out of the VPN fails as if it weren't installed. -->
         <package android:name="com.google.android.projection.gearhead" />
+        <!-- The same for wireless display, casting and file sharing: LocalWifiApps.kt -->
+        <package android:name="com.google.android.apps.chromecast.app" />
+        <package android:name="com.google.android.apps.nbu.files" />
+        <package android:name="com.android.bips" />
+        <package android:name="com.qualcomm.wfd.service" />
+        <package android:name="com.samsung.android.smartmirroring" />
+        <package android:name="com.samsung.android.audiomirroring" />
+        <package android:name="com.samsung.android.app.sharelive" />
+        <package android:name="com.samsung.android.aware.service" />
+        <package android:name="com.samsung.android.mdx.kit" />
+        <package android:name="com.samsung.android.allshare.service.mediashare" />
+        <package android:name="com.samsung.android.allshare.service.fileshare" />
+        <package android:name="com.sec.android.app.wfdbroker" />
+        <package android:name="com.sec.android.app.withtv" />
+        <package android:name="com.milink.service" />
+        <package android:name="com.mitv.milinkservice" />
+        <package android:name="com.xiaomi.miplay_client" />
+        <package android:name="com.xiaomi.mi_connect_service" />
+        <package android:name="com.miui.mishare.connectivity" />
+        <package android:name="com.xiaomi.midrop" />
+        <package android:name="com.oplus.cast" />
+        <package android:name="com.heytap.cast" />
+        <package android:name="com.android.dlna.service" />
+        <package android:name="com.coloros.oshare" />
+        <package android:name="com.oplus.linker" />
+        <package android:name="com.oplus.synergy" />
+        <package android:name="com.heytap.accessory" />
+        <package android:name="com.vivo.easyshare" />
+        <package android:name="com.vivo.share" />
+        <package android:name="com.huawei.android.airsharing" />
+        <package android:name="com.huawei.android.mirrorshare" />
+        <package android:name="com.huawei.android.instantshare" />
+        <package android:name="com.huawei.nearby" />
+        <package android:name="com.huawei.android.wfdft" />
+        <package android:name="com.hihonor.android.mirrorshare" />
+        <package android:name="com.hihonor.android.instantshare" />
+        <package android:name="com.hihonor.nearby" />
+        <package android:name="com.hihonor.android.wfdft" />
+        <package android:name="com.huawei.android.wfdirect" />
+        <package android:name="com.transsion.connectx.mirror.source" />
+        <package android:name="com.lge.wfd.spmirroring.source" />
+        <package android:name="com.lge.wfds.service.v3" />
     </queries>
 
     <application
