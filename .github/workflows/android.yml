@@ -41,17 +41,23 @@ jobs:
             echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > app/debug.keystore
           fi
 
-      # Without these secrets (forks, for example) the app is built without Keyhan. See the README.
+      # Keyhan's libraries may go into the APK but not into this public repository, so they come from
+      # a private one. Without the token (forks, for example) the app is built without Keyhan; a
+      # version of this repository is not published that way, as updating would take Keyhan away.
       - name: Add the Keyhan libraries (optional)
         env:
-          KEYHAN_REPO: ${{ secrets.KEYHAN_REPO }}
+          KEYHAN_REPO: ${{ secrets.KEYHAN_REPO || 'nos486/tunely-keyhan' }}
           KEYHAN_TOKEN: ${{ secrets.KEYHAN_TOKEN }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          if [ -n "$KEYHAN_REPO" ] && [ -n "$KEYHAN_TOKEN" ]; then
+          if [ -n "$KEYHAN_TOKEN" ]; then
             auth=$(printf 'x-access-token:%s' "$KEYHAN_TOKEN" | base64 -w0)
             echo "::add-mask::$auth"
             git -c "http.extraheader=Authorization: Basic $auth" clone --quiet --depth 1 "https://github.com/$KEYHAN_REPO.git" app/keyhan
             rm -rf app/keyhan/.git
+          elif [ "$GITHUB_REPOSITORY" = nos486/tunely ] && { [[ "$GITHUB_REF" == refs/tags/v* ]] || [ -n "$INPUT_VERSION" ]; }; then
+            echo "::error title=No Keyhan libraries::Set the KEYHAN_TOKEN secret (see the README)"
+            exit 1
           fi
 
       - name: Version from tag or input
@@ -122,12 +128,13 @@ jobs:
 
           Download **tunely-debug.apk** below and open it on your Android phone (allow installing from unknown sources). Installed copies update themselves from Settings > Updates."
 
+      # Not the lint report: it quotes source code, which may be the private licence reader's.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: reports-${{ github.run_number }}
           path: |
             build.log
-            app/build/reports/
+            app/build/reports/tests/
           if-no-files-found: ignore
           retention-days: 7

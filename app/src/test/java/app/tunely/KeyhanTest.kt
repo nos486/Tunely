@@ -9,6 +9,7 @@ import app.tunely.data.Profile
 import app.tunely.data.ShareLinks
 import app.tunely.data.Store
 import app.tunely.data.Vault
+import app.tunely.keyhan.CrashGuard
 import app.tunely.keyhan.KeyhanMode
 import app.tunely.keyhan.KeyhanPrompt
 import app.tunely.service.TunnelHub
@@ -86,6 +87,34 @@ class KeyhanTest {
     @Test
     fun offersOnlyTheMethodsTheServerAllows() {
         assertEquals(listOf(8), KeyhanPrompt.Method("k", 8 or 16) {}.choices.map { it.first })
+    }
+
+    @Test
+    fun aCrashLeavesKeyhanOffOnce() {
+        val f = java.io.File.createTempFile("keyhan", null).apply { delete() }
+        fun guard(crash: Boolean?) = CrashGuard(f) { crash }
+        assertFalse(guard(true).tripped()) // Keyhan wasn't running
+        guard(null).signingIn()
+        assertTrue(guard(null).tripped())
+        assertFalse(guard(null).tripped())
+        guard(null).connected()
+        assertFalse(guard(null).tripped()) // could have been anything
+        guard(null).connected()
+        assertTrue(guard(true).tripped())
+        guard(null).signingIn()
+        assertFalse(guard(false).tripped())
+        guard(null).connected()
+        guard(null).finished()
+        assertFalse(guard(true).tripped())
+    }
+
+    @Test
+    fun keyhanAppsStayInTheVpnNextToTheAppsKeptOutside() {
+        val r = AppRoutes(mapOf("com.work" to "k", AppRoutes.ANDROID_AUTO to "k", "com.android.bips" to "k"), othersDirect = true)
+        assertEquals(setOf("com.work", "com.android.bips"), r.inside)
+        val outside = r.outside(localDirect = true)
+        assertTrue(AppRoutes.ANDROID_AUTO in outside)
+        assertFalse("com.work" in outside || "com.android.bips" in outside)
     }
 
     // ---- What the VPN's front does with a Keyhan app's traffic ----

@@ -44,6 +44,7 @@ class KeyhanLink(
     }
 
     private val login: KeyhanLogin = profile.keyhan ?: KeyhanLogin()
+    private val guard = CrashGuard(ctx)
     private val events = LinkedBlockingQueue<Event>()
     private val stopped = CountDownLatch(1)
 
@@ -65,7 +66,6 @@ class KeyhanLink(
         private set
 
     override fun connect() {
-        KeyhanSupport.problem()?.let { throw KeyhanException(it) }
         if (login.params.isEmpty()) throw KeyhanException("Choose your Keyhan licence file")
         if (login.servers.isEmpty()) throw KeyhanException("The licence file names no server")
 
@@ -78,12 +78,16 @@ class KeyhanLink(
             }
             holdsSlot = true
         }
+        if (guard.tripped()) throw KeyhanException("Keyhan's library stopped the app last time, so it was left off. Connect it again to retry")
+        guard.signingIn()
+        KeyhanSupport.problem()?.let { throw KeyhanException(it) }
 
         val servers = resolve(if (login.random) login.servers.shuffled() else login.servers)
         val localIp = login.localIp.ifBlank { "10.2.0.${Random.nextInt(1, 255)}" }
         open(localIp)
         signIn(servers)
         startProxy(localIp)
+        guard.connected()
         up = true
     }
 
@@ -278,7 +282,10 @@ class KeyhanLink(
                 Netstack.release(p[0].toInt(), p[2])
             }
             pair = null
-            if (holdsSlot) slot.release()
+            if (holdsSlot) {
+                guard.finished()
+                slot.release()
+            }
             holdsSlot = false
         }
     }

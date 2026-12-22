@@ -92,7 +92,9 @@ app/keyhan/jniLibs/armeabi-v7a/    libcore-api.so, libsaba.so
 app/keyhan/java/                   app/tunely/keyhan/UsfReader.kt
 ```
 
-On GitHub Actions, keep those files at the root of a private repository and set two secrets: `KEYHAN_REPO` (`owner/name`) and `KEYHAN_TOKEN` (a token that can only read it).
+On GitHub Actions, those files come from the root of a private repository, `nos486/tunely-keyhan`. Set the `KEYHAN_TOKEN` secret to a token that can only read it. Forks can point `KEYHAN_REPO` (`owner/name`) at their own, or go without.
+
+If Keyhan's library doesn't run on a phone, only Keyhan is affected. If it crashes the app, Tunely starts again without it once, so V2Ray and SSH come back.
 
 Keyhan's library makes the connection and expects to own the phone's VPN interface, which Tunely already uses. It gets a socket instead, and `jni/netstack` (built on lwIP) turns the IP packets on the other end into a SOCKS5 proxy like those of the other connections.
 
