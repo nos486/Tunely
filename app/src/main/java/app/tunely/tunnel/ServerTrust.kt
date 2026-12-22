@@ -45,25 +45,32 @@ object ServerTrust {
         }
     }
 
+    /** Throws an [UntrustedServerException] unless [chain], the server's own certificate first, is for [host] or accepted. */
+    fun verify(chain: Array<X509Certificate>, authType: String, host: String, pin: String) {
+        val print = fingerprint(chain.firstOrNull() ?: throw CertificateException("no certificate"))
+        if (pin.isNotEmpty() && print == pin) return
+        val known = try {
+            platform.checkServerTrusted(chain, authType)
+            true
+        } catch (_: CertificateException) {
+            false
+        }
+        if (known && names(chain[0], host)) return
+        throw UntrustedServerException(print, when {
+            pin.isNotEmpty() -> "it is not the one you accepted before"
+            known -> "it is not for $host"
+            else -> "it is not from a known authority"
+        })
+    }
+
     private class Check(private val host: String, private val pin: String) : X509TrustManager {
         var problem: VpnConfigException? = null
 
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-            val cert = chain.firstOrNull() ?: throw CertificateException("no certificate")
-            val print = fingerprint(cert)
-            if (pin.isNotEmpty() && print == pin) return
-            try {
-                platform.checkServerTrusted(chain, authType)
-                if (!names(cert, host)) throw CertificateException("it is for another name")
-            } catch (e: CertificateException) {
-                val why = when {
-                    pin.isNotEmpty() -> "it is not the one you accepted before"
-                    e.message == "it is for another name" -> "it is not for $host"
-                    else -> "it is not from a known authority"
-                }
-                problem = UntrustedServerException(print, why)
-                throw e
-            }
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = try {
+            verify(chain, authType, host, pin)
+        } catch (e: UntrustedServerException) {
+            problem = e
+            throw CertificateException(e.reason)
         }
 
         override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException()

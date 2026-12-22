@@ -33,7 +33,7 @@ import app.tunely.data.Profile
 import app.tunely.service.Phase
 import app.tunely.service.TunnelStatus
 
-/** "V2Ray", "SSH", "Keyhan", "OpenVPN", "AnyConnect", "L2TP", "SSTP" or "WireGuard". */
+/** "V2Ray", "SSH", "Keyhan", "OpenVPN", "AnyConnect", "L2TP", "SSTP", "WireGuard" or "IKEv2". */
 fun Profile.kindLabel(): String = when (kind) {
     Kind.SSH -> "SSH"
     Kind.XRAY -> "V2Ray"
@@ -43,6 +43,7 @@ fun Profile.kindLabel(): String = when (kind) {
     Kind.L2TP -> "L2TP"
     Kind.SSTP -> "SSTP"
     Kind.WIREGUARD -> "WireGuard"
+    Kind.IKEV2 -> "IKEv2"
 }
 
 /** "Proxy · 127.0.0.1:10809" or "VPN". */

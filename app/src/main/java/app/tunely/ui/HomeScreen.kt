@@ -279,6 +279,7 @@ private fun AddSheet(keyhan: Boolean, onDismiss: () -> Unit, onSubscription: () 
             AddOption("OpenVPN", "Choose or paste an .ovpn file") { onPick(Kind.OPENVPN) }
             AddOption("WireGuard or AmneziaWG", "Choose or paste a .conf file, or paste a wireguard:// link") { onPick(Kind.WIREGUARD) }
             AddOption("Cisco AnyConnect or ocserv", "Sign in with a username and password") { onPick(Kind.ANYCONNECT) }
+            AddOption("IKEv2", "IPsec with a username and password, or with a pre-shared key") { onPick(Kind.IKEV2) }
             AddOption("L2TP or L2TP/IPsec", "A username and password, and usually a pre-shared key") { onPick(Kind.L2TP) }
             AddOption("SSTP", "Microsoft's VPN over HTTPS, with a username and password") { onPick(Kind.SSTP) }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }

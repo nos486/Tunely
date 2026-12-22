@@ -50,7 +50,7 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
     val isNew = id == null || Store.profile(id) == null
 
     var p by remember(id) { mutableStateOf(Store.profile(id) ?: Profile(kind = newKind)) }
-    var address by remember(id) { mutableStateOf(if (isNew) "" else AnyConnectServer(p.host, if (p.kind == Kind.L2TP) 443 else p.port, p.serverPath.ifEmpty { "/" }).toString()) }
+    var address by remember(id) { mutableStateOf(if (isNew) "" else AnyConnectServer(p.host, if (p.kind.fixedPorts) 443 else p.port, p.serverPath.ifEmpty { "/" }).toString()) }
     var error by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<VpnTestResult?>(null) }
@@ -72,22 +72,23 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
         }
         error = when {
             kind != Kind.ANYCONNECT && server.path != "/" -> "The server's address is only a name or an IP address"
-            kind == Kind.L2TP && server.port != 443 -> "L2TP always uses the same ports, so leave the port out"
-            p.username.isBlank() -> "Enter your username"
+            kind.fixedPorts && server.port != 443 -> "${p.kindLabel()} always uses the same ports, so leave the port out"
+            p.username.isBlank() && (kind != Kind.IKEV2 || p.psk.isEmpty()) -> "Enter your username"
             proxyPort != 0 && proxyPort !in 1024..65535 -> "Proxy port must be between 1024 and 65535 (Advanced settings)"
             else -> null
         }
         if (error != null) return null
-        val moved = p.serverPin.isNotEmpty() && (server.host != p.host || server.port != p.port)
+        val moved = p.serverPin.isNotEmpty() && (server.host != p.host || !kind.fixedPorts && server.port != p.port)
         return p.copy(
             name = p.name.trim().ifBlank { server.host }.take(60),
             host = server.host,
-            port = if (kind == Kind.L2TP) 1701 else server.port,
+            port = if (kind == Kind.L2TP) 1701 else if (kind == Kind.IKEV2) 500 else server.port,
             serverPath = server.path.takeIf { it != "/" }.orEmpty(),
             // A certificate was accepted for one server only.
             serverPin = if (moved) "" else p.serverPin,
             username = p.username.trim(),
             group = p.group.trim(),
+            serverId = p.serverId.trim(),
             proxyPort = proxyPort,
         )
     }
@@ -143,7 +144,7 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
                     when (kind) {
                         Kind.ANYCONNECT -> "As your provider gave it, with a port or a secret if it has one: vpn.example.com:4443 or https://vpn.example.com/?secret"
                         Kind.SSTP -> "With a port if it isn't 443: vpn.example.com:4443"
-                        else -> "A name or an IP address. L2TP uses UDP, so it can't go through an SSH connection"
+                        else -> "A name or an IP address. ${p.kindLabel()} uses UDP, so it can't go through an SSH connection"
                     },
                     fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -173,6 +174,26 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
                     )
                     if (p.psk.isEmpty()) Text(
                         "Also called the IPsec secret. Leave it empty only if your server has none: then nothing on this connection is encrypted.",
+                        fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (kind == Kind.IKEV2) {
+                    Field(
+                        p.psk, { p = p.copy(psk = it) }, label = { Text("Pre-shared key (optional)") }, singleLine = true,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Only for a server that uses a key instead of the password. The username is then the name the server knows this phone by, and may be empty.",
+                        fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Field(
+                        p.serverId, { p = p.copy(serverId = it) }, label = { Text("Server ID (optional)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Also called the remote ID. Fill it in if your provider gave you one that differs from the address.",
                         fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -270,6 +291,9 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
         )
     }
 }
+
+/** Whether the protocol has ports of its own that nobody changes. */
+private val Kind.fixedPorts: Boolean get() = this == Kind.L2TP || this == Kind.IKEV2
 
 /** "E3:0E:4C:…", the way other programs show a fingerprint. */
 private fun readable(fingerprint: String): String = fingerprint.uppercase().chunked(2).joinToString(":")

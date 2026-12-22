@@ -9,6 +9,7 @@ import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.keyhan.KeyhanPrompt
 import app.tunely.keyhan.KeyhanPrompts
+import app.tunely.ikev2.Ike2Client
 import app.tunely.l2tp.L2tpClient
 import app.tunely.openvpn.OvpnClient
 import app.tunely.openvpn.OvpnConfig
@@ -67,6 +68,9 @@ fun vpnLink(profile: Profile, socksPort: Int, viaSocksPort: Int = 0, viaSsh: Boo
             Kind.L2TP -> L2tpClient(profile.host, profile.username, profile.password, profile.psk, dialer, udpWorks = !viaSsh, log)
             Kind.SSTP -> SstpClient(profile.host, profile.port, profile.username, profile.password, profile.serverPin, dialer, log)
             Kind.WIREGUARD -> WgClient(WgConfig.parse(profile.vpnConfig), dialer, udpWorks = !viaSsh, log)
+            Kind.IKEV2 -> Ike2Client(
+                profile.host, profile.username, profile.password, profile.psk, profile.serverId, profile.serverPin, dialer, udpWorks = !viaSsh, log,
+            )
             else -> throw IllegalArgumentException("${profile.kind} has a link of its own")
         }
     }
