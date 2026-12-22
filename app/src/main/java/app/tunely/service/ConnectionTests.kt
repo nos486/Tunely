@@ -3,7 +3,7 @@ package app.tunely.service
 import android.content.Context
 import app.tunely.data.Profile
 import app.tunely.data.Store
-import app.tunely.openvpn.openVpnLink
+import app.tunely.tunnel.vpnLink
 import app.tunely.ssh.TunnelSession
 import app.tunely.vpn.Socks5Client
 import app.tunely.xray.XrayEngine
@@ -92,7 +92,7 @@ object ConnectionTests {
     private fun test(ctx: Context, p: Profile): TestResult = try {
         when {
             p.isXray -> testXray(ctx, p)
-            p.isOpenVpn -> testOpenVpn(p)
+            p.isPacketVpn -> testVpn(p)
             else -> testSsh(p)
         }
     } catch (e: Throwable) {
@@ -110,7 +110,7 @@ object ConnectionTests {
         }
     }
 
-    private fun testOpenVpn(p: Profile): TestResult {
+    private fun testVpn(p: Profile): TestResult {
         val start = System.currentTimeMillis()
         // Many servers allow one session per user, so a second sign-in would end the one that runs.
         val st = TunnelHub.get(p.id)
@@ -118,7 +118,7 @@ object ConnectionTests {
             Socks5Client.connect(st.proxyPort, "1.1.1.1", 443, 15_000).close()
             return TestResult.Ok(System.currentTimeMillis() - start)
         }
-        val link = openVpnLink(p, XrayEngine.freePort())
+        val link = vpnLink(p, XrayEngine.freePort())
         return try {
             link.connect()
             TestResult.Ok(System.currentTimeMillis() - start)

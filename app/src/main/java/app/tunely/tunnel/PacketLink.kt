@@ -8,7 +8,7 @@ import app.tunely.vpn.VpnUpstream
 import java.io.IOException
 
 /** A problem only the user can fix: trying again by itself won't help. */
-class VpnConfigException(message: String) : Exception(message)
+open class VpnConfigException(message: String) : Exception(message)
 
 /** What the server gave this phone for use inside the tunnel. */
 data class TunnelAddress(val ip: String, val dns: List<String>, val mtu: Int)

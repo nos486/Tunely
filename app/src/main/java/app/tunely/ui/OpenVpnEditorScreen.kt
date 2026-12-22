@@ -42,15 +42,10 @@ import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.openvpn.OvpnConfig
-import app.tunely.openvpn.at
-import app.tunely.openvpn.openVpnLink
-import app.tunely.service.Phase
-import app.tunely.service.TunnelHub
-import app.tunely.service.TunnelRunner
 import app.tunely.service.TunnelService
 import app.tunely.tunnel.VpnConfigException
+import app.tunely.tunnel.at
 import app.tunely.vpn.AppRouter
-import app.tunely.xray.XrayEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -235,7 +230,7 @@ fun OpenVpnEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, 
                     val draft = current() ?: return@TonalButton
                     testing = true
                     scope.launch {
-                        testResult = withContext(Dispatchers.IO) { runTest(draft) }
+                        testResult = withContext(Dispatchers.IO) { testVpn(ctx, draft).text }
                         testing = false
                     }
                 },
@@ -281,28 +276,6 @@ private fun summary(c: OvpnConfig): String = listOfNotNull(
     c.remotes.map { if (it.tcp) "TCP" else "UDP" }.distinct().joinToString(" and "),
     if (c.remotes.size > 1) "${c.remotes.size} servers, tried in turn" else null,
 ).joinToString(" · ")
-
-/**
- * One-off: sign in, then close. If the chain is running and open (its last connection is a proxy),
- * the test goes through it, like starting this connection would.
- */
-private fun runTest(p: Profile): String {
-    if (TunnelHub.get(p.id)?.phase == Phase.CONNECTED) return "This connection is running now. Many servers allow one sign-in at a time, so stop it first to test it."
-    val top = Store.chain.lastOrNull()?.takeIf { !it.vpn && it.id != p.id }
-    val below = Store.profile(top?.id)
-    val viaPort = top?.let { TunnelHub.get(it.id)?.proxyPort } ?: 0
-    val link = openVpnLink(p, XrayEngine.freePort(), viaPort, viaSsh = viaPort > 0 && below?.isSsh == true)
-    val start = System.currentTimeMillis()
-    return try {
-        link.connect()
-        val route = if (viaPort > 0) " through ${below?.displayName}" else ""
-        "✓ Signed in after ${System.currentTimeMillis() - start} ms$route."
-    } catch (e: Throwable) {
-        "✗ ${TunnelRunner.friendly(e)}"
-    } finally {
-        link.close()
-    }
-}
 
 /** The name and content of a file the user chose. */
 private fun readFile(ctx: Context, uri: Uri): Pair<String, ByteArray> {

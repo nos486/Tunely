@@ -3,8 +3,8 @@ package app.tunely.data
 import android.content.Context
 import android.content.SharedPreferences
 import app.tunely.openvpn.OvpnConfig
-import app.tunely.openvpn.at
 import app.tunely.tunnel.VpnConfigException
+import app.tunely.tunnel.at
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.MutableStateFlow

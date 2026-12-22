@@ -7,11 +7,11 @@ import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.keyhan.KeyhanException
 import app.tunely.keyhan.KeyhanLink
-import app.tunely.openvpn.openVpnLink
 import app.tunely.ssh.TunnelSession
 import app.tunely.ssh.formatBytes
 import app.tunely.ssh.LocalSocksServer
 import app.tunely.tunnel.VpnConfigException
+import app.tunely.tunnel.vpnLink
 import app.tunely.vpn.DnsResolver
 import app.tunely.vpn.Socks5Client
 import app.tunely.vpn.VpnBridge
@@ -167,7 +167,7 @@ class TunnelRunner(
             val session: Link = when (profile.kind) {
                 Kind.XRAY -> XrayLink(ctx, profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
                 Kind.KEYHAN -> KeyhanLink(ctx, profile, proxyPort) { dns -> TunnelHub.update(profileId) { it.copy(dns = dns) } }
-                Kind.OPENVPN -> openVpnLink(profile, proxyPort, viaPort, viaSsh)
+                Kind.OPENVPN, Kind.ANYCONNECT -> vpnLink(profile, proxyPort, viaPort, viaSsh, ctx)
                 Kind.SSH -> TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
             }
             current = session

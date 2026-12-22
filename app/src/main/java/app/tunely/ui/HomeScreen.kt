@@ -263,7 +263,7 @@ fun HomeScreen(
     }
 }
 
-/** Asks what to add: a V2Ray link (most people), an OpenVPN file or an SSH server. */
+/** Asks what to add: a V2Ray link (most people), an OpenVPN file, or a server to sign in to. */
 @Composable
 private fun AddSheet(keyhan: Boolean, onDismiss: () -> Unit, onSubscription: () -> Unit, onPick: (Kind) -> Unit, onImport: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
@@ -275,6 +275,7 @@ private fun AddSheet(keyhan: Boolean, onDismiss: () -> Unit, onSubscription: () 
             AddOption("V2Ray link", "Paste a vless://, vmess://, trojan:// or ss:// link") { onPick(Kind.XRAY) }
             AddOption("V2Ray subscription", "A link from your provider. You pick which of its servers show here") { onSubscription() }
             AddOption("OpenVPN", "Choose or paste an .ovpn file") { onPick(Kind.OPENVPN) }
+            AddOption("Cisco AnyConnect or ocserv", "Sign in with a username and password") { onPick(Kind.ANYCONNECT) }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
             if (keyhan) AddOption("Keyhan VPN", "Your company's Keyhan licence file (.usf) and its password") { onPick(Kind.KEYHAN) }
             AddOption("Import from clipboard", "Tunely links or V2Ray links, one or many, or the text of an .ovpn file") { onImport() }
@@ -307,7 +308,7 @@ private fun EmptyState(onAdd: () -> Unit) {
         }
         Text("No connections yet", fontWeight = FontWeight.Medium, fontSize = Ds.textTitle)
         Text(
-            "Paste a V2Ray link, or add an OpenVPN file or an SSH server. Tunely keeps the connection open, even after a reboot.",
+            "Paste a V2Ray link, or add an OpenVPN file, a Cisco AnyConnect or an SSH server. Tunely keeps the connection open, even after a reboot.",
             textAlign = TextAlign.Center,
             fontSize = Ds.textBody,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

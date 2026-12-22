@@ -8,9 +8,9 @@ fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(10)
 @Serializable
 enum class AuthType { PASSWORD, KEY }
 
-/** What a saved connection is: an SSH server, a V2Ray/Xray config from a share link, a Keyhan VPN licence, or an OpenVPN file. */
+/** What a saved connection is: an SSH server, a V2Ray/Xray config from a share link, a Keyhan VPN licence, an OpenVPN file, or a Cisco AnyConnect or ocserv server. */
 @Serializable
-enum class Kind { SSH, XRAY, KEYHAN, OPENVPN }
+enum class Kind { SSH, XRAY, KEYHAN, OPENVPN, ANYCONNECT }
 
 /**
  * REMOTE       -R  a port on the server reaches a host:port seen from the phone
@@ -101,11 +101,20 @@ data class Profile(
      * login is [username] and [password], and [passphrase] opens its private key.
      */
     val vpnConfig: String = "",
+    /** ANYCONNECT: what follows the host in the server's address, such as "/?secret". */
+    val serverPath: String = "",
+    /** ANYCONNECT: the group to sign in to, or empty for the one the server suggests. */
+    val group: String = "",
+    /** ANYCONNECT: SHA-256 of a certificate the user accepted, though no known authority vouches for it. */
+    val serverPin: String = "",
 ) {
     val isSsh: Boolean get() = kind == Kind.SSH
     val isXray: Boolean get() = kind == Kind.XRAY
     val isKeyhan: Boolean get() = kind == Kind.KEYHAN
     val isOpenVpn: Boolean get() = kind == Kind.OPENVPN
+
+    /** Whether this is one of the protocols made by [app.tunely.tunnel.vpnLink]. */
+    val isPacketVpn: Boolean get() = kind == Kind.OPENVPN || kind == Kind.ANYCONNECT
 
     val address: String
         get() = when (kind) {
@@ -113,6 +122,7 @@ data class Profile(
             Kind.XRAY -> "${xrayLink.substringBefore("://").uppercase()} · $host:$port"
             Kind.KEYHAN -> keyhan?.fileName.orEmpty()
             Kind.OPENVPN -> "OpenVPN · $host:$port"
+            Kind.ANYCONNECT -> "AnyConnect · $host:$port"
         }
     val displayName: String get() = name.ifBlank { if (isKeyhan) "Keyhan VPN" else host }
 
@@ -120,6 +130,7 @@ data class Profile(
     val exitKey: String
         get() = when (kind) {
             Kind.SSH, Kind.OPENVPN -> "$host:$port"
+            Kind.ANYCONNECT -> "$host:$port$serverPath $group"
             Kind.XRAY -> xrayLink.substringBefore('#')
             Kind.KEYHAN -> keyhan?.params.orEmpty()
         }
