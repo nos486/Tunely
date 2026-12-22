@@ -1,5 +1,7 @@
 package app.tunely.openvpn
 
+import app.tunely.tunnel.hmac
+import app.tunely.tunnel.putInt
 import app.tunely.tunnel.VpnConfigException
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.pkcs.EncryptedPrivateKeyInfo

@@ -397,7 +397,7 @@ object Store {
     /** Profiles as JSON with passwords, keys, passphrases, V2Ray links and OpenVPN files removed. Keyhan licences are left out. */
     fun exportJson(): String = exportJson.encodeToString(
         ListSerializer(Profile.serializer()),
-        profiles.filterNot { it.isKeyhan }.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", vpnConfig = "", active = false, subId = "") },
+        profiles.filterNot { it.isKeyhan }.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", vpnConfig = "", psk = "", serverPath = "", active = false, subId = "") },
     )
 
     /**

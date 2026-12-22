@@ -9,8 +9,10 @@ import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.keyhan.KeyhanPrompt
 import app.tunely.keyhan.KeyhanPrompts
+import app.tunely.l2tp.L2tpClient
 import app.tunely.openvpn.OvpnClient
 import app.tunely.openvpn.OvpnConfig
+import app.tunely.sstp.SstpClient
 import app.tunely.vpn.DnsResolver
 import app.tunely.vpn.Socks5Client
 import java.util.Optional
@@ -54,6 +56,8 @@ fun vpnLink(profile: Profile, socksPort: Int, viaSocksPort: Int = 0, viaSsh: Boo
                 ask = askWith?.let { ctx -> { title, hint -> askUser(ctx, profile, title, hint) } },
                 log = log,
             )
+            Kind.L2TP -> L2tpClient(profile.host, profile.username, profile.password, profile.psk, dialer, udpWorks = !viaSsh, log)
+            Kind.SSTP -> SstpClient(profile.host, profile.port, profile.username, profile.password, profile.serverPin, dialer, log)
             else -> throw IllegalArgumentException("${profile.kind} has a link of its own")
         }
     }

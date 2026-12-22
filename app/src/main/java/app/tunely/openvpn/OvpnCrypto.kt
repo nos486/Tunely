@@ -1,6 +1,11 @@
 package app.tunely.openvpn
 
+import app.tunely.tunnel.BadPacketException
+import app.tunely.tunnel.ReplayWindow
 import app.tunely.tunnel.VpnConfigException
+import app.tunely.tunnel.getInt
+import app.tunely.tunnel.hmac
+import app.tunely.tunnel.putInt
 import org.bouncycastle.crypto.engines.BlowfishEngine
 import org.bouncycastle.crypto.engines.ChaCha7539Engine
 import org.bouncycastle.crypto.macs.Poly1305
@@ -18,9 +23,6 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** A packet that is damaged, forged or a repeat. Dropped, like OpenVPN does. */
-class BadPacketException(message: String) : Exception(message)
-
 /** An HMAC, by OpenVPN's name for its digest. */
 enum class Digest(val mac: String, val size: Int) {
     NONE("", 0), MD5("HmacMD5", 16), SHA1("HmacSHA1", 20), SHA224("HmacSHA224", 28),
@@ -31,47 +33,6 @@ enum class Digest(val mac: String, val size: Int) {
             val n = name.uppercase().removePrefix("RSA-").replace("SHA-", "SHA")
             return entries.firstOrNull { it.name == n }
         }
-    }
-}
-
-fun hmac(algorithm: String, key: ByteArray): Mac = Mac.getInstance(algorithm).apply { init(SecretKeySpec(key, algorithm)) }
-
-fun ByteArray.putInt(at: Int, v: Int) {
-    this[at] = (v ushr 24).toByte()
-    this[at + 1] = (v ushr 16).toByte()
-    this[at + 2] = (v ushr 8).toByte()
-    this[at + 3] = v.toByte()
-}
-
-fun ByteArray.getInt(at: Int): Int =
-    (this[at].toInt() and 0xFF shl 24) or (this[at + 1].toInt() and 0xFF shl 16) or
-        (this[at + 2].toInt() and 0xFF shl 8) or (this[at + 3].toInt() and 0xFF)
-
-/** Refuses packets seen before, and those too old to tell. */
-class ReplayWindow {
-    private var highest = 0L
-    private val seen = LongArray(SIZE / 64)
-
-    /** Accepts [id] (unsigned) once. */
-    fun accept(id: Int): Boolean {
-        val n = id.toLong() and 0xFFFFFFFFL
-        if (n == 0L) return false
-        if (n > highest) {
-            if (n - highest >= SIZE) seen.fill(0) else for (i in highest + 1..n) clear(i)
-            highest = n
-        } else if (highest - n >= SIZE || get(n)) {
-            return false
-        }
-        val i = (n % SIZE).toInt()
-        seen[i shr 6] = seen[i shr 6] or (1L shl (i and 63))
-        return true
-    }
-
-    private fun get(n: Long): Boolean = (n % SIZE).toInt().let { seen[it shr 6] ushr (it and 63) and 1L == 1L }
-    private fun clear(n: Long) = (n % SIZE).toInt().let { seen[it shr 6] = seen[it shr 6] and (1L shl (it and 63)).inv() }
-
-    private companion object {
-        const val SIZE = 2048
     }
 }
 

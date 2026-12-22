@@ -1,5 +1,9 @@
 package app.tunely.openvpn
 
+import app.tunely.tunnel.BadPacketException
+import app.tunely.tunnel.ReplayWindow
+import app.tunely.tunnel.getInt
+import app.tunely.tunnel.putInt
 import app.tunely.tunnel.Dialer
 import app.tunely.tunnel.FramedTcpTransport
 import app.tunely.tunnel.PacketClient

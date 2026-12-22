@@ -50,11 +50,12 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
     val isNew = id == null || Store.profile(id) == null
 
     var p by remember(id) { mutableStateOf(Store.profile(id) ?: Profile(kind = newKind)) }
-    var address by remember(id) { mutableStateOf(if (isNew) "" else AnyConnectServer(p.host, p.port, p.serverPath.ifEmpty { "/" }).toString()) }
+    var address by remember(id) { mutableStateOf(if (isNew) "" else AnyConnectServer(p.host, if (p.kind == Kind.L2TP) 443 else p.port, p.serverPath.ifEmpty { "/" }).toString()) }
     var error by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<VpnTestResult?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val kind = p.kind
     var showPassword by remember { mutableStateOf(false) }
     var advancedOpen by remember(id) { mutableStateOf(false) }
     var ownDns by remember(id) { mutableStateOf(p.dns != null) }
@@ -70,6 +71,8 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
             return null
         }
         error = when {
+            kind != Kind.ANYCONNECT && server.path != "/" -> "The server's address is only a name or an IP address"
+            kind == Kind.L2TP && server.port != 443 -> "L2TP always uses the same ports, so leave the port out"
             p.username.isBlank() -> "Enter your username"
             proxyPort != 0 && proxyPort !in 1024..65535 -> "Proxy port must be between 1024 and 65535 (Advanced settings)"
             else -> null
@@ -79,7 +82,7 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
         return p.copy(
             name = p.name.trim().ifBlank { server.host }.take(60),
             host = server.host,
-            port = server.port,
+            port = if (kind == Kind.L2TP) 1701 else server.port,
             serverPath = server.path.takeIf { it != "/" }.orEmpty(),
             // A certificate was accepted for one server only.
             serverPin = if (moved) "" else p.serverPin,
@@ -137,7 +140,11 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "As your provider gave it, with a port or a secret if it has one: vpn.example.com:4443 or https://vpn.example.com/?secret",
+                    when (kind) {
+                        Kind.ANYCONNECT -> "As your provider gave it, with a port or a secret if it has one: vpn.example.com:4443 or https://vpn.example.com/?secret"
+                        Kind.SSTP -> "With a port if it isn't 443: vpn.example.com:4443"
+                        else -> "A name or an IP address. L2TP uses UDP, so it can't go through an SSH connection"
+                    },
                     fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (p.serverPin.isNotEmpty()) ListRow("You accepted this server's certificate", readable(p.serverPin)) {
@@ -157,11 +164,23 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
                     trailingIcon = { GhostButton(onClick = { showPassword = !showPassword }) { Text(if (showPassword) "Hide" else "Show") } },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Field(
+                if (kind == Kind.L2TP) {
+                    Field(
+                        p.psk, { p = p.copy(psk = it) }, label = { Text("Pre-shared key") }, singleLine = true,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (p.psk.isEmpty()) Text(
+                        "Also called the IPsec secret. Leave it empty only if your server has none: then nothing on this connection is encrypted.",
+                        fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (kind == Kind.ANYCONNECT) Field(
                     p.group, { p = p.copy(group = it) }, label = { Text("Group (optional)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(
+                if (kind == Kind.ANYCONNECT) Text(
                     "If the server also wants a one-time code, Tunely asks for it when connecting. With no password saved, it asks for that too.",
                     fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

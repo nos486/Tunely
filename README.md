@@ -1,12 +1,15 @@
 # Tunely
 
-An Android app that keeps SSH tunnels, V2Ray, OpenVPN and Cisco AnyConnect connections open around the clock: it connects in the background, reconnects when the network changes, and starts again after the phone reboots.
+An Android app that keeps SSH tunnels, V2Ray, OpenVPN, Cisco AnyConnect, L2TP and SSTP connections open around the clock: it connects in the background, reconnects when the network changes, and starts again after the phone reboots.
 
 ## Features
 
 - **V2Ray connections**: paste a `vless://`, `vmess://`, `trojan://` or `ss://` link (TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, mKCP; TLS and REALITY). Runs on [Xray-core](https://github.com/XTLS/Xray-core). With VPN on, every app goes through it, UDP included. A real ping through the server is checked every 30 seconds, and the core restarts if the server stops answering
 - **OpenVPN connections**: choose or paste an `.ovpn` file (with its certificates inside, or chosen together with it). UDP and TCP; username and password, certificates (also PKCS#12 and encrypted keys); tls-auth, tls-crypt and tls-crypt-v2; AES-GCM, ChaCha20-Poly1305, AES-CBC and Blowfish; several servers tried in turn. Not supported: `tap`, static keys, `fragment` and one-time codes. Tunely's own client, so it needs no other app and stacks with every other connection
 - **Cisco AnyConnect and ocserv connections**: the server's address, a username and a password. One-time codes and other questions come up as a dialog, and a reconnect doesn't ask again while the session lasts. Groups, and ocserv's camouflage secret in the address (`https://host/?secret`). A server with a certificate of its own works once you accept that certificate. Runs over TLS only, so it stacks on everything, SSH too. Not supported: client certificates, single sign-on in a browser and Cisco's Host Scan
+- **L2TP and L2TP/IPsec connections**: a server, a username and a password, and the IPsec pre-shared key if there is one (IKEv1; AES or 3DES). PAP, CHAP and MS-CHAPv2. It uses UDP, so it can go through V2Ray, OpenVPN or AnyConnect but not through SSH. Android no longer offers L2TP itself; an app can't send plain ESP, so the server must allow NAT traversal (UDP port 4500), as nearly all do
+- **SSTP connections**: Microsoft's VPN over HTTPS, with a username and a password. Being one TCP connection, it stacks on everything
+- PPTP isn't possible: it needs GRE packets, which Android lets no app send. A server that offers PPTP usually offers L2TP or SSTP too
 - **Proxy or VPN, stacked in a chain**: start any connection as **Proxy** or as **VPN**. Each one started as Proxy offers a SOCKS5 proxy on `127.0.0.1` (for other apps too), and the next connection you start goes through it: for example SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2Ray B (VPN, through V2Ray A). A connection started as VPN carries the whole phone and closes the chain until it stops. Stopping a connection stops the ones on top of it. After a reboot the chain comes back up to the first connection without "Start on boot"
 - Servers with password or SSH key login (OpenSSH, PEM, PKCS#8; RSA, ECDSA, Ed25519), optional passphrase
 - Generate an Ed25519 key on the phone and copy the public key for `authorized_keys`
@@ -15,7 +18,7 @@ An Android app that keeps SSH tunnels, V2Ray, OpenVPN and Cisco AnyConnect conne
   - **Phone → server** (`-L`): a port on the phone reaches something next to the server
   - **SOCKS5 on server** (reverse dynamic, like `ssh -R 1080`): server clients exit through the phone's network
   - **SOCKS5 on phone** (`-D`): phone apps exit through the server
-- **VPN**: the Android VPN sends every app's traffic into the chain. DNS is resolved at the far end too. When the VPN connection is SSH, only TCP goes through (SSH carries no UDP); when it is V2Ray, OpenVPN or AnyConnect, UDP works too. For the same reason an OpenVPN file with `proto udp` can go through V2Ray or another OpenVPN, but not through SSH
+- **VPN**: the Android VPN sends every app's traffic into the chain. DNS is resolved at the far end too. When the VPN connection is SSH, only TCP goes through (SSH carries no UDP); when it is any other kind, UDP works too. For the same reason an OpenVPN file with `proto udp` can go through V2Ray or another OpenVPN, but not through SSH
 - **Android Auto works with the VPN on**: Android Auto itself always stays out of the VPN, because it can't reach the car from inside one. Maps, music and other apps on the car's screen still use the VPN. If Android's own "Block connections without VPN" is on for Tunely, turn it off: it cuts off every app outside the VPN
 - **Global DNS server** (Settings → DNS server): pick which way the VPN's DNS goes. By default the far end of the chain resolves names. Or use your own servers, asked **through the whole chain**, **through the first connection only**, or **directly** from the phone's network outside the VPN. Servers can be plain DNS (`1.1.1.1`, `tcp://1.1.1.1`), DNS over HTTPS (`https://cloudflare-dns.com/dns-query`) or DNS over TLS (`tls://dns.google`), tried in order; answers are cached for their TTL. A test on the same screen looks a name up with the settings you entered
 - **Per-connection DNS**: a connection can have DNS settings of its own (in its settings, under DNS); they apply while it holds the VPN, and the global ones apply otherwise. The globe in the top bar opens the global DNS settings
@@ -104,7 +107,7 @@ Keyhan's library makes the connection and expects to own the phone's VPN interfa
 
 ### Protocols that carry packets
 
-OpenVPN (`openvpn/`) and AnyConnect (`anyconnect/`) are written in Kotlin and, like Keyhan, only carry IP packets. `tunnel/PacketLink.kt` puts `jni/netstack` in front of such a protocol, which gives it the SOCKS5 proxy every connection in the chain has; `tunnel/Transport.kt` makes it reach its server directly or through the proxy below. A new protocol implements `PacketClient` and gets a line in `tunnel/VpnLinks.kt`. Several can run at once.
+OpenVPN (`openvpn/`), AnyConnect (`anyconnect/`), L2TP (`l2tp/`, over `ipsec/`) and SSTP (`sstp/`) are written in Kotlin and, like Keyhan, only carry IP packets. `tunnel/PacketLink.kt` puts `jni/netstack` in front of such a protocol, which gives it the SOCKS5 proxy every connection in the chain has; `tunnel/Transport.kt` makes it reach its server directly or through the proxy below. A new protocol implements `PacketClient` and gets a line in `tunnel/VpnLinks.kt`. Several can run at once.
 
 ## Tech
 

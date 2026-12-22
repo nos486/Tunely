@@ -1,13 +1,13 @@
 package app.tunely
 
-import app.tunely.openvpn.BadPacketException
 import app.tunely.openvpn.DataCipher
 import app.tunely.openvpn.Decompress
 import app.tunely.openvpn.Digest
 import app.tunely.openvpn.DirectionKeys
 import app.tunely.openvpn.OvpnConfig
 import app.tunely.openvpn.OvpnRemote
-import app.tunely.openvpn.ReplayWindow
+import app.tunely.tunnel.BadPacketException
+import app.tunely.tunnel.ReplayWindow
 import app.tunely.tunnel.VpnConfigException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

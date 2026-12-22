@@ -4,6 +4,8 @@ package app.tunely.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
@@ -268,7 +270,7 @@ fun HomeScreen(
 private fun AddSheet(keyhan: Boolean, onDismiss: () -> Unit, onSubscription: () -> Unit, onPick: (Kind) -> Unit, onImport: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
-            Modifier.fillMaxWidth().padding(start = Ds.screen, end = Ds.screen, bottom = 28.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = Ds.screen, end = Ds.screen, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(Ds.gapM),
         ) {
             Text("Add a connection", fontWeight = FontWeight.Medium, fontSize = Ds.textTitle, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
@@ -276,6 +278,8 @@ private fun AddSheet(keyhan: Boolean, onDismiss: () -> Unit, onSubscription: () 
             AddOption("V2Ray subscription", "A link from your provider. You pick which of its servers show here") { onSubscription() }
             AddOption("OpenVPN", "Choose or paste an .ovpn file") { onPick(Kind.OPENVPN) }
             AddOption("Cisco AnyConnect or ocserv", "Sign in with a username and password") { onPick(Kind.ANYCONNECT) }
+            AddOption("L2TP or L2TP/IPsec", "A username and password, and usually a pre-shared key") { onPick(Kind.L2TP) }
+            AddOption("SSTP", "Microsoft's VPN over HTTPS, with a username and password") { onPick(Kind.SSTP) }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
             if (keyhan) AddOption("Keyhan VPN", "Your company's Keyhan licence file (.usf) and its password") { onPick(Kind.KEYHAN) }
             AddOption("Import from clipboard", "Tunely links or V2Ray links, one or many, or the text of an .ovpn file") { onImport() }

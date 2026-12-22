@@ -51,10 +51,16 @@ interface Datagrams : Closeable {
     /** Room to leave in front of the data given to [send]. */
     val headroom: Int
 
+    /** The same after the data. */
+    val tailroom: Int get() = 0
+
     /** Sends [length] bytes at [offset] of [buf], where offset is at least [headroom]. Bytes before it may be overwritten. */
     fun send(buf: ByteArray, offset: Int, length: Int)
 
-    /** Waits for a datagram and returns its position in [buf] as an offset and a length, or null when it wasn't one of the server's. */
+    /** How long [receive] waits before it throws a [java.net.SocketTimeoutException], or 0 for as long as it takes. */
+    var timeoutMs: Int
+
+    /** Waits for a datagram and returns its position in [buf], or null when it wasn't one of the server's. */
     fun receive(buf: ByteArray): IntRange?
 }
 
@@ -64,6 +70,11 @@ private class DirectDatagrams(address: InetAddress, port: Int) : Datagrams {
         runCatching { receiveBufferSize = 1 shl 20 }
     }
     override val headroom = 0
+    override var timeoutMs: Int
+        get() = socket.soTimeout
+        set(v) {
+            socket.soTimeout = v
+        }
     override fun send(buf: ByteArray, offset: Int, length: Int) = socket.send(DatagramPacket(buf, offset, length))
     override fun receive(buf: ByteArray): IntRange? {
         val p = DatagramPacket(buf, buf.size)
@@ -125,6 +136,11 @@ private class SocksDatagrams(socksPort: Int, host: String, port: Int, timeoutMs:
     }
 
     override val headroom get() = header.size
+    override var timeoutMs: Int
+        get() = socket.soTimeout
+        set(v) {
+            socket.soTimeout = v
+        }
 
     override fun send(buf: ByteArray, offset: Int, length: Int) {
         header.copyInto(buf, offset - header.size)

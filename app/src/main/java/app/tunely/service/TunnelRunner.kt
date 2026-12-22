@@ -167,7 +167,7 @@ class TunnelRunner(
             val session: Link = when (profile.kind) {
                 Kind.XRAY -> XrayLink(ctx, profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
                 Kind.KEYHAN -> KeyhanLink(ctx, profile, proxyPort) { dns -> TunnelHub.update(profileId) { it.copy(dns = dns) } }
-                Kind.OPENVPN, Kind.ANYCONNECT -> vpnLink(profile, proxyPort, viaPort, viaSsh, ctx)
+                Kind.OPENVPN, Kind.ANYCONNECT, Kind.L2TP, Kind.SSTP -> vpnLink(profile, proxyPort, viaPort, viaSsh, ctx)
                 Kind.SSH -> TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
             }
             current = session
