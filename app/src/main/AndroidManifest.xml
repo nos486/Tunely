@@ -18,6 +18,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Android Auto has no launcher icon. Unless it is named here, Android 11+ hides it from
+             Tunely, and leaving it out of the VPN fails as if it weren't installed. -->
+        <package android:name="com.google.android.projection.gearhead" />
     </queries>
 
     <application

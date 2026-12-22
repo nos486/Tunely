@@ -42,6 +42,15 @@ class AppRoutesTest {
     }
 
     @Test
+    fun androidAutoNeverEntersTheVpn() {
+        val auto = AppRoutes.ANDROID_AUTO
+        assertEquals(setOf(auto), AppRoutes().outside)
+        val r = AppRoutes(othersDirect = true).assign("a", listOf(insta, auto)).assign(AppRoutes.DIRECT, listOf(bank))
+        assertEquals(setOf(insta), r.inside)
+        assertEquals(setOf(bank, auto), r.outside)
+    }
+
+    @Test
     fun aVaultSavedBeforeThisHasNoRoutes() {
         val v = Json { ignoreUnknownKeys = true }.decodeFromString(Vault.serializer(), """{"profiles":[],"chain":[{"id":"a","vpn":true}]}""")
         assertEquals(AppRoutes(), v.appRoutes)

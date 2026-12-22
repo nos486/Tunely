@@ -124,19 +124,18 @@ class TunelyVpnService : VpnService() {
 
     /**
      * Which apps the VPN covers. Normally all but Tunely, whose own connections must go straight to
-     * the servers, and the apps set to "Direct". Android takes a list of apps to leave out or of apps
+     * the servers, and [AppRoutes.outside]. Android takes a list of apps to leave out or of apps
      * to let in, never both; the second is for "other apps direct".
      */
     private fun chooseApps(b: Builder) {
         val routes = Store.vault.value.appRoutes
         if (routes.onlyListed && AppRouter.supported) {
-            val added = routes.apps.filterValues { it != AppRoutes.DIRECT }.keys
-                .count { runCatching { b.addAllowedApplication(it) }.isSuccess }
+            val added = routes.inside.count { runCatching { b.addAllowedApplication(it) }.isSuccess }
             // With none of them installed, an empty list would mean every app, Tunely included.
             if (added > 0) return
         }
         b.addDisallowedApplication(packageName)
-        routes.appsOf(AppRoutes.DIRECT).forEach { runCatching { b.addDisallowedApplication(it) } }
+        routes.outside.forEach { runCatching { b.addDisallowedApplication(it) } }
     }
 
     @RequiresApi(29)
