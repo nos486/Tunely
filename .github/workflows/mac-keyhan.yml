@@ -1,0 +1,78 @@
+name: Mac Keyhan sample
+
+# Builds mac/keyhan: the small Linux on a Linux machine, the command on a Mac. GitHub's Macs can't
+# start virtual machines, so the Linux is tried in QEMU and the two are first run together by hand.
+on:
+  pull_request:
+    paths:
+      - 'mac/keyhan/**'
+      - 'app/keyhan/**'
+      - 'app/src/main/jni/**'
+      - '.github/workflows/mac-keyhan.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Kernel from an earlier run
+        uses: actions/cache@v4
+        with:
+          path: out/kernel
+          key: keyhan-kernel-${{ hashFiles('mac/keyhan/guest/kernel.config') }}
+
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-aarch64-linux-gnu linux-source-6.8.0 flex bison bc libssl-dev libelf-dev cpio default-jdk-headless qemu-system-arm
+
+      - name: Build
+        run: mac/keyhan/guest/build.sh out
+
+      - name: Boot it with a made-up licence
+        run: mac/keyhan/guest/test.py out || { cat out/console.log; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keyhan-linux
+          path: |
+            out/kernel
+            out/initrd.gz
+          retention-days: 7
+
+  mac:
+    needs: linux
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and test
+        working-directory: mac/keyhan/host
+        run: |
+          swift build -c release
+          swift test
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: keyhan-linux
+          path: keyhan-mac/linux
+
+      - name: Sign and pack
+        run: |
+          cp mac/keyhan/host/.build/release/keyhan-mac keyhan-mac/
+          codesign --force --sign - --entitlements mac/keyhan/host/keyhan-mac.entitlements keyhan-mac/keyhan-mac
+          codesign --display --entitlements - keyhan-mac/keyhan-mac
+          tar czf keyhan-mac.tar.gz keyhan-mac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keyhan-mac
+          path: keyhan-mac.tar.gz
+          retention-days: 7

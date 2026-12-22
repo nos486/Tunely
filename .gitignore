@@ -11,3 +11,7 @@ app/release.keystore
 app/libs/
 # Keyhan licence files: never in this repository
 *.usf
+
+# mac/
+.build/
+__pycache__/
