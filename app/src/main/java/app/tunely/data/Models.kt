@@ -8,9 +8,9 @@ fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(10)
 @Serializable
 enum class AuthType { PASSWORD, KEY }
 
-/** What a saved connection is: an SSH server, a V2Ray/Xray config from a share link, a Keyhan VPN licence, an OpenVPN file, or a server for Cisco AnyConnect (ocserv too), L2TP or SSTP. */
+/** What a saved connection is: an SSH server, a V2Ray/Xray config from a share link, a Keyhan VPN licence, an OpenVPN or WireGuard file, or a server for Cisco AnyConnect (ocserv too), L2TP or SSTP. */
 @Serializable
-enum class Kind { SSH, XRAY, KEYHAN, OPENVPN, ANYCONNECT, L2TP, SSTP }
+enum class Kind { SSH, XRAY, KEYHAN, OPENVPN, ANYCONNECT, L2TP, SSTP, WIREGUARD }
 
 /**
  * REMOTE       -R  a port on the server reaches a host:port seen from the phone
@@ -99,6 +99,7 @@ data class Profile(
     /**
      * OPENVPN: the .ovpn file, with the files it names inside it. host and port are copied from it. The
      * login is [username] and [password], and [passphrase] opens its private key.
+     * WIREGUARD: the .conf file. host and port are copied from it.
      */
     val vpnConfig: String = "",
     /** ANYCONNECT: what follows the host in the server's address, such as "/?secret". */
@@ -116,7 +117,7 @@ data class Profile(
     val isOpenVpn: Boolean get() = kind == Kind.OPENVPN
 
     /** Whether this is one of the protocols made by [app.tunely.tunnel.vpnLink]. */
-    val isPacketVpn: Boolean get() = kind in listOf(Kind.OPENVPN, Kind.ANYCONNECT, Kind.L2TP, Kind.SSTP)
+    val isPacketVpn: Boolean get() = kind in listOf(Kind.OPENVPN, Kind.ANYCONNECT, Kind.L2TP, Kind.SSTP, Kind.WIREGUARD)
 
     val address: String
         get() = when (kind) {
@@ -127,13 +128,14 @@ data class Profile(
             Kind.ANYCONNECT -> "AnyConnect · $host:$port"
             Kind.L2TP -> (if (psk.isEmpty()) "L2TP" else "L2TP/IPsec") + " · $host"
             Kind.SSTP -> "SSTP · $host:$port"
+            Kind.WIREGUARD -> "WireGuard · $host:$port"
         }
     val displayName: String get() = name.ifBlank { if (isKeyhan) "Keyhan VPN" else host }
 
     /** Changes when the connection leads to another server, so its last known [ExitIp] no longer holds. */
     val exitKey: String
         get() = when (kind) {
-            Kind.SSH, Kind.OPENVPN, Kind.L2TP, Kind.SSTP -> "$host:$port"
+            Kind.SSH, Kind.OPENVPN, Kind.L2TP, Kind.SSTP, Kind.WIREGUARD -> "$host:$port"
             Kind.ANYCONNECT -> "$host:$port$serverPath $group"
             Kind.XRAY -> xrayLink.substringBefore('#')
             Kind.KEYHAN -> keyhan?.params.orEmpty()

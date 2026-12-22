@@ -1,5 +1,7 @@
 package app.tunely.data
 
+import app.tunely.tunnel.wireGuardProfile
+import app.tunely.wireguard.WgConfig
 import app.tunely.xray.BadLinkException
 import app.tunely.xray.XrayLinks
 import kotlinx.serialization.json.Json
@@ -16,7 +18,7 @@ import java.util.Base64
  * runs, its jump hosts, which point at other saved connections). Passwords, keys, V2Ray links
  * and OpenVPN files are included, so the link alone is enough to add the connection on another phone.
  *
- * Import also takes plain V2Ray share links (vless://, vmess://, trojan://, ss://), and any number
+ * Import also takes plain V2Ray share links (vless://, vmess://, trojan://, ss://), wireguard:// links, and any number
  * of links, one per line.
  */
 object ShareLinks {
@@ -65,7 +67,11 @@ object ShareLinks {
                     xrayLink = t,
                 )
             }
-            else -> throw BadLinkException("Not a Tunely or V2Ray link")
+            WgConfig.looksLikeLink(t) -> {
+                val (text, name) = WgConfig.fromLink(t)
+                wireGuardProfile(text, name)
+            }
+            else -> throw BadLinkException("Not a link that Tunely knows")
         }
     }
 

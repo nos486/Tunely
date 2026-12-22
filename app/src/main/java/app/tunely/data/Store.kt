@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import app.tunely.openvpn.OvpnConfig
 import app.tunely.tunnel.VpnConfigException
 import app.tunely.tunnel.at
+import app.tunely.tunnel.wireGuardProfile
+import app.tunely.wireguard.WgConfig
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -401,7 +403,7 @@ object Store {
     )
 
     /**
-     * Adds every connection in [text]: Tunely links, V2Ray links, an .ovpn file, or an older JSON export.
+     * Adds every connection in [text]: Tunely links, V2Ray and WireGuard links, an .ovpn or WireGuard file, or an older JSON export.
      * Returns how many were added and how many lines could not be read.
      */
     @Synchronized
@@ -414,6 +416,14 @@ object Store {
                 return 0 to 1
             }
             upsert(Profile(kind = Kind.OPENVPN, name = config.host, vpnConfig = text, username = config.username, password = config.password).at(config))
+            return 1 to 0
+        }
+        if (WgConfig.looksLikeConfig(text)) {
+            upsert(try {
+                wireGuardProfile(text)
+            } catch (_: VpnConfigException) {
+                return 0 to 1
+            })
             return 1 to 0
         }
         val (list, bad) = ShareLinks.decodeAll(text)

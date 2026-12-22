@@ -256,7 +256,7 @@ fun HomeScreen(
                 val (added, bad) = if (text.isBlank()) 0 to 0 else Store.importText(text)
                 val msg = when {
                     text.isBlank() -> "The clipboard is empty"
-                    added == 0 -> "No Tunely or V2Ray links or OpenVPN file on the clipboard"
+                    added == 0 -> "No links and no OpenVPN or WireGuard file on the clipboard"
                     else -> "Added $added connection" + (if (added == 1) "" else "s") + if (bad > 0) " ($bad line(s) skipped)" else ""
                 }
                 Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
@@ -277,12 +277,13 @@ private fun AddSheet(keyhan: Boolean, onDismiss: () -> Unit, onSubscription: () 
             AddOption("V2Ray link", "Paste a vless://, vmess://, trojan:// or ss:// link") { onPick(Kind.XRAY) }
             AddOption("V2Ray subscription", "A link from your provider. You pick which of its servers show here") { onSubscription() }
             AddOption("OpenVPN", "Choose or paste an .ovpn file") { onPick(Kind.OPENVPN) }
+            AddOption("WireGuard or AmneziaWG", "Choose or paste a .conf file, or paste a wireguard:// link") { onPick(Kind.WIREGUARD) }
             AddOption("Cisco AnyConnect or ocserv", "Sign in with a username and password") { onPick(Kind.ANYCONNECT) }
             AddOption("L2TP or L2TP/IPsec", "A username and password, and usually a pre-shared key") { onPick(Kind.L2TP) }
             AddOption("SSTP", "Microsoft's VPN over HTTPS, with a username and password") { onPick(Kind.SSTP) }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
             if (keyhan) AddOption("Keyhan VPN", "Your company's Keyhan licence file (.usf) and its password") { onPick(Kind.KEYHAN) }
-            AddOption("Import from clipboard", "Tunely links or V2Ray links, one or many, or the text of an .ovpn file") { onImport() }
+            AddOption("Import from clipboard", "Tunely, V2Ray or WireGuard links, one or many, or the text of an .ovpn or .conf file") { onImport() }
         }
     }
 }
@@ -312,7 +313,7 @@ private fun EmptyState(onAdd: () -> Unit) {
         }
         Text("No connections yet", fontWeight = FontWeight.Medium, fontSize = Ds.textTitle)
         Text(
-            "Paste a V2Ray link, or add an OpenVPN file, a Cisco AnyConnect or an SSH server. Tunely keeps the connection open, even after a reboot.",
+            "Paste a V2Ray link, or add an OpenVPN or WireGuard file, or a server to sign in to. Tunely keeps the connection open, even after a reboot.",
             textAlign = TextAlign.Center,
             fontSize = Ds.textBody,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

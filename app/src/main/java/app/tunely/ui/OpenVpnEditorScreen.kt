@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-/** Larger than any .ovpn file, or a certificate it names. */
+/** Larger than any .ovpn file, a certificate it names, or a WireGuard file. */
 private const val MAX_FILE = 1 shl 20
 
 /** Add or edit an OpenVPN connection: choose the .ovpn file, sign in if it asks for that. */
@@ -278,7 +278,7 @@ private fun summary(c: OvpnConfig): String = listOfNotNull(
 ).joinToString(" · ")
 
 /** The name and content of a file the user chose. */
-private fun readFile(ctx: Context, uri: Uri): Pair<String, ByteArray> {
+internal fun readFile(ctx: Context, uri: Uri): Pair<String, ByteArray> {
     val name = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
     } ?: uri.lastPathSegment.orEmpty()
@@ -292,6 +292,6 @@ private fun readFile(ctx: Context, uri: Uri): Pair<String, ByteArray> {
         }
         buf.copyOf(n)
     } ?: throw IOException("The file could not be opened")
-    if (bytes.size > MAX_FILE) throw VpnConfigException("$name is too large for an OpenVPN file")
+    if (bytes.size > MAX_FILE) throw VpnConfigException("$name is too large")
     return name to bytes
 }

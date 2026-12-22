@@ -15,12 +15,20 @@ import app.tunely.openvpn.OvpnConfig
 import app.tunely.sstp.SstpClient
 import app.tunely.vpn.DnsResolver
 import app.tunely.vpn.Socks5Client
+import app.tunely.wireguard.WgClient
+import app.tunely.wireguard.WgConfig
 import java.util.Optional
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /** This connection, showing the address in [config]. */
 fun Profile.at(config: OvpnConfig): Profile = copy(host = config.host, port = config.port)
+
+/** The connection of a WireGuard file. Throws [VpnConfigException] if it can't be used. */
+fun wireGuardProfile(text: String, name: String = ""): Profile {
+    val config = WgConfig.parse(text)
+    return Profile(kind = Kind.WIREGUARD, name = name.trim().ifEmpty { config.host }.take(60), host = config.host, port = config.port, vpnConfig = text)
+}
 
 /**
  * A connection over one of the VPN protocols that carry IP packets, with its proxy on [socksPort].
@@ -58,6 +66,7 @@ fun vpnLink(profile: Profile, socksPort: Int, viaSocksPort: Int = 0, viaSsh: Boo
             )
             Kind.L2TP -> L2tpClient(profile.host, profile.username, profile.password, profile.psk, dialer, udpWorks = !viaSsh, log)
             Kind.SSTP -> SstpClient(profile.host, profile.port, profile.username, profile.password, profile.serverPin, dialer, log)
+            Kind.WIREGUARD -> WgClient(WgConfig.parse(profile.vpnConfig), dialer, udpWorks = !viaSsh, log)
             else -> throw IllegalArgumentException("${profile.kind} has a link of its own")
         }
     }

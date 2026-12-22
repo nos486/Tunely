@@ -1,12 +1,13 @@
 # Tunely
 
-An Android app that keeps SSH tunnels, V2Ray, OpenVPN, Cisco AnyConnect, L2TP and SSTP connections open around the clock: it connects in the background, reconnects when the network changes, and starts again after the phone reboots.
+An Android app that keeps SSH tunnels, V2Ray, OpenVPN, WireGuard, Cisco AnyConnect, L2TP and SSTP connections open around the clock: it connects in the background, reconnects when the network changes, and starts again after the phone reboots.
 
 ## Features
 
 - **V2Ray connections**: paste a `vless://`, `vmess://`, `trojan://` or `ss://` link (TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, mKCP; TLS and REALITY). Runs on [Xray-core](https://github.com/XTLS/Xray-core). With VPN on, every app goes through it, UDP included. A real ping through the server is checked every 30 seconds, and the core restarts if the server stops answering
 - **OpenVPN connections**: choose or paste an `.ovpn` file (with its certificates inside, or chosen together with it). UDP and TCP; username and password, certificates (also PKCS#12 and encrypted keys); tls-auth, tls-crypt and tls-crypt-v2; AES-GCM, ChaCha20-Poly1305, AES-CBC and Blowfish; several servers tried in turn. Not supported: `tap`, static keys, `fragment` and one-time codes. Tunely's own client, so it needs no other app and stacks with every other connection
 - **Cisco AnyConnect and ocserv connections**: the server's address, a username and a password. One-time codes and other questions come up as a dialog, and a reconnect doesn't ask again while the session lasts. Groups, and ocserv's camouflage secret in the address (`https://host/?secret`). A server with a certificate of its own works once you accept that certificate. Runs over TLS only, so it stacks on everything, SSH too. Not supported: client certificates, single sign-on in a browser and Cisco's Host Scan
+- **WireGuard and AmneziaWG connections**: choose or paste a `.conf` file, or paste a `wireguard://` link (with `reserved`, as for Cloudflare WARP). One server per file, IPv4 inside the tunnel. AmneziaWG's first version (`Jc`, `Jmin`, `Jmax`, `S1`, `S2`, `H1` to `H4`). It uses UDP, so it can't go through SSH
 - **L2TP and L2TP/IPsec connections**: a server, a username and a password, and the IPsec pre-shared key if there is one (IKEv1; AES or 3DES). PAP, CHAP and MS-CHAPv2. It uses UDP, so it can go through V2Ray, OpenVPN or AnyConnect but not through SSH. Android no longer offers L2TP itself; an app can't send plain ESP, so the server must allow NAT traversal (UDP port 4500), as nearly all do
 - **SSTP connections**: Microsoft's VPN over HTTPS, with a username and a password. Being one TCP connection, it stacks on everything
 - PPTP isn't possible: it needs GRE packets, which Android lets no app send. A server that offers PPTP usually offers L2TP or SSTP too
@@ -34,7 +35,7 @@ An Android app that keeps SSH tunnels, V2Ray, OpenVPN, Cisco AnyConnect, L2TP an
 - Jump hosts (like `ssh -J a,b`): connect through other saved servers in order
 - Always on: foreground service, keepalive, reconnect with backoff, instant reconnect on network change, start on boot, a 15-minute watchdog, Quick Settings tile
 - Host key check: trusted on first use, blocked if it changes
-- **Export and import**: every connection exports as one `tunely://` link (copy or share it from the connection's page, or export all to a file). Add → Import from clipboard takes Tunely links, V2Ray links, base64 subscription lists and the text of an `.ovpn` file. Links include passwords, keys, V2Ray links and OpenVPN files, so keep them private
+- **Export and import**: every connection exports as one `tunely://` link (copy or share it from the connection's page, or export all to a file). Add → Import from clipboard takes Tunely links, V2Ray and `wireguard://` links, base64 subscription lists and the text of an `.ovpn` or WireGuard file. Links include passwords, keys, V2Ray links and OpenVPN files, so keep them private
 - Logs screen, light and dark theme
 - Passwords and keys are encrypted with a key held in Android Keystore and excluded from backups
 
@@ -107,7 +108,7 @@ Keyhan's library makes the connection and expects to own the phone's VPN interfa
 
 ### Protocols that carry packets
 
-OpenVPN (`openvpn/`), AnyConnect (`anyconnect/`), L2TP (`l2tp/`, over `ipsec/`) and SSTP (`sstp/`) are written in Kotlin and, like Keyhan, only carry IP packets. `tunnel/PacketLink.kt` puts `jni/netstack` in front of such a protocol, which gives it the SOCKS5 proxy every connection in the chain has; `tunnel/Transport.kt` makes it reach its server directly or through the proxy below. A new protocol implements `PacketClient` and gets a line in `tunnel/VpnLinks.kt`. Several can run at once.
+OpenVPN (`openvpn/`), AnyConnect (`anyconnect/`), WireGuard (`wireguard/`), L2TP (`l2tp/`, over `ipsec/`) and SSTP (`sstp/`) are written in Kotlin and, like Keyhan, only carry IP packets. `tunnel/PacketLink.kt` puts `jni/netstack` in front of such a protocol, which gives it the SOCKS5 proxy every connection in the chain has; `tunnel/Transport.kt` makes it reach its server directly or through the proxy below. A new protocol implements `PacketClient` and gets a line in `tunnel/VpnLinks.kt`. Several can run at once.
 
 ## Tech
 
