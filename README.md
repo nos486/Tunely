@@ -22,6 +22,7 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
 - **IPv6 off** by default (Settings → Network): servers are reached over IPv4, the DNS server gives no IPv6 addresses, and IPv6 inside the VPN is refused at once so apps use IPv4
 - **Start/stop button** at the bottom of the home screen: stops everything, or starts the last session again exactly as it was (same connections, order and modes)
 - **Test all**: one tap on the home screen checks every connection directly from the phone (V2Ray: a real request through the server; SSH: sign in and close) and shows the delay or the error on each row
+- **Check IP**: one tap finds the address each connection comes out of and shows it on its row with the country's flag. A running connection is asked through its own proxy, the others are connected briefly and closed again. The last known IP stays until the next check. Asks Cloudflare (`1.1.1.1/cdn-cgi/trace`), then `api.country.is`, then `ipwho.is`
 - Tapping a connection opens its settings, with Status and Delete at the top
 - Jump hosts (like `ssh -J a,b`): connect through other saved servers in order
 - Always on: foreground service, keepalive, reconnect with backoff, instant reconnect on network change, start on boot, a 15-minute watchdog, Quick Settings tile
