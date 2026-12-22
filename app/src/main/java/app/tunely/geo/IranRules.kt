@@ -222,12 +222,12 @@ object IranRules {
     }
 
     /** A plain HTTP/1.1 GET over TLS, through the SOCKS5 proxy on [socksPort] when it isn't 0. */
-    private fun get(url: String, socksPort: Int, redirects: Int = 3): ByteArray {
+    internal fun get(url: String, socksPort: Int, redirects: Int = 3, readTimeoutMs: Int = 30_000): ByteArray {
         val u = URI(url)
         val host = u.host ?: throw IOException("bad URL")
         val port = if (u.port > 0) u.port else 443
         DnsResolver.open(host, port, socksPort, tls = true).use { s ->
-            s.soTimeout = 30_000
+            s.soTimeout = readTimeoutMs
             val out = s.getOutputStream()
             out.write(
                 ("GET ${u.rawPath}${u.rawQuery?.let { "?$it" } ?: ""} HTTP/1.1\r\n" +
@@ -252,7 +252,7 @@ object IranRules {
                 }
             }
             if (code in 300..399 && location != null && redirects > 0) {
-                return get(u.resolve(location).toString(), socksPort, redirects - 1)
+                return get(u.resolve(location).toString(), socksPort, redirects - 1, readTimeoutMs)
             }
             if (code != 200) throw IOException("HTTP $code from $host")
             return when {

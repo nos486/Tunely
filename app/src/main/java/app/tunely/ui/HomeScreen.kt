@@ -49,10 +49,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tunely.R
+import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.ConnectionTests
+import app.tunely.service.IpChecks
 import app.tunely.service.Phase
 import app.tunely.service.TestResult
 import app.tunely.service.TunnelHub
@@ -79,6 +81,8 @@ fun HomeScreen(
     val statuses by TunnelHub.status.collectAsState()
     val tests by ConnectionTests.results.collectAsState()
     val testing by ConnectionTests.running.collectAsState()
+    val ipChecking by IpChecks.checking.collectAsState()
+    val ipErrors by IpChecks.errors.collectAsState()
     val connect = rememberConnect()
     val now = rememberNow()
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -159,6 +163,9 @@ fun HomeScreen(
                     if (tests.isNotEmpty() && !testing) {
                         GhostButton(onClick = { ConnectionTests.clear() }) { Text("Clear") }
                     }
+                    GhostButton(onClick = { IpChecks.runAll(ctx) }, enabled = ipChecking.isEmpty()) {
+                        Text(if (ipChecking.isEmpty()) "Check IP" else "Checking…")
+                    }
                     GhostButton(onClick = { ConnectionTests.runAll(ctx) }, enabled = !testing) {
                         Text(if (testing) "Testing…" else "Test all")
                     }
@@ -175,6 +182,9 @@ fun HomeScreen(
                     entryVpn = chain.getOrNull(index)?.first?.vpn == true,
                     closed = closed,
                     test = tests[p.id],
+                    exitIp = vault.exitIps[p.id],
+                    ipChecking = p.id in ipChecking,
+                    ipError = ipErrors[p.id],
                     subName = vault.subscriptions.firstOrNull { it.id == p.subId }?.displayName,
                     onClick = { onOpen(p.id) },
                     onStart = { vpn -> connect(p, vpn) },
@@ -303,6 +313,10 @@ private fun ProfileRow(
     closed: Boolean,
     /** The last "Test all" result for this connection, if any. */
     test: TestResult?,
+    /** Where its traffic came out at the last "Check IP", if known. */
+    exitIp: ExitIp?,
+    ipChecking: Boolean,
+    ipError: String?,
     /** The subscription this server was picked from, if any. */
     subName: String?,
     onClick: () -> Unit,
@@ -346,6 +360,7 @@ private fun ProfileRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (exitIp != null || ipChecking || ipError != null) ExitIpLine(exitIp, ipChecking, ipError)
             }
             Spacer(Modifier.width(8.dp))
             if (running) {
@@ -384,6 +399,24 @@ private fun ProfileRow(
                 enabled.forEach { MonoChip(it.chip()) }
             }
         }
+    }
+}
+
+/** Flag, exit IP and country from the last check. The old address stays while a new check runs or fails. */
+@Composable
+private fun ExitIpLine(exit: ExitIp?, checking: Boolean, error: String?) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (exit != null) {
+            if (exit.flag.isNotEmpty()) Text(exit.flag, fontSize = Ds.textBody)
+            Text(exit.ip, fontFamily = Mono, fontSize = Ds.textMono, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        }
+        val (note, color) = when {
+            checking -> "Checking IP…" to muted
+            error != null -> (if (exit == null) "IP: $error" else "check failed") to StatusColors.Bad
+            else -> exit?.countryName.orEmpty() to muted
+        }
+        if (note.isNotEmpty()) Text(note, fontSize = Ds.textMeta, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
