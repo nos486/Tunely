@@ -175,12 +175,12 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit, onKeyhan: () -> Unit) 
             ) {
                 ActionRow(
                     "Export all connections",
-                    "One tunely:// link per line, SSH and V2Ray alike. Includes passwords, keys and links: keep the file private.",
+                    "One tunely:// link per line, for every kind of connection. Includes passwords, keys and links: keep the file private.",
                     "Export",
                 ) {
                     exportLauncher.launch("tunely-connections.txt")
                 }
-                ActionRow("Import connections", "A Tunely export, or a file of V2Ray links", "Import") {
+                ActionRow("Import connections", "A Tunely export, a file of V2Ray links, or an .ovpn file", "Import") {
                     importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 }
                 ActionRow("Server setup help", "GatewayPorts, keepalive, firewall", if (helpOpen) "Hide" else "Show") { helpOpen = !helpOpen }

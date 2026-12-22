@@ -10,6 +10,7 @@ import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.ForwardStatus
 import app.tunely.service.Link
+import app.tunely.tunnel.Netstack
 import app.tunely.vpn.VpnUpstream
 import com.ppnetsec.corejni.CoreJniWrapper
 import java.io.IOException
@@ -58,7 +59,8 @@ class KeyhanLink(
     private var libraryHasFd = false
     private var signInReady = false
     private var signInStarted = false
-    private var netstackUp = false
+    /** The proxy's id in [Netstack], or 0. */
+    private var netstack = 0
 
     @Volatile private var closed = false
     @Volatile private var up = false
@@ -214,9 +216,9 @@ class KeyhanLink(
         synchronized(calls) {
             if (closed) throw IOException("Closed")
             val fd = pair!![1].toInt()
-            val err = Netstack.start(fd, localIp, MTU, socksPort, dns.toTypedArray(), direct.toTypedArray())
-            if (err != 0) throw IOException("Port $socksPort on this phone is in use, so Keyhan's proxy can't start (error $err)")
-            netstackUp = true
+            val id = Netstack.start(fd, localIp, MTU, socksPort, dns.toTypedArray(), direct.toTypedArray())
+            if (id < 0) throw IOException("Port $socksPort on this phone is in use, so Keyhan's proxy can't start (error ${-id})")
+            netstack = id
         }
         onDns(dns)
     }
@@ -244,7 +246,7 @@ class KeyhanLink(
     @Volatile private var lastStats = longArrayOf(0, 0)
 
     private fun stats(): LongArray {
-        synchronized(calls) { if (netstackUp) Netstack.stats()?.let { lastStats = it } }
+        synchronized(calls) { if (netstack != 0) Netstack.stats(netstack)?.let { lastStats = it } }
         return lastStats
     }
 
@@ -260,8 +262,8 @@ class KeyhanLink(
         events.offer(Event.Closed)
         KeyhanPrompts.clear(profile.id)
         synchronized(calls) {
-            if (netstackUp) Netstack.stop()
-            netstackUp = false
+            if (netstack != 0) Netstack.stop(netstack)
+            netstack = 0
             core?.let { c ->
                 if (signInStarted) {
                     c.authenticationStop()

@@ -3,7 +3,9 @@ package app.tunely.service
 import android.content.Context
 import app.tunely.data.Profile
 import app.tunely.data.Store
+import app.tunely.tunnel.vpnLink
 import app.tunely.ssh.TunnelSession
+import app.tunely.vpn.Socks5Client
 import app.tunely.xray.XrayEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +19,7 @@ import kotlinx.coroutines.sync.withPermit
 
 sealed interface TestResult {
     data object Running : TestResult
-    /** V2Ray: real delay through the server. SSH: time to connect and sign in. */
+    /** V2Ray: real delay through the server. SSH and OpenVPN: time to connect and sign in. */
     data class Ok(val ms: Long) : TestResult
     data class Failed(val message: String) : TestResult
 }
@@ -25,7 +27,7 @@ sealed interface TestResult {
 /**
  * "Test all": checks every saved connection on its own, directly from the phone (not through the
  * running chain), a few at a time. V2Ray links get a real request through the server; SSH servers
- * are signed in to (through their jump hosts) and closed again.
+ * are signed in to (through their jump hosts) and closed again, and so are OpenVPN ones.
  */
 object ConnectionTests {
     private const val PARALLEL = 4
@@ -88,7 +90,11 @@ object ConnectionTests {
     }
 
     private fun test(ctx: Context, p: Profile): TestResult = try {
-        if (p.isXray) testXray(ctx, p) else testSsh(p)
+        when {
+            p.isXray -> testXray(ctx, p)
+            p.isPacketVpn -> testVpn(p)
+            else -> testSsh(p)
+        }
     } catch (e: Throwable) {
         TestResult.Failed(TunnelRunner.friendly(e))
     }
@@ -99,6 +105,23 @@ object ConnectionTests {
             link.connect()
             if (link.latencyMs >= 0) TestResult.Ok(link.latencyMs)
             else TestResult.Failed(link.lastProbeError?.take(160) ?: "No answer through the server")
+        } finally {
+            link.close()
+        }
+    }
+
+    private fun testVpn(p: Profile): TestResult {
+        val start = System.currentTimeMillis()
+        // Many servers allow one session per user, so a second sign-in would end the one that runs.
+        val st = TunnelHub.get(p.id)
+        if (st?.phase == Phase.CONNECTED && st.proxyPort > 0) {
+            Socks5Client.connect(st.proxyPort, "1.1.1.1", 443, 15_000).close()
+            return TestResult.Ok(System.currentTimeMillis() - start)
+        }
+        val link = vpnLink(p, XrayEngine.freePort())
+        return try {
+            link.connect()
+            TestResult.Ok(System.currentTimeMillis() - start)
         } finally {
             link.close()
         }

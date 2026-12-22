@@ -2,6 +2,11 @@ package app.tunely.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.tunely.openvpn.OvpnConfig
+import app.tunely.tunnel.VpnConfigException
+import app.tunely.tunnel.at
+import app.tunely.tunnel.wireGuardProfile
+import app.tunely.wireguard.WgConfig
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -391,19 +396,36 @@ object Store {
         prefs.edit().putInt("theme", mode).apply()
     }
 
-    /** Profiles as JSON with passwords, keys, passphrases and V2Ray links removed. Keyhan licences are left out. */
+    /** Profiles as JSON with passwords, keys, passphrases, V2Ray links and OpenVPN files removed. Keyhan licences are left out. */
     fun exportJson(): String = exportJson.encodeToString(
         ListSerializer(Profile.serializer()),
-        profiles.filterNot { it.isKeyhan }.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", active = false, subId = "") },
+        profiles.filterNot { it.isKeyhan }.map { it.copy(password = "", privateKey = "", passphrase = "", xrayLink = "", vpnConfig = "", psk = "", serverPath = "", active = false, subId = "") },
     )
 
     /**
-     * Adds every connection in [text]: Tunely links, V2Ray links, or an older JSON export.
+     * Adds every connection in [text]: Tunely links, V2Ray and WireGuard links, an .ovpn or WireGuard file, or an older JSON export.
      * Returns how many were added and how many lines could not be read.
      */
     @Synchronized
     fun importText(text: String): Pair<Int, Int> {
         if (text.trimStart().startsWith("[")) return importJson(text) to 0
+        if (OvpnConfig.looksLikeConfig(text)) {
+            val config = try {
+                OvpnConfig.parse(text)
+            } catch (_: VpnConfigException) {
+                return 0 to 1
+            }
+            upsert(Profile(kind = Kind.OPENVPN, name = config.host, vpnConfig = text, username = config.username, password = config.password).at(config))
+            return 1 to 0
+        }
+        if (WgConfig.looksLikeConfig(text)) {
+            upsert(try {
+                wireGuardProfile(text)
+            } catch (_: VpnConfigException) {
+                return 0 to 1
+            })
+            return 1 to 0
+        }
         val (list, bad) = ShareLinks.decodeAll(text)
         list.forEach { upsert(it) }
         return list.size to bad

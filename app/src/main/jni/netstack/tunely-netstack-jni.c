@@ -1,8 +1,9 @@
-/* The natives of app.tunely.keyhan.Netstack. */
+/* The natives of app.tunely.tunnel.Netstack. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
 #include <jni.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -10,7 +11,7 @@
 #include "tunely-netstack.h"
 
 #define EXPORT(ret, name) \
-    JNIEXPORT ret JNICALL Java_app_tunely_keyhan_Netstack_##name
+    JNIEXPORT ret JNICALL Java_app_tunely_tunnel_Netstack_##name
 
 /*
  * Two connected sockets that pass whole packets, standing in for a VPN interface: one end goes to
@@ -55,6 +56,57 @@ EXPORT (void, release) (JNIEnv *env, jclass cls, jint fd, jlong inode)
         close (fd);
 }
 
+#define MAX_PACKET 2048
+
+/*
+ * Waits up to timeout ms for one packet and puts it at buf[offset]. Returns its length, 0 if none
+ * came, or -1 once the socket is shut down.
+ */
+EXPORT (jint, read) (JNIEnv *env, jclass cls, jint fd, jbyteArray buf, jint offset, jint timeout)
+{
+    struct pollfd p = { .fd = fd, .events = POLLIN };
+    jbyte packet[MAX_PACKET];
+    ssize_t n;
+
+    (void)cls;
+    n = recv (fd, packet, sizeof (packet), MSG_DONTWAIT);
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        if (poll (&p, 1, timeout) <= 0)
+            return 0;
+        n = recv (fd, packet, sizeof (packet), MSG_DONTWAIT);
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+            return 0;
+    }
+    if (n <= 0)
+        return -1;
+    (*env)->SetByteArrayRegion (env, buf, offset, (jsize)n, packet);
+    return (jint)n;
+}
+
+/* Sends one packet. A full queue drops it, like a busy link. */
+EXPORT (void, write) (JNIEnv *env, jclass cls, jint fd, jbyteArray buf, jint offset, jint length)
+{
+    jbyte packet[MAX_PACKET];
+
+    (void)cls;
+    if (length <= 0 || length > MAX_PACKET)
+        return;
+    (*env)->GetByteArrayRegion (env, buf, offset, length, packet);
+    if ((*env)->ExceptionCheck (env))
+        return;
+    if (send (fd, packet, (size_t)length, MSG_DONTWAIT | MSG_NOSIGNAL) < 0) {
+        /* Dropped. */
+    }
+}
+
+/* Makes read return -1, also in a thread that is waiting in it. */
+EXPORT (void, shutdown) (JNIEnv *env, jclass cls, jint fd)
+{
+    (void)env;
+    (void)cls;
+    shutdown (fd, SHUT_RDWR);
+}
+
 static int
 read_addresses (JNIEnv *env, jobjectArray list, uint32_t *out)
 {
@@ -73,7 +125,7 @@ read_addresses (JNIEnv *env, jobjectArray list, uint32_t *out)
     return count;
 }
 
-/* Returns 0, or an errno value. */
+/* Returns the id for stop and stats, or an errno value below 0. */
 EXPORT (jint, start) (JNIEnv *env, jclass cls, jint fd, jstring address, jint mtu, jint port,
                       jobjectArray dns, jobjectArray direct_dns)
 {
@@ -82,31 +134,33 @@ EXPORT (jint, start) (JNIEnv *env, jclass cls, jint fd, jstring address, jint mt
     (void)cls;
     const char *text = (*env)->GetStringUTFChars (env, address, NULL);
     if (!text)
-        return ENOMEM;
-    int ok = inet_pton (AF_INET, text, &config.address) == 1;
+        return -ENOMEM;
+    int id = 0, err, ok = inet_pton (AF_INET, text, &config.address) == 1;
     (*env)->ReleaseStringUTFChars (env, address, text);
     if (!ok)
-        return EINVAL;
+        return -EINVAL;
 
     config.dns_count = read_addresses (env, dns, config.dns);
     config.direct_dns_count = read_addresses (env, direct_dns, config.direct_dns);
-    return tunely_netstack_start (&config);
+    err = tunely_netstack_start (&config, &id);
+    return err ? -err : id;
 }
 
-EXPORT (void, stop) (JNIEnv *env, jclass cls)
+EXPORT (void, stop) (JNIEnv *env, jclass cls, jint id)
 {
     (void)env;
     (void)cls;
-    tunely_netstack_stop ();
+    tunely_netstack_stop (id);
 }
 
-/* { bytes sent, bytes received } since the start. */
-EXPORT (jlongArray, stats) (JNIEnv *env, jclass cls)
+/* { bytes sent, bytes received } since the start, or null if it is not running. */
+EXPORT (jlongArray, stats) (JNIEnv *env, jclass cls, jint id)
 {
     uint64_t sent = 0, received = 0;
 
     (void)cls;
-    tunely_netstack_stats (&sent, &received);
+    if (!tunely_netstack_stats (id, &sent, &received))
+        return NULL;
     jlongArray out = (*env)->NewLongArray (env, 2);
     if (out) {
         jlong values[2] = { (jlong)sent, (jlong)received };
