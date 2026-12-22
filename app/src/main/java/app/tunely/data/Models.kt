@@ -167,7 +167,23 @@ data class KeyhanLogin(
     val dnsServers: List<String> = emptyList(),
     /** Tells the server one device from another. Random, made once per saved licence. */
     val machineId: Long = UUID.randomUUID().let { it.mostSignificantBits xor it.leastSignificantBits },
-)
+    /** The client version reported to the server, as major.minor.patch.build. */
+    val clientVersion: String = DEFAULT_VERSION,
+) {
+    /** [clientVersion] as the four numbers the library wants, falling back to the default if it is malformed. */
+    fun versionParts(): IntArray {
+        val parts = clientVersion.split('.').map { it.trim().toIntOrNull() }
+        return if (parts.size == 4 && parts.all { it != null && it >= 0 }) {
+            IntArray(4) { parts[it]!! }
+        } else {
+            DEFAULT_VERSION.split('.').map { it.toInt() }.toIntArray()
+        }
+    }
+
+    companion object {
+        const val DEFAULT_VERSION = "6.11.1.44903"
+    }
+}
 
 /**
  * One running connection in the chain. Connections are stacked in the order they were started:

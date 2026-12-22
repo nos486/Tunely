@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.tunely.data.KeyhanLogin
 import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.Store
@@ -87,9 +88,16 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
     var confirmDelete by remember { mutableStateOf(false) }
     var dnsText by remember(id) { mutableStateOf(saved?.keyhan?.dnsServers.orEmpty().joinToString(", ")) }
     var portText by remember(id) { mutableStateOf(saved?.keyhan?.clientPort?.toString().orEmpty()) }
-    // The device ID (machineId) the server binds the licence to. Tracks the licence on screen, so a
-    // freshly picked file shows its own, and an edit here is kept.
+    // Each of these tracks the licence on screen, so a freshly picked file shows its own values and an
+    // edit here is kept. Every one defaults to what the licence or the library would use anyway.
+    // The device ID (machineId) the server binds the licence to.
     var deviceIdText by remember(login?.machineId) { mutableStateOf(login?.machineId?.let(::formatDeviceId).orEmpty()) }
+    // The user (account) ID the licence signs in as.
+    var userIdText by remember(login?.userId) { mutableStateOf(login?.userId?.toString().orEmpty()) }
+    // The client version reported to the server, as major.minor.patch.build.
+    var versionText by remember(login?.clientVersion) { mutableStateOf(login?.clientVersion ?: KeyhanLogin.DEFAULT_VERSION) }
+    // This device's address inside the tunnel; blank lets the server (or a random 10.2.0.x) set it.
+    var addressText by remember(login?.localIp) { mutableStateOf(login?.localIp.orEmpty()) }
     var autoStart by remember(id) { mutableStateOf(saved?.autoStart ?: true) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -100,8 +108,10 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                     val (name, bytes) = readFile(ctx, uri)
                     KeyhanSupport.read(name, bytes)
                 }
-                // A new file for the same licence holder: still the same phone and DNS choice.
-                login = login?.let { old -> c.login.copy(machineId = old.machineId, dnsServers = old.dnsServers) } ?: c.login
+                // A new file for the same licence holder: keep the choices that are the device's, not the file's.
+                login = login?.let { old ->
+                    c.login.copy(machineId = old.machineId, dnsServers = old.dnsServers, clientVersion = old.clientVersion, localIp = old.localIp)
+                } ?: c.login
                 portText = c.login.clientPort.toString()
                 password = c.password
                 error = null
@@ -121,12 +131,17 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
         val dns = dnsText.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         val port = portText.toIntOrNull() ?: 0
         val deviceId = deviceIdText.trim().takeIf { it.isNotEmpty() }?.let(::parseDeviceId)
+        val userId = userIdText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+        val address = addressText.trim()
         error = when {
             file == null -> "Choose your licence file first"
             password.isEmpty() -> "Enter the licence password"
             port !in 1..65535 -> "Client port must be between 1 and 65535 (Advanced settings)"
             dns.any { !Socks5Client.isIpLiteral(it) || ':' in it } -> "DNS servers are IPv4 addresses, separated by commas (Advanced settings)"
             deviceIdText.isNotBlank() && deviceId == null -> "Device ID is up to 16 hex digits (Advanced settings)"
+            userIdText.isNotBlank() && (userId == null || userId < 0) -> "User ID is a number (Advanced settings)"
+            !isVersion(versionText) -> "Client version is four numbers, like 6.11.1.44903 (Advanced settings)"
+            address.isNotEmpty() && (!Socks5Client.isIpLiteral(address) || ':' in address) -> "In-tunnel address is an IPv4 address (Advanced settings)"
             else -> null
         }
         if (error?.contains("Advanced settings") == true) advancedOpen = true
@@ -136,7 +151,14 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
         val p = (Store.profile(id) ?: fresh).copy(
             password = password,
             autoStart = autoStart,
-            keyhan = current.copy(clientPort = port, dnsServers = dns, machineId = deviceId ?: current.machineId),
+            keyhan = current.copy(
+                clientPort = port,
+                dnsServers = dns,
+                machineId = deviceId ?: current.machineId,
+                userId = userId ?: current.userId,
+                clientVersion = versionText.trim(),
+                localIp = address,
+            ),
         )
         if (p != Store.profile(id)) Store.upsert(p)
         return p
@@ -259,6 +281,26 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                     supportingText = { Text("What the server uses to tell one device from another. Set it to log in as a registered device; leave it as it is otherwise") },
                     singleLine = true,
                     trailingIcon = { GhostButton(onClick = { deviceIdText = formatDeviceId(Random.nextLong()) }) { Text("New") } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Field(
+                    userIdText, { userIdText = it.filter(Char::isDigit).take(19) }, label = { Text("User ID") },
+                    supportingText = { Text("The account the licence signs in as. From the licence file; change it only to sign in as another") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Field(
+                    versionText, { versionText = it.filter { c -> c.isDigit() || c == '.' }.take(23) }, label = { Text("Client version") },
+                    supportingText = { Text("The app version sent to the server, as major.minor.patch.build") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Field(
+                    addressText, { addressText = it.filter { c -> c.isDigit() || c == '.' }.take(15) }, label = { Text("In-tunnel address") },
+                    placeholder = { Text("From the server") },
+                    supportingText = { Text("This device's IPv4 address inside the tunnel. Leave blank to let the server assign it") },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (saved != null) TonalButton(onClick = { if (save() != null) onBack() }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
@@ -450,4 +492,10 @@ internal fun parseDeviceId(text: String): Long? {
     val t = text.trim().removePrefix("0x").removePrefix("0X")
     if (t.isEmpty() || t.length > 16 || t.any { !(it.isDigit() || it in 'a'..'f' || it in 'A'..'F') }) return null
     return runCatching { java.lang.Long.parseUnsignedLong(t, 16) }.getOrNull()
+}
+
+/** True when [text] is a client version of four non-negative numbers, like 6.11.1.44903. */
+internal fun isVersion(text: String): Boolean {
+    val parts = text.trim().split('.')
+    return parts.size == 4 && parts.all { it.toIntOrNull()?.let { n -> n >= 0 } == true }
 }

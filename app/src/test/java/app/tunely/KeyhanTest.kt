@@ -15,6 +15,7 @@ import app.tunely.keyhan.KeyhanPrompt
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelStatus
 import app.tunely.ui.formatDeviceId
+import app.tunely.ui.isVersion
 import app.tunely.ui.parseDeviceId
 import app.tunely.vpn.DnsFront
 import app.tunely.vpn.VpnConfig
@@ -139,6 +140,19 @@ class KeyhanTest {
         assertEquals(null, parseDeviceId(""))
         assertEquals(null, parseDeviceId("xyz"))
         assertEquals(null, parseDeviceId("1".repeat(17)))
+    }
+
+    @Test
+    fun clientVersionParsesWithDefaultFallback() {
+        assertArrayEquals(intArrayOf(6, 11, 1, 44903), KeyhanLogin().versionParts())
+        assertArrayEquals(intArrayOf(1, 2, 3, 4), KeyhanLogin(clientVersion = "1.2.3.4").versionParts())
+        // Malformed values fall back to the default rather than crashing the sign-in.
+        assertArrayEquals(intArrayOf(6, 11, 1, 44903), KeyhanLogin(clientVersion = "1.2.3").versionParts())
+        assertArrayEquals(intArrayOf(6, 11, 1, 44903), KeyhanLogin(clientVersion = "x.y.z.w").versionParts())
+        assertTrue(isVersion("6.11.1.44903"))
+        assertFalse(isVersion("1.2.3"))
+        assertFalse(isVersion("1.2.3.-4"))
+        assertFalse(isVersion(""))
     }
 
     @Test
