@@ -8,9 +8,9 @@ fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(10)
 @Serializable
 enum class AuthType { PASSWORD, KEY }
 
-/** What a saved connection is: an SSH server, a V2Ray/Xray config from a share link, or a Keyhan VPN licence. */
+/** What a saved connection is: an SSH server, a V2Ray/Xray config from a share link, a Keyhan VPN licence, or an OpenVPN file. */
 @Serializable
-enum class Kind { SSH, XRAY, KEYHAN }
+enum class Kind { SSH, XRAY, KEYHAN, OPENVPN }
 
 /**
  * REMOTE       -R  a port on the server reaches a host:port seen from the phone
@@ -96,23 +96,30 @@ data class Profile(
     val subId: String = "",
     /** KEYHAN: what was read from the licence file. Its password is [password]. */
     val keyhan: KeyhanLogin? = null,
+    /**
+     * OPENVPN: the .ovpn file, with the files it names inside it. host and port are copied from it. The
+     * login is [username] and [password], and [passphrase] opens its private key.
+     */
+    val vpnConfig: String = "",
 ) {
     val isSsh: Boolean get() = kind == Kind.SSH
     val isXray: Boolean get() = kind == Kind.XRAY
     val isKeyhan: Boolean get() = kind == Kind.KEYHAN
+    val isOpenVpn: Boolean get() = kind == Kind.OPENVPN
 
     val address: String
         get() = when (kind) {
             Kind.SSH -> "$username@$host:$port"
             Kind.XRAY -> "${xrayLink.substringBefore("://").uppercase()} · $host:$port"
             Kind.KEYHAN -> keyhan?.fileName.orEmpty()
+            Kind.OPENVPN -> "OpenVPN · $host:$port"
         }
     val displayName: String get() = name.ifBlank { if (isKeyhan) "Keyhan VPN" else host }
 
     /** Changes when the connection leads to another server, so its last known [ExitIp] no longer holds. */
     val exitKey: String
         get() = when (kind) {
-            Kind.SSH -> "$host:$port"
+            Kind.SSH, Kind.OPENVPN -> "$host:$port"
             Kind.XRAY -> xrayLink.substringBefore('#')
             Kind.KEYHAN -> keyhan?.params.orEmpty()
         }

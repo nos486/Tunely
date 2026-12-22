@@ -254,7 +254,7 @@ fun HomeScreen(
                 val (added, bad) = if (text.isBlank()) 0 to 0 else Store.importText(text)
                 val msg = when {
                     text.isBlank() -> "The clipboard is empty"
-                    added == 0 -> "No Tunely or V2Ray links on the clipboard"
+                    added == 0 -> "No Tunely or V2Ray links or OpenVPN file on the clipboard"
                     else -> "Added $added connection" + (if (added == 1) "" else "s") + if (bad > 0) " ($bad line(s) skipped)" else ""
                 }
                 Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
@@ -263,7 +263,7 @@ fun HomeScreen(
     }
 }
 
-/** Asks what to add: a V2Ray link (most people) or an SSH server. */
+/** Asks what to add: a V2Ray link (most people), an OpenVPN file or an SSH server. */
 @Composable
 private fun AddSheet(keyhan: Boolean, onDismiss: () -> Unit, onSubscription: () -> Unit, onPick: (Kind) -> Unit, onImport: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
@@ -274,9 +274,10 @@ private fun AddSheet(keyhan: Boolean, onDismiss: () -> Unit, onSubscription: () 
             Text("Add a connection", fontWeight = FontWeight.Medium, fontSize = Ds.textTitle, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
             AddOption("V2Ray link", "Paste a vless://, vmess://, trojan:// or ss:// link") { onPick(Kind.XRAY) }
             AddOption("V2Ray subscription", "A link from your provider. You pick which of its servers show here") { onSubscription() }
+            AddOption("OpenVPN", "Choose or paste an .ovpn file") { onPick(Kind.OPENVPN) }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
             if (keyhan) AddOption("Keyhan VPN", "Your company's Keyhan licence file (.usf) and its password") { onPick(Kind.KEYHAN) }
-            AddOption("Import from clipboard", "Tunely links (SSH or V2Ray) or V2Ray links, one or many") { onImport() }
+            AddOption("Import from clipboard", "Tunely links or V2Ray links, one or many, or the text of an .ovpn file") { onImport() }
         }
     }
 }
@@ -306,7 +307,7 @@ private fun EmptyState(onAdd: () -> Unit) {
         }
         Text("No connections yet", fontWeight = FontWeight.Medium, fontSize = Ds.textTitle)
         Text(
-            "Paste a V2Ray link or add an SSH server. Tunely keeps the connection open, even after a reboot.",
+            "Paste a V2Ray link, or add an OpenVPN file or an SSH server. Tunely keeps the connection open, even after a reboot.",
             textAlign = TextAlign.Center,
             fontSize = Ds.textBody,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

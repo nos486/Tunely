@@ -3,6 +3,7 @@ package app.tunely.keyhan
 import android.content.Context
 import app.tunely.BuildConfig
 import app.tunely.data.KeyhanLogin
+import app.tunely.tunnel.Netstack
 
 /** A problem only the user can fix: trying again by itself won't help. */
 class KeyhanException(message: String) : Exception(message)
@@ -37,7 +38,7 @@ object KeyhanSupport {
     private val loadError: Throwable? by lazy {
         try {
             System.loadLibrary("core-api")
-            Netstack.stats()
+            Netstack.stats(0)
             null
         } catch (e: Throwable) {
             e

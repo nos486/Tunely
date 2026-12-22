@@ -33,11 +33,12 @@ import app.tunely.data.Profile
 import app.tunely.service.Phase
 import app.tunely.service.TunnelStatus
 
-/** "V2Ray", "SSH" or "Keyhan". */
+/** "V2Ray", "SSH", "Keyhan" or "OpenVPN". */
 fun Profile.kindLabel(): String = when (kind) {
     Kind.SSH -> "SSH"
     Kind.XRAY -> "V2Ray"
     Kind.KEYHAN -> "Keyhan"
+    Kind.OPENVPN -> "OpenVPN"
 }
 
 /** "Proxy · 127.0.0.1:10809" or "VPN". */

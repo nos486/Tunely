@@ -1,10 +1,11 @@
 # Tunely
 
-An Android app that keeps SSH tunnels and V2Ray connections open around the clock: it connects in the background, reconnects when the network changes, and starts again after the phone reboots.
+An Android app that keeps SSH tunnels, V2Ray and OpenVPN connections open around the clock: it connects in the background, reconnects when the network changes, and starts again after the phone reboots.
 
 ## Features
 
 - **V2Ray connections**: paste a `vless://`, `vmess://`, `trojan://` or `ss://` link (TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, mKCP; TLS and REALITY). Runs on [Xray-core](https://github.com/XTLS/Xray-core). With VPN on, every app goes through it, UDP included. A real ping through the server is checked every 30 seconds, and the core restarts if the server stops answering
+- **OpenVPN connections**: choose or paste an `.ovpn` file (with its certificates inside, or chosen together with it). UDP and TCP; username and password, certificates (also PKCS#12 and encrypted keys); tls-auth, tls-crypt and tls-crypt-v2; AES-GCM, ChaCha20-Poly1305, AES-CBC and Blowfish; several servers tried in turn. Not supported: `tap`, static keys, `fragment` and one-time codes. Tunely's own client, so it needs no other app and stacks with every other connection
 - **Proxy or VPN, stacked in a chain**: start any connection as **Proxy** or as **VPN**. Each one started as Proxy offers a SOCKS5 proxy on `127.0.0.1` (for other apps too), and the next connection you start goes through it: for example SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2Ray B (VPN, through V2Ray A). A connection started as VPN carries the whole phone and closes the chain until it stops. Stopping a connection stops the ones on top of it. After a reboot the chain comes back up to the first connection without "Start on boot"
 - Servers with password or SSH key login (OpenSSH, PEM, PKCS#8; RSA, ECDSA, Ed25519), optional passphrase
 - Generate an Ed25519 key on the phone and copy the public key for `authorized_keys`
@@ -13,7 +14,7 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
   - **Phone → server** (`-L`): a port on the phone reaches something next to the server
   - **SOCKS5 on server** (reverse dynamic, like `ssh -R 1080`): server clients exit through the phone's network
   - **SOCKS5 on phone** (`-D`): phone apps exit through the server
-- **VPN**: the Android VPN sends every app's traffic into the chain. DNS is resolved at the far end too. When the VPN connection is SSH, only TCP goes through (SSH carries no UDP); when it is V2Ray, UDP works too
+- **VPN**: the Android VPN sends every app's traffic into the chain. DNS is resolved at the far end too. When the VPN connection is SSH, only TCP goes through (SSH carries no UDP); when it is V2Ray or OpenVPN, UDP works too. For the same reason an OpenVPN file with `proto udp` can go through V2Ray or another OpenVPN, but not through SSH
 - **Android Auto works with the VPN on**: Android Auto itself always stays out of the VPN, because it can't reach the car from inside one. Maps, music and other apps on the car's screen still use the VPN. If Android's own "Block connections without VPN" is on for Tunely, turn it off: it cuts off every app outside the VPN
 - **Global DNS server** (Settings → DNS server): pick which way the VPN's DNS goes. By default the far end of the chain resolves names. Or use your own servers, asked **through the whole chain**, **through the first connection only**, or **directly** from the phone's network outside the VPN. Servers can be plain DNS (`1.1.1.1`, `tcp://1.1.1.1`), DNS over HTTPS (`https://cloudflare-dns.com/dns-query`) or DNS over TLS (`tls://dns.google`), tried in order; answers are cached for their TTL. A test on the same screen looks a name up with the settings you entered
 - **Per-connection DNS**: a connection can have DNS settings of its own (in its settings, under DNS); they apply while it holds the VPN, and the global ones apply otherwise. The globe in the top bar opens the global DNS settings
@@ -23,13 +24,13 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
 - **Keyhan Enterprise VPN** (off by default: Settings → Keyhan VPN; only in builds that include Keyhan's libraries, see below): a section of its own, for people with a licence from their company. Until it is turned on it is hidden and nothing of it runs. Turning it off again disconnects it and gives its apps back to the VPN; the licence stays saved. Once on, choose the `.usf` licence file, type its password, connect. It runs for the whole phone, or next to V2Ray: start V2Ray as VPN, then choose which apps use Keyhan. Those apps get Keyhan's own DNS and reach the company's private addresses; the Iran and local network shortcuts don't apply to them. Codes the server asks for while signing in come up as a dialog. The licence and password are encrypted on the phone and never exported
 - **IPv6 off** by default (Settings → Network): servers are reached over IPv4, the DNS server gives no IPv6 addresses, and IPv6 inside the VPN is refused at once so apps use IPv4
 - **Start/stop button** at the bottom of the home screen: stops everything, or starts the last session again exactly as it was (same connections, order and modes)
-- **Test all**: one tap on the home screen checks every connection directly from the phone (V2Ray: a real request through the server; SSH: sign in and close) and shows the delay or the error on each row
+- **Test all**: one tap on the home screen checks every connection directly from the phone (V2Ray: a real request through the server; SSH and OpenVPN: sign in and close) and shows the delay or the error on each row
 - **Check IP**: one tap finds the address each connection comes out of and shows it on its row with the country's flag. A running connection is asked through its own proxy, the others are connected briefly and closed again. The last known IP stays until the next check. Asks Cloudflare (`1.1.1.1/cdn-cgi/trace`), then `api.country.is`, then `ipwho.is`
 - Tapping a connection opens its settings, with Status and Delete at the top
 - Jump hosts (like `ssh -J a,b`): connect through other saved servers in order
 - Always on: foreground service, keepalive, reconnect with backoff, instant reconnect on network change, start on boot, a 15-minute watchdog, Quick Settings tile
 - Host key check: trusted on first use, blocked if it changes
-- **Export and import**: every connection, SSH or V2Ray, exports as one `tunely://` link (copy or share it from the connection's page, or export all to a file). Add → Import from clipboard takes Tunely links, V2Ray links and base64 subscription lists. Links include passwords, keys and V2Ray links, so keep them private
+- **Export and import**: every connection, SSH, V2Ray or OpenVPN, exports as one `tunely://` link (copy or share it from the connection's page, or export all to a file). Add → Import from clipboard takes Tunely links, V2Ray links, base64 subscription lists and the text of an `.ovpn` file. Links include passwords, keys, V2Ray links and OpenVPN files, so keep them private
 - Logs screen, light and dark theme
 - Passwords and keys are encrypted with a key held in Android Keystore and excluded from backups
 
@@ -99,6 +100,10 @@ Never add a licence file (`.usf`) to this repository.
 If Keyhan's library doesn't run on a phone, only Keyhan is affected. If it crashes the app, Tunely starts again without it once, so V2Ray and SSH come back.
 
 Keyhan's library makes the connection and expects to own the phone's VPN interface, which Tunely already uses. It gets a socket instead, and `jni/netstack` (built on lwIP) turns the IP packets on the other end into a SOCKS5 proxy like those of the other connections.
+
+### Protocols that carry packets
+
+OpenVPN (`openvpn/`) is written in Kotlin and, like Keyhan, only carries IP packets. `tunnel/PacketLink.kt` puts `jni/netstack` in front of such a protocol, which gives it the SOCKS5 proxy every connection in the chain has; `tunnel/Transport.kt` makes it reach its server directly or through the proxy below. A new protocol implements `PacketClient`. Several can run at once.
 
 ## Tech
 

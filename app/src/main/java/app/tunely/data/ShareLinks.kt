@@ -8,13 +8,13 @@ import java.net.URLEncoder
 import java.util.Base64
 
 /**
- * One link format for every connection, SSH or V2Ray:
+ * One link format for every connection, SSH, V2Ray or OpenVPN:
  *
  *     tunely://<base64url of the connection as JSON>#<name>
  *
  * The JSON is the saved connection without what only makes sense on this phone (its id, whether it
- * runs, its jump hosts, which point at other saved connections). Passwords, keys and V2Ray links
- * are included, so the link alone is enough to add the connection on another phone.
+ * runs, its jump hosts, which point at other saved connections). Passwords, keys, V2Ray links
+ * and OpenVPN files are included, so the link alone is enough to add the connection on another phone.
  *
  * Import also takes plain V2Ray share links (vless://, vmess://, trojan://, ss://), and any number
  * of links, one per line.

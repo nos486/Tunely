@@ -37,7 +37,7 @@ LOCAL_LDFLAGS += -Wl,--wrap=hev_socks5_session_bind
 include $(BUILD_SHARED_LIBRARY)
 
 # libtunely-netstack.so: the other way round, a SOCKS5 proxy in front of a tunnel that only speaks
-# IP packets (Keyhan). It has its own copy of lwIP, built with netstack/include/lwipopts.h.
+# IP packets (Keyhan, OpenVPN). It has its own copy of lwIP, built with netstack/include/lwipopts.h.
 include $(CLEAR_VARS)
 LOCAL_PATH := $(TUNELY_JNI)
 LWIP_PATH := $(HEV_PATH)/third-part/lwip

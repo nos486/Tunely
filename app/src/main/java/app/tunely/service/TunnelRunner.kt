@@ -7,9 +7,11 @@ import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.keyhan.KeyhanException
 import app.tunely.keyhan.KeyhanLink
+import app.tunely.openvpn.openVpnLink
 import app.tunely.ssh.TunnelSession
 import app.tunely.ssh.formatBytes
 import app.tunely.ssh.LocalSocksServer
+import app.tunely.tunnel.VpnConfigException
 import app.tunely.vpn.DnsResolver
 import app.tunely.vpn.Socks5Client
 import app.tunely.vpn.VpnBridge
@@ -165,6 +167,7 @@ class TunnelRunner(
             val session: Link = when (profile.kind) {
                 Kind.XRAY -> XrayLink(ctx, profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
                 Kind.KEYHAN -> KeyhanLink(ctx, profile, proxyPort) { dns -> TunnelHub.update(profileId) { it.copy(dns = dns) } }
+                Kind.OPENVPN -> openVpnLink(profile, proxyPort, viaPort, viaSsh)
                 Kind.SSH -> TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
             }
             current = session
@@ -267,7 +270,7 @@ class TunnelRunner(
         )
 
         fun isFatal(e: Throwable): Boolean {
-            if (e is XrayConfigException || e is KeyhanException) return true
+            if (e is XrayConfigException || e is KeyhanException || e is VpnConfigException) return true
             var t: Throwable? = e
             while (t != null) {
                 val m = t.message.orEmpty()
@@ -281,7 +284,7 @@ class TunnelRunner(
             val m = e.message.orEmpty()
             val cause = e.cause
             return when {
-                e is XrayConfigException || e is KeyhanException -> m
+                e is XrayConfigException || e is KeyhanException || e is VpnConfigException -> m
                 m.contains("Auth fail", true) || m.contains("Auth cancel", true) ||
                     m.contains("authentication failures", true) || m.contains("Permission denied", true) ->
                     "Login failed: check the username, password or key"

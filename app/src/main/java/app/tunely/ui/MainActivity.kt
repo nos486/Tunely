@@ -80,11 +80,13 @@ fun AppRoot() {
             val onDetails: (String) -> Unit = { id ->
                 if (stack.getOrNull(stack.lastIndex - 1) == Screen.Detail(id)) back() else go(Screen.Detail(id))
             }
-            val isXray = Store.profile(s.id)?.isXray ?: (s.kind == Kind.XRAY)
             val onOpenDns: () -> Unit = { go(Screen.Dns) }
             val onApps: (String) -> Unit = { id -> go(Screen.PickApps(id)) }
-            if (isXray) XrayEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
-            else EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
+            when (Store.profile(s.id)?.kind ?: s.kind) {
+                Kind.XRAY -> XrayEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
+                Kind.OPENVPN -> OpenVpnEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
+                else -> EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
+            }
         }
         is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onEdit = {
             if (Store.profile(s.id)?.isKeyhan == true) {
