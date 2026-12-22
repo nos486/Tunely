@@ -26,6 +26,12 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      # The latest version's number, so this installs over it (Android refuses a lower one) and the
+      # next version installs over this.
+      - run: |
+          ver=$(curl -sfL https://github.com/nos486/tunely/releases/download/debug/version.json)
+          echo "TUNELY_VERSION_CODE=$(jq -re .versionCode <<< "$ver")" >> "$GITHUB_ENV"
+          echo "TUNELY_VERSION_NAME=$(jq -re .versionName <<< "$ver")-keyhan" >> "$GITHUB_ENV"
       - run: |
           chmod +x gradlew
           ./gradlew assembleDebug testDebugUnitTest --stacktrace
