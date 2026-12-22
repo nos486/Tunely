@@ -8,7 +8,7 @@ on:
         description: 'Tunely branch or tag'
         default: 'claude/project-thread-xe0cwu'
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,8 +30,12 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug testDebugUnitTest --stacktrace
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E 'libcore-api|libsaba|libtunely-netstack'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tunely-keyhan-test
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
+      # A release of this private repository: one link that works on the phone, after signing in to GitHub.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir out && cp app/build/outputs/apk/debug/app-debug.apk out/tunely-keyhan-test.apk
+          gh release delete test --yes --cleanup-tag || true
+          gh release create test out/tunely-keyhan-test.apk --prerelease --title "Tunely with Keyhan (test)" \
+            --notes "Built from nos486/tunely $(git rev-parse --short HEAD)."
