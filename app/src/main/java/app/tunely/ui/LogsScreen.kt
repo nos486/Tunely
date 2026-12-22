@@ -74,7 +74,7 @@ fun LogsScreen(onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Pill("All", filter == "all") { filter = "all" }
-                vault.profiles.forEach { p -> Pill(p.displayName, filter == p.id) { filter = p.id } }
+                vault.shownProfiles.forEach { p -> Pill(p.displayName, filter == p.id) { filter = p.id } }
                 Pill("Problems", filter == "errors") { filter = "errors" }
             }
             Surface(

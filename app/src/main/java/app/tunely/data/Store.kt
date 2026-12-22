@@ -40,7 +40,9 @@ object Store {
         if (!file.exists()) return
         try {
             val text = SecretBox.decrypt(file.readBytes()).decodeToString()
-            _vault.value = migrate(json.decodeFromString(Vault.serializer(), text))
+            val v = migrate(json.decodeFromString(Vault.serializer(), text))
+            // Also for a licence saved before Keyhan had a switch.
+            _vault.value = if (v.keyhanOn) v else v.withKeyhan(false)
         } catch (e: Exception) {
             LogBus.e(null, "Could not read saved profiles: ${e.javaClass.simpleName}")
         }
@@ -100,7 +102,7 @@ object Store {
     @Synchronized
     fun push(id: String, vpn: Boolean): Boolean {
         val v = _vault.value
-        if (v.chain.lastOrNull()?.vpn == true || v.chain.any { it.id == id } || profile(id) == null) return false
+        if (v.chain.lastOrNull()?.vpn == true || v.chain.any { it.id == id } || !canRun(id)) return false
         val chain = v.chain + ChainEntry(id, vpn)
         save(v.copy(
             chain = chain,
@@ -148,7 +150,7 @@ object Store {
         val v = _vault.value
         val ok = mutableListOf<ChainEntry>()
         for (e in entries) {
-            if (profile(e.id) == null || ok.any { it.id == e.id }) break
+            if (!canRun(e.id) || ok.any { it.id == e.id }) break
             ok += e
             if (e.vpn) break
         }
@@ -162,7 +164,7 @@ object Store {
 
     /** The chain to bring back from the tile: the last one used, or the first connection as proxy. */
     fun tileChain(): List<ChainEntry> = _vault.value.lastChain.ifEmpty {
-        profiles.firstOrNull { it.autoStart }?.let { listOf(ChainEntry(it.id, it.vpn)) }.orEmpty()
+        _vault.value.shownProfiles.firstOrNull { it.autoStart }?.let { listOf(ChainEntry(it.id, it.vpn)) }.orEmpty()
     }
 
     @Synchronized
@@ -274,6 +276,15 @@ object Store {
     }
 
     // ---- Keyhan ----
+
+    /** Turns Keyhan's section on or off; see [Vault.withKeyhan]. The service still has to stop it. */
+    @Synchronized
+    fun setKeyhanOn(on: Boolean) {
+        save(_vault.value.withKeyhan(on))
+    }
+
+    /** [id] is saved, and isn't Keyhan's while Keyhan is off. */
+    private fun canRun(id: String): Boolean = _vault.value.shownProfiles.any { it.id == id }
 
     /** The Keyhan connection. There is one at most: its library can't run twice. */
     val keyhan: Profile? get() = profiles.firstOrNull { it.isKeyhan }

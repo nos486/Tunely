@@ -53,6 +53,8 @@ import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
 import app.tunely.data.ShareLinks
 import app.tunely.data.Store
+import app.tunely.keyhan.KeyhanSupport
+import app.tunely.service.TunnelService
 import app.tunely.update.UpdateController
 import app.tunely.update.UpdateState
 import app.tunely.update.Updater
@@ -68,7 +70,7 @@ sudo systemctl restart ssh
 sudo ufw allow 8080/tcp   # if the port must be public"""
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit, onKeyhan: () -> Unit) {
     val ctx = LocalContext.current
     val theme by Store.theme.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
@@ -132,6 +134,8 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
 
             IranSection(bypass = dns.bypassIran, lan = dns.bypassLan)
 
+            if (KeyhanSupport.built) KeyhanSection(dns.keyhanOn, onKeyhan)
+
             SectionCard("Keep running") {
                 CheckRow(
                     ok = notifOk, title = "Notifications",
@@ -191,6 +195,26 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** Keyhan is for the few who have a company licence, so it is off, and out of sight, until turned on here. */
+@Composable
+private fun KeyhanSection(on: Boolean, onOpen: () -> Unit) {
+    val ctx = LocalContext.current
+    SectionCard("Keyhan VPN") {
+        SwitchRow(
+            "Use Keyhan",
+            if (on) "Turning it off disconnects Keyhan and gives its apps back to the VPN. Your licence stays saved."
+            else "Only for people with a Keyhan licence file (.usf) from their company. Everything else works without it.",
+            on,
+        ) {
+            // The id first: once off, nothing else leads to it.
+            val id = Store.keyhan?.id
+            Store.setKeyhanOn(it)
+            if (!it && id != null && TunnelService.running) TunnelService.send(ctx, TunnelService.ACTION_STOP, id)
+        }
+        if (on) ActionRow("Licence and connection", "Choose the file, enter its password, connect", "Open", onOpen)
     }
 }
 

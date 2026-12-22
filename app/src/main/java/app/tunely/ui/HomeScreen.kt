@@ -106,13 +106,13 @@ fun HomeScreen(
     val forApps = AppRouter.extras(vault)
     // Keyhan has a section of its own; here it only gets a line that leads there.
     val profiles = vault.profiles.filterNot { it.isKeyhan }
-    val keyhan = vault.profiles.firstOrNull { it.isKeyhan }
+    val keyhan = vault.shownProfiles.firstOrNull { it.isKeyhan }
 
     val resume = rememberResume()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (vault.profiles.isNotEmpty()) SessionButton(
+            if (vault.shownProfiles.isNotEmpty()) SessionButton(
                 running = chain.isNotEmpty(),
                 last = vault.lastChain.mapNotNull { e -> vault.profiles.firstOrNull { it.id == e.id }?.let { e to it } },
                 onStart = { resume(Store.vault.value.lastChain.ifEmpty { Store.tileChain() }) },
@@ -238,6 +238,7 @@ fun HomeScreen(
 
     if (addOpen) {
         AddSheet(
+            keyhan = KeyhanSupport.built && vault.keyhanOn,
             onDismiss = { addOpen = false },
             onSubscription = {
                 addOpen = false
@@ -264,7 +265,7 @@ fun HomeScreen(
 
 /** Asks what to add: a V2Ray link (most people) or an SSH server. */
 @Composable
-private fun AddSheet(onDismiss: () -> Unit, onSubscription: () -> Unit, onPick: (Kind) -> Unit, onImport: () -> Unit) {
+private fun AddSheet(keyhan: Boolean, onDismiss: () -> Unit, onSubscription: () -> Unit, onPick: (Kind) -> Unit, onImport: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxWidth().padding(start = Ds.screen, end = Ds.screen, bottom = 28.dp),
@@ -274,7 +275,7 @@ private fun AddSheet(onDismiss: () -> Unit, onSubscription: () -> Unit, onPick: 
             AddOption("V2Ray link", "Paste a vless://, vmess://, trojan:// or ss:// link") { onPick(Kind.XRAY) }
             AddOption("V2Ray subscription", "A link from your provider. You pick which of its servers show here") { onSubscription() }
             AddOption("SSH server", "Sign in to your own server with a password or key") { onPick(Kind.SSH) }
-            if (KeyhanSupport.built) AddOption("Keyhan VPN", "Your company's Keyhan licence file (.usf) and its password") { onPick(Kind.KEYHAN) }
+            if (keyhan) AddOption("Keyhan VPN", "Your company's Keyhan licence file (.usf) and its password") { onPick(Kind.KEYHAN) }
             AddOption("Import from clipboard", "Tunely links (SSH or V2Ray) or V2Ray links, one or many") { onImport() }
         }
     }

@@ -92,7 +92,7 @@ fun AppRoot() {
             } else if (stack.getOrNull(stack.lastIndex - 1) == Screen.Edit(s.id)) back() else go(Screen.Edit(s.id))
         })
         Screen.Logs -> LogsScreen(onBack = back)
-        Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) })
+        Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) }, onKeyhan = { go(Screen.Keyhan) })
         Screen.Dns -> DnsScreen(onBack = back)
         Screen.Apps -> AppsScreen(onBack = back, onPick = { go(Screen.PickApps(it)) })
         is Screen.PickApps -> PickAppsScreen(target = s.target, onBack = back)

@@ -47,7 +47,7 @@ fun AppsScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
     val routes = vault.appRoutes
     // Connections that already have apps come first. Fixed while the screen is open, so rows don't jump.
     val order = remember { routes.connections.toSet() }
-    val profiles = vault.profiles.sortedBy { it.id !in order }
+    val profiles = vault.shownProfiles.sortedBy { it.id !in order }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
