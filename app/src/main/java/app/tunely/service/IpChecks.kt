@@ -7,6 +7,7 @@ import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.geo.IranRules
+import app.tunely.tunnel.vpnLink
 import app.tunely.ssh.LocalSocksServer
 import app.tunely.ssh.TunnelSession
 import app.tunely.xray.XrayEngine
@@ -79,6 +80,7 @@ object IpChecks {
         return when (p.kind) {
             Kind.XRAY -> checkXray(ctx, p)
             Kind.SSH -> checkSsh(p)
+            Kind.OPENVPN, Kind.ANYCONNECT, Kind.L2TP, Kind.SSTP, Kind.WIREGUARD, Kind.IKEV2 -> checkVpn(p)
             Kind.KEYHAN -> throw IOException("Connect it first")
         }
     }
@@ -89,6 +91,17 @@ object IpChecks {
         return try {
             link.connect()
             if (link.latencyMs < 0) throw IOException(link.lastProbeError?.take(160) ?: "No answer through the server")
+            ask(port)
+        } finally {
+            link.close()
+        }
+    }
+
+    private fun checkVpn(p: Profile): ExitIp {
+        val port = XrayEngine.freePort()
+        val link = vpnLink(p, port)
+        return try {
+            link.connect()
             ask(port)
         } finally {
             link.close()

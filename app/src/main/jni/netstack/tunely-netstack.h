@@ -1,7 +1,7 @@
 /*
  * A small network host in user space: a SOCKS5 proxy on 127.0.0.1 whose connections leave as IP
  * packets on a tunnel's file descriptor. It is the reverse of hev-socks5-tunnel, for tunnels that
- * only speak IP packets (Keyhan). One can run at a time.
+ * only speak IP packets (Keyhan, OpenVPN and others). Several can run at a time.
  */
 #ifndef TUNELY_NETSTACK_H
 #define TUNELY_NETSTACK_H
@@ -24,13 +24,13 @@ typedef struct
     int direct_dns_count;
 } NetstackConfig;
 
-/* Starts the proxy on its own thread. Returns 0, or an errno value. */
-int tunely_netstack_start (const NetstackConfig *config);
+/* Starts a proxy. Returns 0 and its id, always above 0, or an errno value. */
+int tunely_netstack_start (const NetstackConfig *config, int *id);
 
-/* Closes every connection and waits for the thread. Does nothing if it isn't running. */
-void tunely_netstack_stop (void);
+/* Closes the proxy with its connections. When it returns, tun_fd isn't used any more. */
+void tunely_netstack_stop (int id);
 
-/* Bytes sent into and received from the tunnel since the start. */
-void tunely_netstack_stats (uint64_t *sent, uint64_t *received);
+/* Bytes sent into and received from the tunnel since the start. Returns 0 if it isn't running. */
+int tunely_netstack_stats (int id, uint64_t *sent, uint64_t *received);
 
 #endif

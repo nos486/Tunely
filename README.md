@@ -4,7 +4,7 @@
 
 # Tunely
 
-**SSH tunnels and V2Ray connections for Android that stay up around the clock.**<br>
+**V2Ray, SSH, OpenVPN, WireGuard and other VPN connections for Android that stay up around the clock.**<br>
 Stack them, give each app its own, and let Tunely reconnect when the network drops or the phone restarts.
 
 [![Latest release](https://img.shields.io/github/v/release/nos486/tunely?label=release&color=0E7490)](https://github.com/nos486/tunely/releases)
@@ -19,7 +19,7 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 
 ## Why Tunely
 
-- **Tunnels inside tunnels.** Run V2Ray through an SSH server, or V2Ray through V2Ray, as many layers as you need.
+- **Tunnels inside tunnels.** Run V2Ray through an SSH server, or OpenVPN through V2Ray, as many layers as you need.
 - **Each app takes its own path.** Instagram through one server, the browser through another, a banking app straight out.
 - **Iranian sites skip the VPN.** Traffic to Iranian addresses and domains goes out directly, and so do the devices at home.
 - **It stays connected.** Tunely reconnects as soon as the network changes, and comes back after a reboot.
@@ -27,7 +27,7 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 
 ## Architecture
 
-<a href="docs/architecture.svg"><img src="docs/architecture.svg" width="100%" alt="Map of Tunely. Apps send traffic into the Android VPN, where a router splits it into four paths: a chain of nested SSH and V2Ray tunnels, a connection of an app's own, the optional Keyhan VPN, or straight out for Iranian sites and the home network. Every protocol ends up as a local SOCKS5 proxy, reconnects by itself, and keeps its secrets encrypted on the phone."></a>
+<a href="docs/architecture.svg"><img src="docs/architecture.svg" width="100%" alt="Map of Tunely. Apps send traffic into the Android VPN, where a router splits it into four paths: a chain of nested tunnels, a connection of an app's own, the optional Keyhan VPN, or straight out for Iranian sites and the home network. Every protocol ends up as a local SOCKS5 proxy, reconnects by itself, and keeps its secrets encrypted on the phone."></a>
 
 <details>
 <summary><b>Where each part lives in the code</b></summary>
@@ -43,6 +43,8 @@ Paths are under `app/src/main/java/app/tunely/`, except the native code.
 | Iran rules | `geo/IranRules.kt`, `geo/GeoDat.kt` | Reads and updates the address and domain lists |
 | Keeping connections up | `service/TunnelService.kt`, `service/TunnelRunner.kt` | Runs the chain, watches each connection and reconnects it |
 | Protocols | `service/Link.kt`, `ssh/`, `xray/`, `keyhan/` | One `Link` for each kind of connection |
+| VPN protocols | `openvpn/`, `wireguard/`, `anyconnect/`, `ikev2/`, `l2tp/`, `sstp/`, with `ipsec/` and `ppp/` | Written in Kotlin. Each one is a `PacketClient` that signs in and carries IP packets |
+| Packets to SOCKS5 | `tunnel/PacketLink.kt`, `tunnel/Transport.kt`, `jni/netstack` | Gives those protocols a local proxy, and takes them to their server directly or through the connection below |
 | Storage | `data/Store.kt`, `data/SecretBox.kt` | Saves settings and connections, encrypted |
 | Screens | `ui/` | Jetpack Compose, Material 3 |
 
@@ -51,7 +53,7 @@ Paths are under `app/src/main/java/app/tunely/`, except the native code.
 ## Get started
 
 1. **Install it.** [Download the APK](https://github.com/nos486/tunely/releases/download/debug/tunely-debug.apk) and open it on the phone. That link always has the newest version, and **Settings → Updates** installs later ones in place.
-2. **Add a connection.** Copy a V2Ray link and choose **Add → Import from clipboard**, or add an SSH server with its password or key.
+2. **Add a connection.** Copy a V2Ray link and choose **Add → Import from clipboard**, choose an OpenVPN or WireGuard file, or add a server with its username and password.
 3. **Start it.** Choose **VPN** to carry the whole phone, or **Proxy** to put the next connection on top of it.
 4. **Let it run in the background.** See [Keep it alive on your phone](#keep-it-alive-on-your-phone).
 
@@ -59,13 +61,36 @@ Paths are under `app/src/main/java/app/tunely/`, except the native code.
 
 ### Connections
 
-| | V2Ray | SSH |
-| --- | --- | --- |
-| **Add it with** | A `vless://`, `vmess://`, `trojan://` or `ss://` link, or a subscription | A password or a key (OpenSSH, PEM, PKCS#8; RSA, ECDSA, Ed25519), with a passphrase if it has one |
-| **Runs over** | TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, mKCP; TLS and REALITY | SSH, through jump hosts if you like (`ssh -J a,b`) |
-| **Carries** | TCP and UDP | TCP only, because SSH has no UDP |
-| **Health check** | A real ping every 30 seconds; the core restarts if the server stops answering | Keepalive |
-| **Built on** | [Xray-core](https://github.com/XTLS/Xray-core) | [JSch](https://github.com/mwiede/jsch) |
+| | Add it with | Runs over | Carries UDP |
+| --- | --- | --- | --- |
+| **V2Ray** | A `vless://`, `vmess://`, `trojan://` or `ss://` link, or a subscription | TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, mKCP; TLS and REALITY | Yes |
+| **SSH** | A password or a key (OpenSSH, PEM, PKCS#8; RSA, ECDSA, Ed25519), with a passphrase if it has one | SSH, through jump hosts if you like (`ssh -J a,b`) | No, SSH has no UDP |
+| **OpenVPN** | An `.ovpn` file, chosen or pasted, with a username and password if it needs them | UDP or TCP | Yes |
+| **WireGuard, AmneziaWG** | A `.conf` file, chosen or pasted, or a `wireguard://` link | UDP | Yes |
+| **Cisco AnyConnect, ocserv** | An address, a username and a password | TLS | Yes |
+| **IKEv2** | An address, with a username and password or a pre-shared key | UDP | Yes |
+| **L2TP, L2TP/IPsec** | An address, a username and a password, and the pre-shared key if there is one | UDP | Yes |
+| **SSTP** | An address, a username and a password | TLS | Yes |
+
+Each one can go through any other, with one limit: SSH has no UDP, so a protocol that runs over UDP can't go through it. V2Ray links are run by [Xray-core](https://github.com/XTLS/Xray-core) and SSH by [JSch](https://github.com/mwiede/jsch). The rest are Tunely's own code and need no other app.
+
+PPTP isn't possible: it needs GRE packets, which Android lets no app send. A server that offers PPTP usually offers L2TP or SSTP too.
+
+<details>
+<summary><b>What each VPN protocol supports</b></summary>
+<br>
+
+- **OpenVPN.** Certificates inside the file or chosen with it, PKCS#12 and encrypted keys; tls-auth, tls-crypt and tls-crypt-v2; AES-GCM, ChaCha20-Poly1305, AES-CBC and Blowfish; several servers tried in turn. Not supported: `tap`, static keys, `fragment` and one-time codes.
+- **WireGuard.** One server per file, IPv4 inside the tunnel, and `reserved` as Cloudflare WARP uses it. AmneziaWG's first version (`Jc`, `Jmin`, `Jmax`, `S1`, `S2`, `H1` to `H4`).
+- **AnyConnect and ocserv.** Groups, one-time codes in a dialog, and ocserv's camouflage secret in the address (`https://host/?secret`). A reconnect doesn't ask again while the session lasts. Not supported: DTLS, client certificates, single sign-on in a browser and Cisco's Host Scan.
+- **IKEv2.** EAP-MSCHAPv2, or a pre-shared key for both sides. AES-GCM, AES-CBC and 3DES. Not supported: client certificates and EAP-TLS.
+- **L2TP.** PAP, CHAP and MS-CHAPv2. IPsec with IKEv1, AES or 3DES.
+- **IPsec, for IKEv2 and L2TP.** An app can't send plain ESP, so the server must allow NAT traversal (UDP port 4500), as nearly all do.
+- **SSTP.** Microsoft's VPN over HTTPS, with crypto binding.
+
+A server whose certificate isn't signed by a known authority works once you accept that certificate. If it changes later, the connection stops.
+
+</details>
 
 Tunely can also make an Ed25519 key on the phone, with the public key ready to copy into `authorized_keys`.
 
@@ -100,7 +125,7 @@ For example: SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2R
 - Stopping a connection stops the ones on top of it.
 - After a reboot the chain comes back up to the first connection without "Start on boot".
 - The start/stop button on the home screen stops everything, or starts the last session again exactly as it was: same connections, order and modes.
-- A V2Ray link whose transport runs over UDP, such as mKCP, can't go through SSH. Put another V2Ray connection below it instead.
+- A connection that runs over UDP (WireGuard, IKEv2, L2TP, OpenVPN with `proto udp`, V2Ray with mKCP) can't go through SSH. Put V2Ray or another VPN below it instead.
 
 </details>
 
@@ -166,9 +191,9 @@ By default the far end of the chain resolves names. In **Settings → DNS server
 
 ### Everyday tools
 
-- **Test all** checks every connection directly from the phone and shows its delay or error. For V2Ray that is a real request through the server; for SSH, signing in and closing.
+- **Test all** checks every connection directly from the phone and shows its delay or error. For V2Ray that is a real request through the server; for the others, signing in and closing.
 - **Check IP** finds the address each connection comes out of and shows it with the country's flag. It asks Cloudflare (`1.1.1.1/cdn-cgi/trace`), then `api.country.is`, then `ipwho.is`.
-- **Export and import** turns any connection into one `tunely://` link, or all of them into a file. Import also takes V2Ray links and base64 subscription lists. Exports include passwords and keys, so keep them private.
+- **Export and import** turns any connection into one `tunely://` link, or all of them into a file. Import also takes V2Ray and `wireguard://` links, base64 subscription lists, and the text of an `.ovpn` or WireGuard file. Exports include passwords and keys, so keep them private.
 - **Quick Settings tile**, a logs screen, and light and dark themes.
 
 ### Always on
@@ -178,7 +203,7 @@ A foreground service holds the connections. They reconnect at once when the netw
 ### Security
 
 - Passwords and keys are encrypted with AES-256-GCM. The key is held in Android Keystore, and the data is left out of backups.
-- An SSH server's host key is trusted on first use, and the connection is blocked if it changes.
+- An SSH server's host key is trusted on first use, and the connection is blocked if it changes. The same goes for a VPN server whose certificate you accepted.
 
 ### Keyhan Enterprise VPN
 
@@ -286,8 +311,8 @@ Keyhan's library makes the connection and expects to own the phone's VPN interfa
 | --- | --- | --- |
 | [Xray-core](https://github.com/XTLS/Xray-core), through [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) | V2Ray connections | MPL-2.0, LGPL-3.0 |
 | [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) | The VPN engine | MIT |
-| [JSch (mwiede fork)](https://github.com/mwiede/jsch), with BouncyCastle | SSH | BSD, MIT |
-| [lwIP](https://savannah.nongnu.org/projects/lwip/) | Turning Keyhan's packets into a proxy | BSD |
+| [JSch (mwiede fork)](https://github.com/mwiede/jsch), with BouncyCastle | SSH, and the ciphers of the VPN protocols | BSD, MIT |
+| [lwIP](https://savannah.nongnu.org/projects/lwip/) | Turning the packets of Keyhan and the VPN protocols into a proxy | BSD |
 | [Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules) | Iranian addresses and domains | GPL-3.0 |
 
 The app itself is Kotlin with Jetpack Compose (Material 3), kotlinx.serialization and WorkManager.

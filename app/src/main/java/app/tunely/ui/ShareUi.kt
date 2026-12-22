@@ -22,11 +22,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
+import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.ShareLinks
 
 /**
- * Export one connection as a tunely:// link (the same format for SSH and V2Ray), to copy or share.
+ * Export one connection as a tunely:// link (the same format for every kind), to copy or share.
  * A V2Ray connection can also hand out its original link, for other V2Ray apps.
  */
 @Composable
@@ -61,6 +62,9 @@ fun ShareDialog(p: Profile, onDismiss: () -> Unit) {
                 }
                 Text(
                     if (p.isXray) "It includes the V2Ray link. Share it only with people you trust."
+                    else if (p.isOpenVpn) "It includes the OpenVPN file with its keys, and the password. Share it only with people you trust."
+                    else if (p.kind == Kind.WIREGUARD) "It includes the WireGuard file with its private key. Share it only with people you trust."
+                    else if (p.isPacketVpn) "It includes the password and any pre-shared key. Share it only with people you trust."
                     else "It includes the password or private key. Share it only with people you trust.",
                     fontSize = 12.sp, color = StatusColors.Bad,
                 )

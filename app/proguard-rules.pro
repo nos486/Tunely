@@ -22,5 +22,7 @@
 # Keyhan's library looks these up by name (com.ppnetsec.corejni), and the licence reader comes from
 # a separate bundle.
 -keep class com.ppnetsec.corejni.** { *; }
--keep class app.tunely.keyhan.Netstack { *; }
 -keep class app.tunely.keyhan.UsfReader { <init>(); }
+
+# libtunely-netstack binds to this class by name.
+-keep class app.tunely.tunnel.Netstack { *; }

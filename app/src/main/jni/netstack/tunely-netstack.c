@@ -1,6 +1,10 @@
 /*
- * See tunely-netstack.h. One thread runs everything: an epoll loop over the tunnel, the SOCKS
+ * See tunely-netstack.h. One thread runs everything: an epoll loop over the tunnels, the SOCKS
  * clients and their UDP sockets, with lwIP (NO_SYS) as the TCP/IP stack behind it.
+ *
+ * lwIP keeps its state in globals, so all tunnels share the thread and the stack. Each is a netif
+ * of its own and every connection is bound to its tunnel's netif, so two tunnels may even have the
+ * same address. The loop holds [control] whenever it isn't waiting; only the loop frees anything.
  */
 
 #ifndef _GNU_SOURCE
@@ -15,7 +19,6 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <pthread.h>
-#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -71,12 +74,35 @@ typedef struct
     void *owner;
 } Source;
 
+typedef struct
+{
+    char name[256];
+    uint32_t address;
+    int64_t expires;
+} CacheEntry;
+
+typedef struct Tunnel
+{
+    struct Tunnel *next;
+    int id;
+    NetstackConfig cfg;
+    struct netif netif;
+    int listen_fd;
+    Source tun_source, listen_source;
+    int client_count;
+    unsigned dns_server;
+    int stopping;
+    uint64_t sent, received;
+    CacheEntry cache[DNS_CACHE];
+} Tunnel;
+
 typedef void (*ResolveDone) (void *arg, uint32_t address); /* address 0: not found */
 
 typedef struct Query
 {
     Source source;
     struct Query *next;
+    Tunnel *tunnel;
     char name[256];
     uint16_t id;
     int tries;
@@ -87,13 +113,6 @@ typedef struct Query
     void *arg;
     int dead;
 } Query;
-
-typedef struct
-{
-    char name[256];
-    uint32_t address;
-    int64_t expires;
-} CacheEntry;
 
 typedef enum
 {
@@ -108,6 +127,7 @@ typedef struct Client
 {
     Source source;
     struct Client *next;
+    Tunnel *tunnel;
     ClientState state;
     int dead;
     int fd;
@@ -143,21 +163,13 @@ typedef struct Datagram
     uint8_t data[];
 } Datagram;
 
-static NetstackConfig cfg;
 static pthread_mutex_t control = PTHREAD_MUTEX_INITIALIZER;
-static pthread_t thread;
-static int running;
-static int epoll_fd = -1, listen_fd = -1, wake_fd = -1;
-static atomic_int stopping;
-static atomic_ullong bytes_sent, bytes_received;
-
-static struct netif tunnel;
+static pthread_cond_t stopped = PTHREAD_COND_INITIALIZER;
+static int epoll_fd = -1, wake_fd = -1; /* set once the loop runs, which is then for good */
+static Tunnel *tunnels;
 static Client *clients;
-static int client_count;
 static Query *queries;
 static Datagram *datagrams;
-static CacheEntry cache[DNS_CACHE];
-static unsigned dns_server;
 static uint8_t scratch[MAX_DATAGRAM + 32];
 
 static int64_t
@@ -204,18 +216,19 @@ tunnel_output (struct netif *netif, struct pbuf *p, const ip4_addr_t *to)
     uint8_t buf[MAX_PACKET];
     ssize_t n;
 
-    (void)netif;
+    Tunnel *t = netif->state;
+
     (void)to;
     if (p->tot_len > sizeof (buf))
         return ERR_BUF;
     pbuf_copy_partial (p, buf, p->tot_len, 0);
     do
-        n = write (cfg.tun_fd, buf, p->tot_len);
+        n = write (t->cfg.tun_fd, buf, p->tot_len);
     while (n < 0 && errno == EINTR);
     /* A full queue is like a busy link: TCP sends it again. */
     if (n < 0)
         return ERR_WOULDBLOCK;
-    atomic_fetch_add (&bytes_sent, (unsigned long long)n);
+    t->sent += (uint64_t)n;
     return ERR_OK;
 }
 
@@ -224,31 +237,31 @@ tunnel_init (struct netif *netif)
 {
     netif->name[0] = 't';
     netif->name[1] = 'n';
-    netif->mtu = (u16_t)cfg.mtu;
+    netif->mtu = (u16_t)((Tunnel *)netif->state)->cfg.mtu;
     netif->output = tunnel_output;
     return ERR_OK;
 }
 
 static void
-tunnel_readable (void)
+tunnel_readable (Tunnel *t)
 {
     uint8_t buf[MAX_PACKET];
 
     /* Bounded, so a fast download can't starve the clients that should take it. */
     for (int i = 0; i < 64; i++) {
-        ssize_t n = read (cfg.tun_fd, buf, sizeof (buf));
+        ssize_t n = read (t->cfg.tun_fd, buf, sizeof (buf));
         struct pbuf *p;
 
         if (n <= 0)
             return;
-        atomic_fetch_add (&bytes_received, (unsigned long long)n);
+        t->received += (uint64_t)n;
         if (buf[0] >> 4 != 4)
             continue;
         p = pbuf_alloc (PBUF_RAW, (u16_t)n, PBUF_RAM);
         if (!p)
             return;
         pbuf_take (p, buf, (u16_t)n);
-        if (tunnel.input (p, &tunnel) != ERR_OK)
+        if (t->netif.input (p, &t->netif) != ERR_OK)
             pbuf_free (p);
     }
 }
@@ -256,9 +269,9 @@ tunnel_readable (void)
 /* ---- Names ---- */
 
 static int
-use_direct_dns (void)
+use_direct_dns (const Tunnel *t)
 {
-    return cfg.dns_count == 0;
+    return t->cfg.dns_count == 0;
 }
 
 /* Reads a possibly compressed name at *pos into out, and moves *pos past it. */
@@ -325,13 +338,13 @@ dns_write_question (const Query *q, uint8_t *out, size_t size)
 }
 
 static CacheEntry *
-cache_slot (const char *name)
+cache_slot (Tunnel *t, const char *name)
 {
     uint32_t h = 2166136261u;
 
     for (; *name; name++)
         h = (h ^ (uint8_t)*name) * 16777619u;
-    return &cache[h % DNS_CACHE];
+    return &t->cache[h % DNS_CACHE];
 }
 
 static void
@@ -389,7 +402,7 @@ query_answer (Query *q, const uint8_t *msg, size_t len)
         pos += 10 + data;
     }
     if (address) {
-        CacheEntry *e = cache_slot (q->name);
+        CacheEntry *e = cache_slot (q->tunnel, q->name);
 
         strcpy (e->name, q->name);
         e->address = address;
@@ -419,6 +432,7 @@ query_send (Query *q)
 {
     uint8_t msg[300];
     size_t n = dns_write_question (q, msg, sizeof (msg));
+    Tunnel *t = q->tunnel;
 
     q->retry_at = now_ms () + DNS_RETRY_MS;
     if (n == 0 || q->tries >= DNS_TRIES) {
@@ -427,10 +441,10 @@ query_send (Query *q)
     }
     /* Stay with a server while it answers; go to the next one after a failure. */
     if (q->tries++ > 0)
-        dns_server++;
+        t->dns_server++;
     if (q->pcb) {
         struct pbuf *p = pbuf_alloc (PBUF_TRANSPORT, (u16_t)n, PBUF_RAM);
-        ip_addr_t to = IPADDR4_INIT (cfg.dns[dns_server % (unsigned)cfg.dns_count]);
+        ip_addr_t to = IPADDR4_INIT (t->cfg.dns[t->dns_server % (unsigned)t->cfg.dns_count]);
 
         if (!p)
             return;
@@ -440,7 +454,7 @@ query_send (Query *q)
     } else if (q->fd >= 0) {
         struct sockaddr_in to = { .sin_family = AF_INET, .sin_port = htons (53) };
 
-        to.sin_addr.s_addr = cfg.direct_dns[dns_server % (unsigned)cfg.direct_dns_count];
+        to.sin_addr.s_addr = t->cfg.direct_dns[t->dns_server % (unsigned)t->cfg.direct_dns_count];
         sendto (q->fd, msg, n, MSG_DONTWAIT | MSG_NOSIGNAL, (struct sockaddr *)&to, sizeof (to));
     }
 }
@@ -450,7 +464,7 @@ query_send (Query *q)
  * even start; done is not called then. Forget a query by setting its done to NULL.
  */
 static Query *
-query_start (const char *name, ResolveDone done, void *arg)
+query_start (Tunnel *t, const char *name, ResolveDone done, void *arg)
 {
     Query *q;
     size_t len = strlen (name);
@@ -459,7 +473,7 @@ query_start (const char *name, ResolveDone done, void *arg)
         len--;
     if (len == 0 || len >= sizeof (q->name) - 2)
         return NULL;
-    if (use_direct_dns () && cfg.direct_dns_count == 0)
+    if (use_direct_dns (t) && t->cfg.direct_dns_count == 0)
         return NULL;
     q = calloc (1, sizeof (*q));
     if (!q)
@@ -467,17 +481,19 @@ query_start (const char *name, ResolveDone done, void *arg)
     memcpy (q->name, name, len);
     q->source.kind = SRC_DNS;
     q->source.owner = q;
+    q->tunnel = t;
     q->fd = -1;
     q->id = (uint16_t)lwip_port_rand ();
     q->done = done;
     q->arg = arg;
-    if (use_direct_dns ()) {
+    if (use_direct_dns (t)) {
         q->fd = socket (AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
         if (q->fd >= 0)
             watch (q->fd, &q->source, EPOLLIN, EPOLL_CTL_ADD);
     } else {
         q->pcb = udp_new ();
         if (q->pcb) {
+            udp_bind_netif (q->pcb, &t->netif);
             udp_bind (q->pcb, IP4_ADDR_ANY, 0);
             udp_recv (q->pcb, query_received, q);
         }
@@ -489,9 +505,9 @@ query_start (const char *name, ResolveDone done, void *arg)
 }
 
 static uint32_t
-cached_address (const char *name)
+cached_address (Tunnel *t, const char *name)
 {
-    CacheEntry *e = cache_slot (name);
+    CacheEntry *e = cache_slot (t, name);
 
     return e->address && !strcmp (e->name, name) && e->expires > now_ms () ? e->address : 0;
 }
@@ -730,6 +746,7 @@ client_connect (Client *c, uint32_t address)
         client_refuse (c, REPLY_FAILED);
         return;
     }
+    tcp_bind_netif (c->pcb, &c->tunnel->netif);
     tcp_arg (c->pcb, c);
     tcp_recv (c->pcb, client_received);
     tcp_sent (c->pcb, client_sent);
@@ -848,7 +865,7 @@ udp_readable (Client *c)
         if (name[0]) {
             struct in_addr literal;
 
-            address = inet_pton (AF_INET, name, &literal) == 1 ? literal.s_addr : cached_address (name);
+            address = inet_pton (AF_INET, name, &literal) == 1 ? literal.s_addr : cached_address (c->tunnel, name);
         }
         if (address) {
             udp_to_tunnel (c, address, port, scratch + head, (size_t)n - head);
@@ -862,7 +879,7 @@ udp_readable (Client *c)
             d->port = port;
             d->len = len;
             memcpy (d->data, scratch + head, len);
-            d->query = query_start (name, datagram_resolved, d);
+            d->query = query_start (c->tunnel, name, datagram_resolved, d);
             if (!d->query) {
                 free (d);
                 continue;
@@ -882,6 +899,9 @@ client_associate (Client *c)
     local.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
     c->udp_fd = socket (AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     c->udp = udp_new ();
+    /* Before udp_bind: this lwIP lets only one socket without an interface be bound at a time. */
+    if (c->udp)
+        udp_bind_netif (c->udp, &c->tunnel->netif);
     if (c->udp_fd < 0 || !c->udp || bind (c->udp_fd, (struct sockaddr *)&local, sizeof (local)) ||
         getsockname (c->udp_fd, (struct sockaddr *)&local, &len) || udp_bind (c->udp, IP4_ADDR_ANY, 0) != ERR_OK) {
         client_refuse (c, REPLY_FAILED);
@@ -961,12 +981,12 @@ client_request (Client *c)
     c->deadline = now_ms () + CONNECT_TIMEOUT_MS;
     client_events (c, 0);
     if (!address)
-        address = cached_address (name);
+        address = cached_address (c->tunnel, name);
     if (address) {
         client_connect (c, address);
         return;
     }
-    c->query = name[0] ? query_start (name, client_resolved, c) : NULL;
+    c->query = name[0] ? query_start (c->tunnel, name, client_resolved, c) : NULL;
     if (!c->query)
         client_refuse (c, REPLY_HOST_UNREACHABLE);
 }
@@ -1016,16 +1036,16 @@ client_handshake (Client *c)
 }
 
 static void
-client_accept (void)
+client_accept (Tunnel *t)
 {
     for (;;) {
         int one = 1;
-        int fd = accept4 (listen_fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        int fd = accept4 (t->listen_fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
         Client *c;
 
         if (fd < 0)
             return;
-        c = client_count < MAX_CLIENTS ? calloc (1, sizeof (*c)) : NULL;
+        c = t->client_count < MAX_CLIENTS ? calloc (1, sizeof (*c)) : NULL;
         if (!c) {
             close (fd);
             continue;
@@ -1033,13 +1053,14 @@ client_accept (void)
         setsockopt (fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof (one));
         c->source.kind = SRC_CLIENT;
         c->source.owner = c;
+        c->tunnel = t;
         c->fd = fd;
         c->udp_fd = -1;
         c->events = EPOLLIN;
         c->deadline = now_ms () + CONNECT_TIMEOUT_MS;
         c->next = clients;
         clients = c;
-        client_count++;
+        t->client_count++;
         watch (fd, &c->source, EPOLLIN, EPOLL_CTL_ADD);
     }
 }
@@ -1106,7 +1127,7 @@ housekeeping (int64_t now)
 
         if (i->dead) {
             *c = i->next;
-            client_count--;
+            i->tunnel->client_count--;
             free (i);
         } else {
             c = &i->next;
@@ -1129,6 +1150,53 @@ housekeeping (int64_t now)
     }
 }
 
+/* Drops what is left of a tunnel that was told to stop, and the tunnel itself. */
+static void
+tunnel_free (Tunnel *t)
+{
+    struct tcp_pcb *pcb;
+    Tunnel **at = &tunnels;
+    u8_t netif = netif_get_index (&t->netif);
+
+    for (Client *i = clients; i; i = i->next) {
+        if (i->tunnel == t)
+            client_close (i);
+    }
+    for (Query *i = queries; i; i = i->next) {
+        if (i->tunnel != t)
+            continue;
+        if (!i->dead && i->done == datagram_resolved)
+            i->done (i->arg, 0);
+        i->dead = 1;
+    }
+    housekeeping (now_ms ());
+    for (pcb = tcp_active_pcbs; pcb;) {
+        if (pcb->netif_idx == netif) {
+            tcp_abort (pcb);
+            pcb = tcp_active_pcbs; /* the list has changed */
+        } else {
+            pcb = pcb->next;
+        }
+    }
+    for (pcb = tcp_tw_pcbs; pcb;) {
+        if (pcb->netif_idx == netif) {
+            tcp_abort (pcb);
+            pcb = tcp_tw_pcbs;
+        } else {
+            pcb = pcb->next;
+        }
+    }
+    /* With an address, netif_remove would also end the connections of a tunnel that has the same one. */
+    ip_addr_set_zero_ip4 (&t->netif.ip_addr);
+    netif_remove (&t->netif);
+    epoll_ctl (epoll_fd, EPOLL_CTL_DEL, t->cfg.tun_fd, NULL);
+    close (t->listen_fd);
+    while (*at != t)
+        at = &(*at)->next;
+    *at = t->next;
+    free (t);
+}
+
 static void *
 run (void *arg)
 {
@@ -1136,26 +1204,40 @@ run (void *arg)
     int64_t next_tick = now_ms (), next_reassembly = next_tick;
 
     (void)arg;
-    while (!atomic_load (&stopping)) {
+    pthread_mutex_lock (&control);
+    for (;;) {
         int64_t now;
+        int freed = 0;
         /* Wake up on time only while something is in progress. */
         int busy = clients || queries || tcp_active_pcbs || tcp_tw_pcbs;
-        int n = epoll_wait (epoll_fd, events, 64, busy ? 50 : -1);
+        int n;
 
-        if (n < 0 && errno != EINTR)
-            break;
+        pthread_mutex_unlock (&control);
+        n = epoll_wait (epoll_fd, events, 64, busy ? 50 : -1);
+        pthread_mutex_lock (&control);
+
         for (int i = 0; i < n; i++) {
             Source *s = events[i].data.ptr;
 
             switch (s->kind) {
             case SRC_TUN:
-                tunnel_readable ();
+                /* Hung up: nothing more will come, and it would wake the loop for ever. */
+                if (events[i].events & (EPOLLHUP | EPOLLERR))
+                    epoll_ctl (epoll_fd, EPOLL_CTL_DEL, ((Tunnel *)s->owner)->cfg.tun_fd, NULL);
+                else
+                    tunnel_readable (s->owner);
                 break;
             case SRC_LISTEN:
-                client_accept ();
+                client_accept (s->owner);
                 break;
-            case SRC_WAKE:
+            case SRC_WAKE: {
+                uint64_t count;
+
+                if (read (wake_fd, &count, sizeof (count)) < 0) {
+                    /* Woken already. */
+                }
                 break;
+            }
             case SRC_CLIENT:
                 client_event (s->owner, events[i].events);
                 break;
@@ -1184,120 +1266,152 @@ run (void *arg)
             next_reassembly = now + IP_TMR_INTERVAL;
         }
         housekeeping (now);
+        for (Tunnel *t = tunnels, *next; t; t = next) {
+            next = t->next;
+            if (t->stopping) {
+                tunnel_free (t);
+                freed = 1;
+            }
+        }
+        if (freed)
+            pthread_cond_broadcast (&stopped);
     }
-
-    for (Client *i = clients; i; i = i->next)
-        client_close (i);
-    for (Query *i = queries; i; i = i->next) {
-        if (!i->dead && i->done == datagram_resolved)
-            i->done (i->arg, 0);
-        i->dead = 1;
-    }
-    housekeeping (now_ms ());
-    while (tcp_active_pcbs)
-        tcp_abort (tcp_active_pcbs);
-    while (tcp_tw_pcbs)
-        tcp_abort (tcp_tw_pcbs);
-    netif_remove (&tunnel);
     return NULL;
 }
 
-static void
-close_all (void)
+/* Starts the loop, once. Returns 0, or an errno value. */
+static int
+start_loop (void)
 {
-    if (listen_fd >= 0)
-        close (listen_fd);
-    if (wake_fd >= 0)
-        close (wake_fd);
+    static Source wake_source = { SRC_WAKE, NULL };
+    pthread_t thread;
+    int err = 0;
+
     if (epoll_fd >= 0)
-        close (epoll_fd);
-    listen_fd = wake_fd = epoll_fd = -1;
-}
-
-int
-tunely_netstack_start (const NetstackConfig *config)
-{
-    static Source tun_source = { SRC_TUN, NULL }, listen_source = { SRC_LISTEN, NULL }, wake_source = { SRC_WAKE, NULL };
-    static int initialized;
-    struct sockaddr_in local = { .sin_family = AF_INET };
-    ip4_addr_t address, mask, gateway;
-    int one = 1, err = 0;
-
-    pthread_mutex_lock (&control);
-    if (running) {
-        err = EBUSY;
-        goto out;
-    }
-    cfg = *config;
-    local.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
-    local.sin_port = htons ((uint16_t)cfg.port);
+        return 0;
     epoll_fd = epoll_create1 (EPOLL_CLOEXEC);
     wake_fd = eventfd (0, EFD_NONBLOCK | EFD_CLOEXEC);
-    listen_fd = socket (AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-    if (epoll_fd < 0 || wake_fd < 0 || listen_fd < 0) {
+    if (epoll_fd < 0 || wake_fd < 0) {
         err = errno;
-        goto out;
-    }
-    setsockopt (listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof (one));
-    if (bind (listen_fd, (struct sockaddr *)&local, sizeof (local)) || listen (listen_fd, 128)) {
-        err = errno;
-        goto out;
-    }
-    fcntl (cfg.tun_fd, F_SETFL, fcntl (cfg.tun_fd, F_GETFL) | O_NONBLOCK);
-
-    if (!initialized)
+    } else {
         lwip_init ();
-    initialized = 1;
-    memset (cache, 0, sizeof (cache));
-    dns_server = 0;
-    atomic_store (&stopping, 0);
-    atomic_store (&bytes_sent, 0);
-    atomic_store (&bytes_received, 0);
-    ip4_addr_set_u32 (&address, cfg.address);
-    ip4_addr_set_u32 (&mask, 0xFFFFFFFFu);
-    ip4_addr_set_zero (&gateway);
-    memset (&tunnel, 0, sizeof (tunnel));
-    netif_add (&tunnel, &address, &mask, &gateway, NULL, tunnel_init, ip4_input);
-    netif_set_default (&tunnel);
-    netif_set_up (&tunnel);
-    netif_set_link_up (&tunnel);
-
-    watch (cfg.tun_fd, &tun_source, EPOLLIN, EPOLL_CTL_ADD);
-    watch (listen_fd, &listen_source, EPOLLIN, EPOLL_CTL_ADD);
-    watch (wake_fd, &wake_source, EPOLLIN, EPOLL_CTL_ADD);
-    err = pthread_create (&thread, NULL, run, NULL);
-    if (err)
-        netif_remove (&tunnel);
-    else
-        running = 1;
-out:
-    if (err && err != EBUSY)
-        close_all ();
-    pthread_mutex_unlock (&control);
+        watch (wake_fd, &wake_source, EPOLLIN, EPOLL_CTL_ADD);
+        err = pthread_create (&thread, NULL, run, NULL);
+    }
+    if (!err) {
+        pthread_detach (thread);
+        return 0;
+    }
+    if (epoll_fd >= 0)
+        close (epoll_fd);
+    if (wake_fd >= 0)
+        close (wake_fd);
+    epoll_fd = wake_fd = -1;
     return err;
 }
 
-void
-tunely_netstack_stop (void)
+static void
+wake_loop (void)
 {
     uint64_t one = 1;
 
+    if (write (wake_fd, &one, sizeof (one)) < 0) {
+        /* The counter is full, so the loop is waking up anyway. */
+    }
+}
+
+static Tunnel *
+find_tunnel (int id)
+{
+    Tunnel *t = tunnels;
+
+    while (t && t->id != id)
+        t = t->next;
+    return t;
+}
+
+int
+tunely_netstack_start (const NetstackConfig *config, int *id)
+{
+    static int last_id;
+    struct sockaddr_in local = { .sin_family = AF_INET };
+    ip4_addr_t address, mask, gateway;
+    int one = 1, err;
+    Tunnel *t = calloc (1, sizeof (*t));
+
+    if (!t)
+        return ENOMEM;
+    t->cfg = *config;
+    t->tun_source = (Source){ SRC_TUN, t };
+    t->listen_source = (Source){ SRC_LISTEN, t };
+    local.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
+    local.sin_port = htons ((uint16_t)t->cfg.port);
+    t->listen_fd = socket (AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (t->listen_fd < 0) {
+        err = errno;
+        free (t);
+        return err;
+    }
+    setsockopt (t->listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof (one));
+    if (bind (t->listen_fd, (struct sockaddr *)&local, sizeof (local)) || listen (t->listen_fd, 128)) {
+        err = errno;
+        close (t->listen_fd);
+        free (t);
+        return err;
+    }
+    fcntl (t->cfg.tun_fd, F_SETFL, fcntl (t->cfg.tun_fd, F_GETFL) | O_NONBLOCK);
+
     pthread_mutex_lock (&control);
-    if (running) {
-        atomic_store (&stopping, 1);
-        if (write (wake_fd, &one, sizeof (one)) < 0) {
-            /* The counter is full, so the loop is waking up anyway. */
-        }
-        pthread_join (thread, NULL);
-        close_all ();
-        running = 0;
+    err = start_loop ();
+    if (err) {
+        pthread_mutex_unlock (&control);
+        close (t->listen_fd);
+        free (t);
+        return err;
+    }
+    ip4_addr_set_u32 (&address, t->cfg.address);
+    ip4_addr_set_u32 (&mask, 0xFFFFFFFFu);
+    ip4_addr_set_zero (&gateway);
+    netif_add (&t->netif, &address, &mask, &gateway, t, tunnel_init, ip4_input);
+    netif_set_up (&t->netif);
+    netif_set_link_up (&t->netif);
+    t->id = *id = ++last_id;
+    t->next = tunnels;
+    tunnels = t;
+    watch (t->cfg.tun_fd, &t->tun_source, EPOLLIN, EPOLL_CTL_ADD);
+    watch (t->listen_fd, &t->listen_source, EPOLLIN, EPOLL_CTL_ADD);
+    wake_loop ();
+    pthread_mutex_unlock (&control);
+    return 0;
+}
+
+void
+tunely_netstack_stop (int id)
+{
+    Tunnel *t;
+
+    pthread_mutex_lock (&control);
+    t = find_tunnel (id);
+    if (t) {
+        t->stopping = 1;
+        wake_loop ();
+        while (find_tunnel (id))
+            pthread_cond_wait (&stopped, &control);
     }
     pthread_mutex_unlock (&control);
 }
 
-void
-tunely_netstack_stats (uint64_t *sent, uint64_t *received)
+int
+tunely_netstack_stats (int id, uint64_t *sent, uint64_t *received)
 {
-    *sent = atomic_load (&bytes_sent);
-    *received = atomic_load (&bytes_received);
+    Tunnel *t;
+
+    pthread_mutex_lock (&control);
+    t = find_tunnel (id);
+    if (t) {
+        *sent = t->sent;
+        *received = t->received;
+    }
+    pthread_mutex_unlock (&control);
+    return t != NULL;
 }
