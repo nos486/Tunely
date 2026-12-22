@@ -128,7 +128,7 @@ object VpnBridge {
         main.post { service?.shutdown() }
     }
 
-    /** DNS or Iran-bypass settings changed in a way the running VPN can't pick up: rebuild it. */
+    /** DNS, app or Iran-bypass settings changed in a way the running VPN can't pick up: rebuild it. */
     fun reloadDns() {
         main.post { service?.reload() }
     }

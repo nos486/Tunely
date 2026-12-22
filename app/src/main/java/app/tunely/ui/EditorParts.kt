@@ -17,6 +17,7 @@ import app.tunely.data.Store
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import app.tunely.ssh.formatBytes
+import app.tunely.vpn.AppRouter
 
 /** Top bar buttons of a saved connection's settings: its status page, delete, then [save]. */
 @Composable
@@ -37,7 +38,8 @@ fun RunningStrip(id: String, onClick: () -> Unit) {
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
     val position = vault.chain.indexOfFirst { it.id == id }
-    if (position < 0) return
+    val forApps = id in AppRouter.extras(vault)
+    if (position < 0 && !forApps) return
     val st = statuses[id]
     val now = rememberNow()
     val sv = statusView(st, true, now)
@@ -45,7 +47,7 @@ fun RunningStrip(id: String, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusDot(sv.color)
             Text(
-                "#${position + 1} · ${sv.text}",
+                (if (forApps) "For its apps" else "#${position + 1}") + " · ${sv.text}",
                 color = sv.color,
                 fontSize = Ds.textMeta,
                 maxLines = 1,

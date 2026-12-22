@@ -28,8 +28,14 @@ import kotlin.concurrent.thread
  * UDP: hev asks for UDP ASSOCIATE; its datagrams come to a relay socket here. DNS ones are answered
  * here, the rest go to the upstream proxy's own UDP relay (Xray has one; Tunely's SSH proxy doesn't,
  * so with SSH other UDP is dropped, as it is without this front).
+ *
+ * With [route], each connection can go to a different upstream proxy (see [AppRouter]).
  */
-class DnsFront(private val upstreamPort: Int) {
+class DnsFront(
+    private val upstreamPort: Int,
+    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it. */
+    private val route: ((clientPort: Int) -> Int)? = null,
+) {
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
     private val loopback: InetAddress = Socks5Client.LOCALHOST
     private val server = ServerSocket(0, 128, loopback)
@@ -94,6 +100,7 @@ class DnsFront(private val upstreamPort: Int) {
             out.write(byteArrayOf(5, 0))
             out.flush()
             val req = readRequest(input) ?: return client.close()
+            fun upstream() = route?.invoke(client.port) ?: upstreamPort
             when {
                 req.cmd == 1 && req.ipv6 && !Net.ipv6 -> {
                     // IPv6 is off: refuse at once, so the app falls back to IPv4.
@@ -102,8 +109,11 @@ class DnsFront(private val upstreamPort: Int) {
                 }
                 req.cmd == 1 && req.port == 53 && ownDns -> tcpDns(client, input, out)
                 req.cmd == 1 && bypass && IranRules.matchesHost(req.host) -> direct(client, req, out)
-                req.cmd == 1 -> passThrough(client, req)
-                req.cmd == 3 -> UdpRelay(client, input, out).run()
+                req.cmd == 1 -> passThrough(client, req, upstream())
+                req.cmd == 3 -> {
+                    val up = upstream()
+                    if (up == 0) refuse(client, out) else UdpRelay(client, input, out, up).run()
+                }
                 else -> {
                     Socks5.reply(out, 7)
                     client.close()
@@ -112,6 +122,11 @@ class DnsFront(private val upstreamPort: Int) {
         } catch (_: Exception) {
             runCatching { client.close() }
         }
+    }
+
+    private fun refuse(client: Socket, out: OutputStream) {
+        runCatching { Socks5.reply(out, 1) }
+        runCatching { client.close() }
     }
 
     private fun readRequest(input: DataInputStream): Request? {
@@ -156,7 +171,8 @@ class DnsFront(private val upstreamPort: Int) {
     }
 
     /** Opens the same request on the upstream proxy and joins the two streams; its reply goes to the client. */
-    private fun passThrough(client: Socket, req: Request) {
+    private fun passThrough(client: Socket, req: Request, upstreamPort: Int) {
+        if (upstreamPort == 0) return refuse(client, client.getOutputStream())
         val up = Socket()
         try {
             up.connect(InetSocketAddress(loopback, upstreamPort), 5_000)
@@ -186,7 +202,12 @@ class DnsFront(private val upstreamPort: Int) {
     }
 
     /** One UDP ASSOCIATE: lives as long as hev keeps its TCP control connection open. */
-    private inner class UdpRelay(private val control: Socket, private val input: InputStream, private val out: OutputStream) {
+    private inner class UdpRelay(
+        private val control: Socket,
+        private val input: InputStream,
+        private val out: OutputStream,
+        private val upstreamPort: Int,
+    ) {
         private val local = DatagramSocket(InetSocketAddress(loopback, 0))
         @Volatile private var clientAddr: SocketAddress? = null
         private var upControl: Socket? = null

@@ -54,6 +54,7 @@ import app.tunely.data.Forward
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.TunnelService
+import app.tunely.vpn.AppRouter
 import app.tunely.ssh.KeyTools
 import app.tunely.ssh.TunnelSession
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetails: (String) -> Unit, onOpenDns: () -> Unit) {
+fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetails: (String) -> Unit, onOpenDns: () -> Unit, onApps: (String) -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -114,7 +115,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetai
         if (error != null) return
         if (ownDns) dnsDraft.problem()?.let { error = "DNS: $it"; return }
         applyDns(Store.effectiveDns()) { Store.upsert(final.copy(dns = if (ownDns) dnsDraft.value() else null)) }
-        if (final.active) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
+        if (final.active || final.id in AppRouter.extras(Store.vault.value)) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
         onBack()
     }
 
@@ -244,6 +245,8 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetai
                 }
             }
 
+            if (!isNew) ConnectionAppsSection(p.id) { onApps(p.id) }
+
             ConnectionDnsSection(ownDns, { ownDns = it }, dnsDraft, onOpenDns)
 
             TonalButton(
@@ -353,7 +356,7 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetai
             onDismissRequest = { confirmDelete = false },
             properties = SafeDialog,
             title = { Text("Delete ${p.displayName}?") },
-            text = { Text("The tunnel stops and this server's settings, password and key are removed from the phone.") },
+            text = { Text("The tunnel stops and this server's settings, password and key are removed from the phone." + appsFreedNote(p.id)) },
             confirmButton = {
                 GhostButton(onClick = {
                     TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id)
