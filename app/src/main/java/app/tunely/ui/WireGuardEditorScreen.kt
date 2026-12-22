@@ -81,7 +81,7 @@ fun WireGuardEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             try {
-                val (name, bytes) = withContext(Dispatchers.IO) { readFile(ctx, uri) }
+                val (name, bytes) = withContext(Dispatchers.IO) { readConfigFile(ctx, uri) }
                 use(bytes.decodeToString(), name, "This is not a WireGuard file")
             } catch (e: Exception) {
                 error = (e as? VpnConfigException)?.message ?: "The file could not be read"

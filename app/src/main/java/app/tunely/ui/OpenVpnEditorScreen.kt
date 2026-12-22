@@ -96,7 +96,7 @@ fun OpenVpnEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, 
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             try {
-                val files = withContext(Dispatchers.IO) { uris.associate { readFile(ctx, it) } }
+                val files = withContext(Dispatchers.IO) { uris.associate { readConfigFile(ctx, it) } }
                 val chosen = files.entries.firstOrNull { OvpnConfig.looksLikeConfig(it.value.decodeToString()) }
                 val base = chosen?.value?.decodeToString() ?: p.vpnConfig.takeIf { missing.isNotEmpty() }
                 if (base == null) error = "This is not an .ovpn file"
@@ -278,7 +278,7 @@ private fun summary(c: OvpnConfig): String = listOfNotNull(
 ).joinToString(" · ")
 
 /** The name and content of a file the user chose. */
-internal fun readFile(ctx: Context, uri: Uri): Pair<String, ByteArray> {
+internal fun readConfigFile(ctx: Context, uri: Uri): Pair<String, ByteArray> {
     val name = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
     } ?: uri.lastPathSegment.orEmpty()
