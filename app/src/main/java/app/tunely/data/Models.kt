@@ -178,7 +178,31 @@ data class Vault(
     val appRoutes: AppRoutes = AppRoutes(),
     /** Connections the user stopped that would otherwise run for the apps given to them. */
     val paused: Set<String> = emptySet(),
+    /** Keyhan's section is in use (Settings). Off: it is hidden and never runs. See [withKeyhan]. */
+    val keyhanOn: Boolean = false,
 ) {
+    /** The connections to list: all of them, less the saved Keyhan one while Keyhan is off. */
+    val shownProfiles: List<Profile> get() = if (keyhanOn) profiles else profiles.filterNot { it.isKeyhan }
+
+    /**
+     * Turns Keyhan on or off. Off takes it out of the chain, with what ran on top of it, and gives its
+     * apps back to the VPN's connection, so nothing waits for it. The licence stays saved.
+     */
+    fun withKeyhan(on: Boolean): Vault {
+        if (on) return copy(keyhanOn = true)
+        val ids = profiles.filter { it.isKeyhan }.map { it.id }.toSet()
+        val chain = chain.takeWhile { it.id !in ids }
+        val stopped = this.chain.drop(chain.size).map { it.id }.toSet()
+        return copy(
+            keyhanOn = false,
+            chain = chain,
+            lastChain = lastChain.takeWhile { it.id !in ids },
+            profiles = profiles.map { if (it.active && it.id in stopped) it.copy(active = false) else it },
+            appRoutes = ids.fold(appRoutes) { r, id -> r.assign(id, emptyList()) },
+            paused = paused - ids,
+        )
+    }
+
     /**
      * Connections that must run next to the chain because apps were given to them: only while a VPN
      * is on, and not those already in the chain.

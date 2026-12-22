@@ -55,7 +55,7 @@ import app.tunely.ssh.formatBytes
 
 /**
  * The side menu: subscriptions first (each one opens its server list), a button that updates
- * them all, then Keyhan and the app's other pages.
+ * them all, then Keyhan (when it is on in Settings) and the app's other pages.
  */
 @Composable
 fun SideMenu(
@@ -147,7 +147,7 @@ fun SideMenu(
                 }
             }
 
-            if (KeyhanSupport.built) {
+            if (KeyhanSupport.built && vault.keyhanOn) {
                 Spacer(Modifier.height(10.dp))
                 Caption("Keyhan", Modifier.padding(start = 4.dp))
                 MenuItem(TnIcons.Lock, "Keyhan VPN", onKeyhan)

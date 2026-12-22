@@ -71,6 +71,45 @@ class KeyhanTest {
     }
 
     @Test
+    fun offUntilTurnedOn() {
+        assertFalse(Vault().keyhanOn)
+        assertEquals(listOf(v2ray), both.shownProfiles)
+        assertEquals(listOf(v2ray, keyhan), both.withKeyhan(true).shownProfiles)
+    }
+
+    @Test
+    fun whileOffNothingStartsIt() {
+        setVault(both.copy(profiles = listOf(keyhan)))
+        assertFalse(Store.push("k", vpn = true))
+        assertEquals(emptyList<ChainEntry>(), Store.tileChain())
+        assertEquals(emptyList<ChainEntry>(), Store.chain)
+    }
+
+    @Test
+    fun turningItOffStopsItAndFreesItsApps() {
+        val on = both.copy(
+            keyhanOn = true,
+            profiles = listOf(v2ray.copy(active = true), keyhan),
+            chain = listOf(ChainEntry("v", vpn = true)),
+            lastChain = listOf(ChainEntry("v", vpn = true)),
+            appRoutes = AppRoutes(mapOf("com.work" to "k", "com.chat" to "v")),
+            paused = setOf("k"),
+        )
+        val off = on.withKeyhan(false)
+        assertEquals(on.copy(keyhanOn = false, appRoutes = AppRoutes(mapOf("com.chat" to "v")), paused = emptySet()), off)
+        assertFalse(off.keyhanInVpn)
+
+        val whole = on.copy(
+            profiles = listOf(v2ray, keyhan.copy(active = true)),
+            chain = listOf(ChainEntry("k", vpn = true)),
+            lastChain = listOf(ChainEntry("k", vpn = true)),
+        ).withKeyhan(false)
+        assertEquals(emptyList<ChainEntry>(), whole.chain)
+        assertEquals(emptyList<ChainEntry>(), whole.lastChain)
+        assertEquals(listOf(v2ray, keyhan), whole.profiles) // the licence is still there
+    }
+
+    @Test
     fun licenceIsNeverExported() {
         val text = ShareLinks.encodeAll(listOf(v2ray, keyhan))
         assertEquals(1, text.lines().size)
