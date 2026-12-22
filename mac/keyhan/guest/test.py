@@ -41,7 +41,8 @@ def talk():
         time.sleep(0.2)
     print(f"ready after {time.time() - start:.1f} s")
     for line in (f"time {int(time.time())}", f"module 5 {b64(bytes(range(113)))}", f"password {b64(b'1234')}",
-                 "user 1", "client 999 42", "address 10.2.0.5", "server 127.0.0.1 1 " + b64(b"test"), "connect"):
+                 "user 1", "client 999 42", "version 7 0 0 1", f"info {b64(b'Acme')} {b64(b'Phone')} {b64(b'15')}",
+                 "address 10.2.0.5", "server 127.0.0.1 1 " + b64(b"test"), "connect"):
         f.write(line + "\n")
     f.flush()
     for line in f:

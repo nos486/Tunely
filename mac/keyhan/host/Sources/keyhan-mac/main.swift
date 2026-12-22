@@ -29,6 +29,33 @@ func askPassword() -> String {
     return String(cString: typed)
 }
 
+/// What the Keyhan library is told about this client. Each value overrides a default, so leaving it
+/// alone sends exactly what the sample would send on its own.
+struct Overrides {
+    var deviceId: Int64?            // default: the saved per-licence machine id
+    var userId: UInt32?            // default: the user id from the licence file
+    var clientPort: Int?           // default: the client port from the licence file
+    var address: String?           // default: the saved address, else a random 10.2.0.x
+    var version = "6.11.1.44903"   // major.minor.patch.build reported to the server
+    var manufacturer = "Apple"
+    var model = "Mac"
+    var osVersion = "14"
+
+    /// [version] as its four numbers, or nil when it isn't four numbers.
+    var versionParts: [Int]? {
+        let parts = version.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        return (parts.count == 4 && parts.allSatisfy { ($0 ?? -1) >= 0 }) ? parts.map { $0! } : nil
+    }
+}
+
+/// A device ID typed as up to 16 hex digits (an optional 0x is allowed), or nil when it isn't one.
+func parseDeviceId(_ text: String) -> Int64? {
+    var t = Substring(text)
+    if t.hasPrefix("0x") || t.hasPrefix("0X") { t = t.dropFirst(2) }
+    guard !t.isEmpty, t.count <= 16, t.allSatisfy({ $0.isHexDigit }), let v = UInt64(t, radix: 16) else { return nil }
+    return Int64(bitPattern: v)
+}
+
 /// One run of the program: connects, asks what the server asks, and connects again when it drops.
 final class Session {
     private let licence: Licence
@@ -44,11 +71,14 @@ final class Session {
     private var attempts = 0
     private var newServers: [KeyhanServer] = []
 
-    init(licence: Licence, password: String, folder: URL, port: UInt16) throws {
+    private let over: Overrides
+
+    init(licence: Licence, password: String, folder: URL, port: UInt16, over: Overrides) throws {
         self.licence = licence
         self.password = password
         self.folder = folder
         self.port = port
+        self.over = over
         saved = try Saved.load(licence)
         proxy = try Proxy(port: port)
     }
@@ -90,9 +120,11 @@ final class Session {
         machine.send("time \(Int(Date().timeIntervalSince1970))")
         machine.send("module 5 \(licence.params.base64EncodedString())")
         machine.send("password \(Message.encode(password))")
-        machine.send("user \(licence.user)")
-        machine.send("client \(licence.clientPort) \(saved.machine)")
-        machine.send("address \(saved.address ?? "10.2.0.\(Int.random(in: 1...254))")")
+        machine.send("user \(over.userId ?? licence.user)")
+        machine.send("client \(over.clientPort ?? licence.clientPort) \(over.deviceId ?? saved.machine)")
+        machine.send("address \(over.address ?? saved.address ?? "10.2.0.\(Int.random(in: 1...254))")")
+        machine.send("version \((over.versionParts ?? [6, 11, 1, 44903]).map(String.init).joined(separator: " "))")
+        machine.send("info \(Message.encode(over.manufacturer)) \(Message.encode(over.model)) \(Message.encode(over.osVersion))")
         for (s, ip) in servers { machine.send("server \(ip) \(s.id) \(Message.encode(s.name))") }
         machine.send("connect")
     }
@@ -161,20 +193,41 @@ final class Session {
 setbuf(stdout, nil)
 signal(SIGPIPE, SIG_IGN)
 
+let usage = """
+    usage: keyhan-mac [options] <licence.usf>
+      --port <n>           SOCKS5 proxy port on this Mac (default 1085)
+    Keyhan inputs (each defaults to what the licence or the sample would send):
+      --device-id <hex>    device id the server binds the licence to (up to 16 hex digits)
+      --user <n>           user (account) id
+      --client-port <n>    Keyhan client port
+      --address <ip>       this computer's IPv4 inside the tunnel
+      --version <a.b.c.d>  client version reported to the server
+      --manufacturer <s>   device manufacturer (default Apple)
+      --model <s>          device model (default Mac)
+      --os-version <s>     OS version (default 14)
+    """
+
 var path: String?
 var port: UInt16 = 1085
+var over = Overrides()
 var arguments = CommandLine.arguments.dropFirst()
+func value(_ name: String) -> String { arguments.popFirst() ?? stop("\(name) needs a value\n\(usage)") }
 while let a = arguments.popFirst() {
-    if a == "--port", let p = arguments.popFirst().flatMap({ UInt16($0) }), p > 0 {
-        port = p
-    } else if !a.hasPrefix("-"), path == nil {
-        path = a
-    } else {
-        path = nil
-        break
+    switch a {
+    case "--port": port = UInt16(value(a)).flatMap { $0 > 0 ? $0 : nil } ?? stop("--port must be 1–65535")
+    case "--device-id": over.deviceId = parseDeviceId(value(a)) ?? stop("--device-id is up to 16 hex digits")
+    case "--user": over.userId = UInt32(value(a)) ?? stop("--user must be a number")
+    case "--client-port": over.clientPort = Int(value(a)).flatMap { (1...65535).contains($0) ? $0 : nil } ?? stop("--client-port must be 1–65535")
+    case "--address": over.address = value(a)
+    case "--version": over.version = value(a); if over.versionParts == nil { stop("--version must be four numbers, like 6.11.1.44903") }
+    case "--manufacturer": over.manufacturer = value(a)
+    case "--model": over.model = value(a)
+    case "--os-version": over.osVersion = value(a)
+    default:
+        if !a.hasPrefix("-"), path == nil { path = a } else { path = nil; arguments = ArraySlice<String>(); break }
     }
 }
-guard let path else { stop("usage: keyhan-mac [--port 1085] <licence.usf>") }
+guard let path else { stop(usage) }
 
 let folder = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("linux")
 let session: Session
@@ -182,7 +235,7 @@ do {
     guard let data = FileManager.default.contents(atPath: path) else { stop("Can't read \(path)") }
     let licence = try Licence(data)
     guard !licence.servers.isEmpty else { stop("The licence file names no server") }
-    session = try Session(licence: licence, password: licence.password.isEmpty ? askPassword() : licence.password, folder: folder, port: port)
+    session = try Session(licence: licence, password: licence.password.isEmpty ? askPassword() : licence.password, folder: folder, port: port, over: over)
 } catch {
     stop("\(error)")
 }
