@@ -376,7 +376,7 @@ private fun RouteSection(p: Profile, onChange: (Profile) -> Unit) {
     val all = Store.profiles
     val hops = p.jumpIds.mapNotNull { id -> all.firstOrNull { it.id == id } }
     // Only SSH servers can be jump hosts for now; going through a V2Ray connection comes later.
-    val candidates = all.filter { it.id != p.id && it.id !in p.jumpIds && !it.isXray }
+    val candidates = all.filter { it.id != p.id && it.id !in p.jumpIds && it.isSsh }
 
     SectionCard("Route · jump hosts (-J)", action = {
         Box {

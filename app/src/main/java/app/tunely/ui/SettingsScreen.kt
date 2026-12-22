@@ -88,7 +88,7 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit) {
                 val text = ShareLinks.encodeAll(Store.profiles) + "\n"
                 ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
             }.isSuccess
-            Toast.makeText(ctx, if (ok) "${Store.profiles.size} connection(s) exported" else "Export failed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, if (ok) "${Store.profiles.count { !it.isKeyhan }} connection(s) exported" else "Export failed", Toast.LENGTH_SHORT).show()
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

@@ -1,9 +1,12 @@
 package app.tunely.service
 
 import android.content.Context
+import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
+import app.tunely.keyhan.KeyhanException
+import app.tunely.keyhan.KeyhanLink
 import app.tunely.ssh.TunnelSession
 import app.tunely.ssh.formatBytes
 import app.tunely.ssh.LocalSocksServer
@@ -95,7 +98,12 @@ class TunnelRunner(
     private suspend fun loop() {
         val first = Store.profile(profileId) ?: return
         TunnelHub.update(profileId) { it.copy(proxyPort = proxyPort) }
-        if (!first.isXray && sshProxy == null) {
+        if (first.isKeyhan && viaPort > 0) {
+            // Its library opens UDP sockets of its own, which can't be sent through a proxy.
+            fail(first, "Keyhan connects directly, so it can't start on top of ${viaName ?: "another connection"}. To use both, start the other one as VPN and choose apps for Keyhan")
+            return
+        }
+        if (first.isSsh && sshProxy == null) {
             val srv = LocalSocksServer("127.0.0.1", proxyPort, first) { (current as? TunnelSession)?.target }
             try {
                 srv.start()
@@ -116,7 +124,7 @@ class TunnelRunner(
             TunnelHub.update(profileId) {
                 it.copy(
                     phase = Phase.CONNECTING,
-                    message = "Connecting to ${profile.host}",
+                    message = "Connecting to ${profile.host.ifBlank { profile.displayName }}",
                     hops = chain.map { h -> h.displayName },
                     hopsOk = 0,
                     nextRetryAt = 0,
@@ -154,16 +162,16 @@ class TunnelRunner(
                 }
             }
 
-            val session: Link = if (profile.isXray) {
-                XrayLink(ctx, profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
-            } else {
-                TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
+            val session: Link = when (profile.kind) {
+                Kind.XRAY -> XrayLink(ctx, profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
+                Kind.KEYHAN -> KeyhanLink(ctx, profile, proxyPort) { dns -> TunnelHub.update(profileId) { it.copy(dns = dns) } }
+                Kind.SSH -> TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
             }
             current = session
             var kicked = false
             try {
                 runInterruptible { session.connect() }
-                if (profile.isXray) TunnelHub.update(profileId) { it.copy(hopsOk = chain.size) }
+                if (!profile.isSsh) TunnelHub.update(profileId) { it.copy(hopsOk = chain.size) }
                 while (kicks.tryReceive().isSuccess) { /* drop kicks that came in while connecting */ }
                 var forwards = session.startForwards()
                 val connectedAt = System.currentTimeMillis()
@@ -181,6 +189,10 @@ class TunnelRunner(
                         break
                     }
                     if (!session.isAlive()) {
+                        session.endReason?.let {
+                            fail(profile, it)
+                            return
+                        }
                         LogBus.w(profile, "Connection lost")
                         break
                     }
@@ -255,7 +267,7 @@ class TunnelRunner(
         )
 
         fun isFatal(e: Throwable): Boolean {
-            if (e is XrayConfigException) return true
+            if (e is XrayConfigException || e is KeyhanException) return true
             var t: Throwable? = e
             while (t != null) {
                 val m = t.message.orEmpty()
@@ -269,7 +281,7 @@ class TunnelRunner(
             val m = e.message.orEmpty()
             val cause = e.cause
             return when {
-                e is XrayConfigException -> m
+                e is XrayConfigException || e is KeyhanException -> m
                 m.contains("Auth fail", true) || m.contains("Auth cancel", true) ||
                     m.contains("authentication failures", true) || m.contains("Permission denied", true) ->
                     "Login failed: check the username, password or key"

@@ -35,3 +35,21 @@ LOCAL_STATIC_LIBRARIES := yaml lwip hev-task-system
 LOCAL_LDFLAGS += -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
 LOCAL_LDFLAGS += -Wl,--wrap=hev_socks5_session_bind
 include $(BUILD_SHARED_LIBRARY)
+
+# libtunely-netstack.so: the other way round, a SOCKS5 proxy in front of a tunnel that only speaks
+# IP packets (Keyhan). It has its own copy of lwIP, built with netstack/include/lwipopts.h.
+include $(CLEAR_VARS)
+LOCAL_PATH := $(TUNELY_JNI)
+LWIP_PATH := $(HEV_PATH)/third-part/lwip
+LOCAL_MODULE := tunely-netstack
+LOCAL_SRC_FILES := \
+    netstack/tunely-netstack.c \
+    netstack/tunely-netstack-jni.c \
+    $(patsubst $(TUNELY_JNI)/%,%,$(foreach dir,. ipv4 ipv6,$(wildcard $(LWIP_PATH)/src/core/$(dir)/*.c)))
+LOCAL_C_INCLUDES := \
+    $(TUNELY_JNI)/netstack/include \
+    $(LWIP_PATH)/src/include \
+    $(LWIP_PATH)/src/ports/include
+LOCAL_CFLAGS := -fvisibility=hidden -DFD_SET_DEFINED -DSOCKLEN_T_DEFINED
+LOCAL_LDFLAGS := -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
+include $(BUILD_SHARED_LIBRARY)

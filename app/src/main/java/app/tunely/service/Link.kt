@@ -19,6 +19,8 @@ interface Link {
     val received: Long
     /** Last measured delay through the connection in ms, or -1. */
     val latencyMs: Long get() = -1
+    /** Once [isAlive] is false: why this must not reconnect by itself, or null if it may. */
+    val endReason: String? get() = null
     /** Where the VPN should send apps' traffic while this link is up. */
     fun vpnUpstream(): VpnUpstream?
     fun close()

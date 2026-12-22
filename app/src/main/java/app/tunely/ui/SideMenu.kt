@@ -49,12 +49,13 @@ import app.tunely.R
 import app.tunely.data.Store
 import app.tunely.data.Subscription
 import app.tunely.data.Subscriptions
+import app.tunely.keyhan.KeyhanSupport
 import app.tunely.service.SubscriptionUpdater
 import app.tunely.ssh.formatBytes
 
 /**
  * The side menu: subscriptions first (each one opens its server list), a button that updates
- * them all, then the app's other pages.
+ * them all, then Keyhan and the app's other pages.
  */
 @Composable
 fun SideMenu(
@@ -64,6 +65,7 @@ fun SideMenu(
     onLogs: () -> Unit,
     onDns: () -> Unit,
     onApps: () -> Unit,
+    onKeyhan: () -> Unit,
 ) {
     val vault by Store.vault.collectAsState()
     val updating by SubscriptionUpdater.updating.collectAsState()
@@ -143,6 +145,12 @@ fun SideMenu(
                         modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
                     )
                 }
+            }
+
+            if (KeyhanSupport.built) {
+                Spacer(Modifier.height(10.dp))
+                Caption("Keyhan", Modifier.padding(start = 4.dp))
+                MenuItem(TnIcons.Lock, "Keyhan VPN", onKeyhan)
             }
 
             Spacer(Modifier.height(10.dp))

@@ -25,6 +25,8 @@ data class TunnelStatus(
     val latencyMs: Long = -1,
     /** The SOCKS5 proxy this connection offers on 127.0.0.1 while it runs (0 if not running). */
     val proxyPort: Int = 0,
+    /** Keyhan: the DNS servers inside its network, once connected. */
+    val dns: List<String> = emptyList(),
 )
 
 data class HostKeyAlert(

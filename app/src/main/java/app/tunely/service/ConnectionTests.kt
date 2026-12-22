@@ -40,7 +40,8 @@ object ConnectionTests {
     fun runAll(ctx: Context) {
         if (_running.value) return
         val app = ctx.applicationContext
-        val list = Store.profiles
+        // Keyhan has no test: signing in may need a code from the user.
+        val list = Store.profiles.filterNot { it.isKeyhan }
         if (list.isEmpty()) return
         _running.value = true
         _results.value = list.associate { it.id to TestResult.Running }

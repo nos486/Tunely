@@ -15,8 +15,17 @@ object VpnConfig {
     const val MAPPED_NETMASK = "255.192.0.0"
 
     /** Local networks kept out of the VPN when "Local network direct" is on: private, link-local, and multicast plus reserved and broadcast (224/3). 127/8 never enters it anyway. */
-    val LOCAL_V4 = listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/3")
+    val PRIVATE_V4 = listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    val LOCAL_V4 = PRIVATE_V4 + listOf("169.254.0.0/16", "224.0.0.0/3")
     val LOCAL_V6 = listOf("fe80::/10", "fd00::/8", "ff00::/8")
+
+    /** Is this IPv4 address in [PRIVATE_V4]? */
+    fun isPrivate(ip: ByteArray): Boolean {
+        if (ip.size != 4) return false
+        val a = ip[0].toInt() and 0xFF
+        val b = ip[1].toInt() and 0xFF
+        return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
+    }
 
     /**
      * IPv4 routes that cover everything except [excluded] (CIDRs), as (address, prefix). Android

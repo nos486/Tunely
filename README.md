@@ -20,6 +20,7 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
 - **Iran without VPN** (on by default): while the VPN is on, traffic to Iranian addresses and domains goes straight out of the phone instead of through the chain, TCP and UDP. Lists: `geoip:ir` and `geosite:ir` from [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules) (GPL-3.0); a copy ships with the app and Settings → Iran without VPN updates it (weekly by itself too, through the running chain if there is one)
 - **Local network direct** (on by default): with the VPN on, 10.x, 172.16–31.x, 192.168.x, link-local and multicast addresses are left out of the VPN's routes, so devices at home are reached directly and never through the chain. Wireless display, casting and file sharing over Wi-Fi (Samsung, Xiaomi, Oppo, Vivo, Huawei and others) stay outside the VPN too. Google Cast and Quick Share run inside Google Play services, which stays in the VPN but may use the Wi-Fi network when it asks for it. Android allows that for all apps or none, so while this is on, any app that asks for a specific network can go around the VPN; turn it off to forbid that
 - **A connection per app** (menu → Connection per app, or a connection's settings → Apps; Android 10+): while the VPN is on, chosen apps use a connection of their own, for example Instagram through one V2Ray server and the browser through another. Those connections run next to the chain, each connecting directly, and start and stop with the VPN. Every other app uses the connection started as VPN or, if you choose so, stays out of it. Apps can also be set to go direct. If an app's connection is down, its traffic is refused rather than sent another way. DNS and the direct rules (Iran, local network) apply to all apps in the VPN alike. Nothing changes until an app is chosen
+- **Keyhan Enterprise VPN** (menu → Keyhan VPN; only in builds that include Keyhan's libraries, see below): a section of its own. Choose the `.usf` licence file, type its password, connect. It runs for the whole phone, or next to V2Ray: start V2Ray as VPN, then choose which apps use Keyhan. Those apps get Keyhan's own DNS and reach the company's private addresses; the Iran and local network shortcuts don't apply to them. Codes the server asks for while signing in come up as a dialog. The licence and password are encrypted on the phone and never exported
 - **IPv6 off** by default (Settings → Network): servers are reached over IPv4, the DNS server gives no IPv6 addresses, and IPv6 inside the VPN is refused at once so apps use IPv4
 - **Start/stop button** at the bottom of the home screen: stops everything, or starts the last session again exactly as it was (same connections, order and modes)
 - **Test all**: one tap on the home screen checks every connection directly from the phone (V2Ray: a real request through the server; SSH: sign in and close) and shows the delay or the error on each row
@@ -80,6 +81,22 @@ git submodule update --init --recursive
 The first build downloads Xray-core for Android ([AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite), LGPL-3.0) into `app/libs/` and checks its SHA-256. The version is pinned in `app/build.gradle.kts`.
 
 VPN mode uses [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (MIT), a submodule in `app/src/main/jni`, built by ndk-build together with `tunely-flows.c`, which tells the app which connection belongs to which app.
+
+### Keyhan
+
+Keyhan's libraries belong to Payam Pardaz. They may be used in Tunely but are not in this repository, and neither is the reader for its licence files. Without them everything else builds as usual and the Keyhan section is hidden. To include them, put the bundle in `app/keyhan/` (ignored by git):
+
+```
+app/keyhan/jniLibs/arm64-v8a/      libcore-api.so, libsaba.so
+app/keyhan/jniLibs/armeabi-v7a/    libcore-api.so, libsaba.so
+app/keyhan/java/                   app/tunely/keyhan/UsfReader.kt
+```
+
+On GitHub Actions, those files come from the root of a private repository, `nos486/tunely-keyhan`. Set the `KEYHAN_TOKEN` secret to a token that can only read it. Forks can point `KEYHAN_REPO` (`owner/name`) at their own, or go without.
+
+If Keyhan's library doesn't run on a phone, only Keyhan is affected. If it crashes the app, Tunely starts again without it once, so V2Ray and SSH come back.
+
+Keyhan's library makes the connection and expects to own the phone's VPN interface, which Tunely already uses. It gets a socket instead, and `jni/netstack` (built on lwIP) turns the IP packets on the other end into a SOCKS5 proxy like those of the other connections.
 
 ## Tech
 
