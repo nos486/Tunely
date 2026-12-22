@@ -41,6 +41,7 @@ import app.tunely.data.Store
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelRunner
 import app.tunely.service.TunnelService
+import app.tunely.vpn.AppRouter
 import app.tunely.service.XrayLink
 import app.tunely.xray.XrayEngine
 import app.tunely.xray.XrayLinks
@@ -51,7 +52,7 @@ import kotlinx.coroutines.withContext
 
 /** Add or edit a V2Ray connection: paste a share link, name it, choose VPN. */
 @Composable
-fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetails: (String) -> Unit, onOpenDns: () -> Unit) {
+fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetails: (String) -> Unit, onOpenDns: () -> Unit, onApps: (String) -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -105,7 +106,7 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
         if (final == null) return
         if (ownDns) dnsDraft.problem()?.let { error = "DNS: $it"; return }
         applyDns(Store.effectiveDns()) { Store.upsert(final.copy(dns = if (ownDns) dnsDraft.value() else null)) }
-        if (final.active) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
+        if (final.active || final.id in AppRouter.extras(Store.vault.value)) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
         onBack()
     }
 
@@ -172,6 +173,8 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
                 ProxyPortField(proxyPortText) { proxyPortText = it }
             }
 
+            if (!isNew) ConnectionAppsSection(p.id) { onApps(p.id) }
+
             ConnectionDnsSection(ownDns, { ownDns = it }, dnsDraft, onOpenDns)
 
             TonalButton(
@@ -206,7 +209,7 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
             onDismissRequest = { confirmDelete = false },
             properties = SafeDialog,
             title = { Text("Delete ${p.displayName}?") },
-            text = { Text("The connection stops and its link is removed from the phone.") },
+            text = { Text("The connection stops and its link is removed from the phone." + appsFreedNote(p.id)) },
             confirmButton = {
                 GhostButton(onClick = {
                     TunnelService.send(ctx, TunnelService.ACTION_STOP, p.id)

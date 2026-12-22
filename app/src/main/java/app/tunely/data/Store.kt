@@ -196,6 +196,7 @@ object Store {
             profiles = list.map { if (it.active && it.id !in keep) it.copy(active = false) else it },
             chain = chain,
             lastChain = v.lastChain.filter { it.id != id },
+            appRoutes = v.appRoutes.assign(id, emptyList()),
             exitIps = v.exitIps - id,
         ))
     }
@@ -256,6 +257,19 @@ object Store {
     fun setIpv6(on: Boolean) {
         val v = _vault.value
         save(v.copy(ipv6 = on))
+    }
+
+    /** Makes [pkgs] the apps that use [target]: a connection's id, or [AppRoutes.DIRECT]. */
+    @Synchronized
+    fun setApps(target: String, pkgs: Collection<String>) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.assign(target, pkgs)))
+    }
+
+    @Synchronized
+    fun setOthersDirect(on: Boolean) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.copy(othersDirect = on)))
     }
 
     // ---- Subscriptions ----

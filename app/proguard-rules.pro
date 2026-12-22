@@ -13,6 +13,7 @@
 
 # hev-socks5-tunnel finds this class and its native methods by name.
 -keep class app.tunely.vpn.TProxy { *; }
+-keep class app.tunely.vpn.Flows { *; }
 
 # Xray-core (gomobile): Go calls back into these by name.
 -keep class go.** { *; }

@@ -153,7 +153,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                 if (entryVpn) {
                     val problem = vpnState.problems[p.id]
                     val (color, note) = when {
-                        vpnState.ownerId == p.id && vpnState.up -> StatusColors.Good to "VPN on: all phone traffic goes through this chain"
+                        vpnState.ownerId == p.id && vpnState.up -> StatusColors.Good to (if (vault.appRoutes.apps.isEmpty()) "VPN on: all phone traffic goes through this chain" else "VPN on: apps without a connection of their own go through this chain")
                         vpnState.ownerId == p.id -> StatusColors.Off to "VPN starting…"
                         problem != null -> StatusColors.Bad to problem
                         else -> StatusColors.Off to "VPN starts when this connects"

@@ -18,6 +18,7 @@ An Android app that keeps SSH tunnels and V2Ray connections open around the cloc
 - **Per-connection DNS**: a connection can have DNS settings of its own (in its settings, under DNS); they apply while it holds the VPN, and the global ones apply otherwise. The globe in the top bar opens the global DNS settings
 - **Iran without VPN** (on by default): while the VPN is on, traffic to Iranian addresses and domains goes straight out of the phone instead of through the chain, TCP and UDP. Lists: `geoip:ir` and `geosite:ir` from [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules) (GPL-3.0); a copy ships with the app and Settings → Iran without VPN updates it (weekly by itself too, through the running chain if there is one)
 - **Local network direct** (on by default): with the VPN on, 10.x, 172.16–31.x, 192.168.x, link-local and multicast addresses are left out of the VPN's routes, so devices at home are reached directly and never through the chain
+- **A connection per app** (menu → Connection per app, or a connection's settings → Apps; Android 10+): while the VPN is on, chosen apps use a connection of their own, for example Instagram through one V2Ray server and the browser through another. Those connections run next to the chain, each connecting directly, and start and stop with the VPN. Every other app uses the connection started as VPN or, if you choose so, stays out of it. Apps can also be set to go direct. If an app's connection is down, its traffic is refused rather than sent another way. DNS and the direct rules (Iran, local network) apply to all apps in the VPN alike. Nothing changes until an app is chosen
 - **IPv6 off** by default (Settings → Network): servers are reached over IPv4, the DNS server gives no IPv6 addresses, and IPv6 inside the VPN is refused at once so apps use IPv4
 - **Start/stop button** at the bottom of the home screen: stops everything, or starts the last session again exactly as it was (same connections, order and modes)
 - **Test all**: one tap on the home screen checks every connection directly from the phone (V2Ray: a real request through the server; SSH: sign in and close) and shows the delay or the error on each row
@@ -77,7 +78,7 @@ git submodule update --init --recursive
 
 The first build downloads Xray-core for Android ([AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite), LGPL-3.0) into `app/libs/` and checks its SHA-256. The version is pinned in `app/build.gradle.kts`.
 
-VPN mode uses [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (MIT), a submodule in `app/src/main/jni`, built by ndk-build.
+VPN mode uses [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (MIT), a submodule in `app/src/main/jni`, built by ndk-build together with `tunely-flows.c`, which tells the app which connection belongs to which app.
 
 ## Tech
 

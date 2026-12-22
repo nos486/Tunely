@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
 import app.tunely.data.Profile
 import app.tunely.service.Phase
@@ -46,6 +47,9 @@ fun modeLabel(vpn: Boolean, st: TunnelStatus?): String =
 fun ChainCard(
     entries: List<Pair<ChainEntry, Profile>>,
     statuses: Map<String, TunnelStatus>,
+    routes: AppRoutes,
+    /** Connections running next to the chain, only for the apps given to them. */
+    forApps: List<Profile>,
     onOpen: (String) -> Unit,
     onStopAll: () -> Unit,
 ) {
@@ -54,7 +58,7 @@ fun ChainCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Running", fontWeight = FontWeight.Medium, fontSize = Ds.textBody, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(6.dp))
-            Tag("${entries.size}", Tone.Solid)
+            Tag("${entries.size + forApps.size}", Tone.Solid)
             Spacer(Modifier.weight(1f))
             DsButton(onClick = onStopAll, kind = ButtonKind.Ghost, small = true) {
                 Icon(TnIcons.Power, contentDescription = null, tint = StatusColors.Bad, modifier = Modifier.size(14.dp))
@@ -101,12 +105,46 @@ fun ChainCard(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                if (closed) "Closed by VPN: all phone traffic uses this chain"
+                if (closed && routes.onlyListed) "Closed by VPN: only the apps you gave a connection use it"
+                else if (closed && routes.apps.isNotEmpty()) "Closed by VPN: apps without a connection of their own use this chain"
+                else if (closed) "Closed by VPN: all phone traffic uses this chain"
                 else "Open: the next connection goes through ${entries.lastOrNull()?.second?.displayName}",
                 fontSize = Ds.textMeta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
             )
+        }
+        forApps.forEachIndexed { i, p ->
+            val st = statuses[p.id]
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (i == 0) 6.dp else 0.dp)
+                    .height(30.dp)
+                    .clickable { onOpen(p.id) }
+                    .padding(end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) { StatusDot(statusColor(st)) }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    p.displayName,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = Ds.textBody,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    statusText(st),
+                    fontSize = Ds.textMeta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                AppIconStack(routes.appsOf(p.id), max = 4, size = 18.dp)
+            }
         }
     }
 }

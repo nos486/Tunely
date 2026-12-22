@@ -23,6 +23,7 @@ import app.tunely.TunelyApp
 import app.tunely.data.LogBus
 import app.tunely.data.Store
 import app.tunely.ui.MainActivity
+import app.tunely.vpn.AppRouter
 import app.tunely.vpn.VpnBridge
 import app.tunely.xray.XrayEngine
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
@@ -84,6 +88,18 @@ class TunnelService : Service() {
         scope.launch {
             VpnBridge.state.collect { updateNotification() }
         }
+        scope.launch {
+            // Apps were given to other connections: start or stop those, then rebuild the VPN, which
+            // also ends the apps' open connections so none stays on the old route.
+            Store.vault.map { it.appRoutes }.distinctUntilChanged().drop(1).collect {
+                main.post {
+                    if (runners.isEmpty()) return@post
+                    gaveUp.clear()
+                    syncRunners()
+                    VpnBridge.reloadDns()
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -93,6 +109,10 @@ class TunnelService : Service() {
             ACTION_START -> if (id != null) {
                 if (Store.chain.any { it.id == id }) {
                     // Already running (its settings changed): restart it in place, same port and mode.
+                    runners.remove(id)?.stop()
+                } else if (id in AppRouter.extras(Store.vault.value)) {
+                    // Runs only for the apps given to it: same, and try again if it had given up.
+                    gaveUp -= id
                     runners.remove(id)?.stop()
                 } else if (!Store.push(id, intent.getBooleanExtra(EXTRA_VPN, false))) {
                     LogBus.w(Store.profile(id), "Not started: a VPN already closes the chain. Stop it first")
@@ -140,17 +160,29 @@ class TunnelService : Service() {
     /** Each running connection's proxy port, kept while it stays in the chain (restarts reuse it). */
     private val ports = ConcurrentHashMap<String, Int>()
 
+    /** Running only for the apps given to them, next to the chain. Main thread only. */
+    private val extras = mutableSetOf<String>()
+
+    /** Of those, the ones that hit an error only the user can fix. Not started again until something changes. */
+    private val gaveUp = mutableSetOf<String>()
+
     /**
      * Makes the runners match [Store.chain]: stops those no longer in it, and starts the missing
-     * ones from the bottom up, each connecting through the proxy of the one below.
+     * ones from the bottom up, each connecting through the proxy of the one below. While the chain
+     * is a VPN, the connections chosen for single apps run next to it, each connecting directly.
      */
     private fun syncRunners() {
         val chain = Store.chain
-        val ids = chain.map { it.id }.toSet()
-        runners.keys.filter { it !in ids }.forEach { rid ->
+        val forApps = AppRouter.extras(Store.vault.value)
+        if (forApps.isEmpty()) gaveUp.clear()
+        val ids = chain.map { it.id }.toSet() + (forApps - gaveUp)
+        // One that moves into the chain has to start again, to go through the connection below it.
+        runners.keys.filter { it !in ids || (it in extras && it !in forApps) }.forEach { rid ->
             runners.remove(rid)?.stop()
             ports.remove(rid)
         }
+        extras.clear()
+        extras += forApps
         var below = 0
         var belowName: String? = null
         var belowSsh = false
@@ -164,12 +196,20 @@ class TunnelService : Service() {
             belowName = p.displayName
             belowSsh = !p.isXray
         }
+        for (id in forApps - gaveUp) {
+            val p = Store.profile(id) ?: continue
+            val port = ports.getOrPut(id) { if (p.proxyPort in 1..65535) p.proxyPort else XrayEngine.freePort() }
+            runners.getOrPut(id) {
+                TunnelRunner(applicationContext, id, scope, port, viaPort = 0, vpn = false, onGiveUp = ::onRunnerGaveUp)
+            }.start()
+        }
     }
 
     /** A runner hit a login or host key error. Keep its error on screen, stop the service if nothing else runs. */
     private fun onRunnerGaveUp(id: String) = main.post {
         runners.remove(id)
         ports.remove(id)
+        if (id in extras) gaveUp += id
         // It left the chain, and so did everything on top of it.
         syncRunners()
         if (runners.isEmpty()) {

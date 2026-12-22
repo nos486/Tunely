@@ -61,6 +61,7 @@ import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.formatBytes
+import app.tunely.vpn.AppRouter
 
 @Composable
 fun HomeScreen(
@@ -72,6 +73,8 @@ fun HomeScreen(
     onLogs: () -> Unit,
     onSettings: () -> Unit,
     onDns: () -> Unit,
+    /** Opens the list of apps that use a connection. */
+    onApps: (String) -> Unit,
     /** Opens the side menu. */
     onMenu: () -> Unit,
     onAddSubscription: () -> Unit,
@@ -97,6 +100,7 @@ fun HomeScreen(
     var confirmStop by remember { mutableStateOf<Profile?>(null) }
     val chain = vault.chain.mapNotNull { e -> vault.profiles.firstOrNull { it.id == e.id }?.let { e to it } }
     val closed = chain.lastOrNull()?.first?.vpn == true
+    val forApps = AppRouter.extras(vault)
 
     val resume = rememberResume()
     Scaffold(
@@ -141,6 +145,8 @@ fun HomeScreen(
                 ChainCard(
                     entries = chain,
                     statuses = statuses,
+                    routes = vault.appRoutes,
+                    forApps = forApps.mapNotNull { id -> vault.profiles.firstOrNull { it.id == id } },
                     onOpen = onDetails,
                     onStopAll = { TunnelService.send(ctx, TunnelService.ACTION_STOP_ALL) },
                 )
@@ -186,6 +192,9 @@ fun HomeScreen(
                     ipChecking = p.id in ipChecking,
                     ipError = ipErrors[p.id],
                     subName = vault.subscriptions.firstOrNull { it.id == p.subId }?.displayName,
+                    apps = vault.appRoutes.appsOf(p.id),
+                    forApps = p.id in forApps,
+                    onApps = { onApps(p.id) },
                     onClick = { onOpen(p.id) },
                     onStart = { vpn -> connect(p, vpn) },
                     onStop = {
@@ -319,23 +328,28 @@ private fun ProfileRow(
     ipError: String?,
     /** The subscription this server was picked from, if any. */
     subName: String?,
+    /** Packages of the apps that use this connection. */
+    apps: List<String>,
+    /** Running next to the chain, only for [apps]. */
+    forApps: Boolean,
+    onApps: () -> Unit,
     onClick: () -> Unit,
     onStart: (vpn: Boolean) -> Unit,
     onStop: () -> Unit,
 ) {
     val running = position >= 0
-    val sv = statusView(st, running, now)
+    val sv = statusView(st, running || forApps, now)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Panel(
         onClick = onClick,
-        color = if (running) Fill.active else Fill.panel,
+        color = if (running || forApps) Fill.active else Fill.panel,
         spacing = 4.dp,
         padding = PaddingValues(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (running) StatusDot(sv.color)
+                    if (running || forApps) StatusDot(sv.color)
                     Text(
                         p.displayName,
                         fontWeight = FontWeight.Medium,
@@ -366,14 +380,17 @@ private fun ProfileRow(
             if (running) {
                 ModeChip(entryVpn, st)
                 IconAction(TnIcons.Power, "Stop", onStop, tint = StatusColors.Bad, size = Ds.controlSmall)
+            } else if (forApps) {
+                // It starts and stops with the VPN, so there is nothing to press here.
+                Tag("For apps", Tone.Accent)
             } else {
                 StartMini(closed = closed, onStart = onStart)
             }
         }
-        if (running) {
+        if (running || forApps) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "#${position + 1} · ${sv.text}",
+                    if (forApps) sv.text else "#${position + 1} · ${sv.text}",
                     color = sv.color,
                     fontSize = Ds.textMeta,
                     maxLines = 1,
@@ -393,6 +410,7 @@ private fun ProfileRow(
         } else if (st?.phase == Phase.ERROR) {
             Text(st.message, color = StatusColors.Bad, fontSize = Ds.textMeta, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        if (apps.isNotEmpty()) AppIconsLine(apps, onApps)
         val enabled = p.forwards.filter { it.enabled }
         if (enabled.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

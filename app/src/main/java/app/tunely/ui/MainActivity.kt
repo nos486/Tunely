@@ -53,6 +53,10 @@ sealed interface Screen {
     data object Logs : Screen
     data object Settings : Screen
     data object Dns : Screen
+    /** Which connection each app uses. */
+    data object Apps : Screen
+    /** Pick the apps of [target]: a connection's id, or AppRoutes.DIRECT. */
+    data class PickApps(val target: String) : Screen
     data class Subscription(val id: String) : Screen
 }
 
@@ -76,8 +80,9 @@ fun AppRoot() {
             }
             val isXray = Store.profile(s.id)?.isXray ?: (s.kind == Kind.XRAY)
             val onOpenDns: () -> Unit = { go(Screen.Dns) }
-            if (isXray) XrayEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns)
-            else EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns)
+            val onApps: (String) -> Unit = { id -> go(Screen.PickApps(id)) }
+            if (isXray) XrayEditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
+            else EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
         }
         is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onEdit = {
             if (stack.getOrNull(stack.lastIndex - 1) == Screen.Edit(s.id)) back() else go(Screen.Edit(s.id))
@@ -85,6 +90,8 @@ fun AppRoot() {
         Screen.Logs -> LogsScreen(onBack = back)
         Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) })
         Screen.Dns -> DnsScreen(onBack = back)
+        Screen.Apps -> AppsScreen(onBack = back, onPick = { go(Screen.PickApps(it)) })
+        is Screen.PickApps -> PickAppsScreen(target = s.target, onBack = back)
         is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
     }
 
@@ -113,6 +120,7 @@ private fun HomeWithMenu(go: (Screen) -> Unit) {
                 onSettings = { fromMenu { go(Screen.Settings) } },
                 onLogs = { fromMenu { go(Screen.Logs) } },
                 onDns = { fromMenu { go(Screen.Dns) } },
+                onApps = { fromMenu { go(Screen.Apps) } },
             )
         },
     ) {
@@ -123,6 +131,7 @@ private fun HomeWithMenu(go: (Screen) -> Unit) {
             onLogs = { go(Screen.Logs) },
             onSettings = { go(Screen.Settings) },
             onDns = { go(Screen.Dns) },
+            onApps = { go(Screen.PickApps(it)) },
             onMenu = { scope.launch { drawer.open() } },
             onAddSubscription = { addSubOpen = true },
         )

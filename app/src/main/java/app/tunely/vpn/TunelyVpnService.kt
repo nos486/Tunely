@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.annotation.RequiresApi
+import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
 import app.tunely.data.Store
 import app.tunely.geo.IranRules
@@ -72,7 +74,7 @@ class TunelyVpnService : VpnService() {
                 if (lan) VpnConfig.routesExcludingV6(VpnConfig.LOCAL_V6).forEach { (a, p) -> b.addRoute(a, p) }
                 else b.addRoute("::", 0)
             }
-            b.addDisallowedApplication(packageName)
+            chooseApps(b)
             b.setConfigureIntent(
                 PendingIntent.getActivity(
                     this, 0, Intent(this, MainActivity::class.java),
@@ -94,10 +96,13 @@ class TunelyVpnService : VpnService() {
         val conf = File(cacheDir, "tproxy.yml")
         val ownDns = Store.effectiveDns().route != DnsRoute.REMOTE
         // The front answers DNS (own DNS) and sends Iran traffic around the chain (bypass).
-        val useFront = ownDns || Store.vault.value.bypassIran
+        // It also sends apps to their own connections, when some were chosen.
+        val routing = AppRouter.supported && Store.vault.value.appRoutes.connections.isNotEmpty()
+        val useFront = ownDns || Store.vault.value.bypassIran || routing
         if (Store.vault.value.bypassIran) IranRules.warmUp(this)
         val started = try {
-            val enginePort = if (useFront) DnsFront(port).start().also { front = it }.port else port
+            val route = if (routing) routeByApp(port) else null
+            val enginePort = if (useFront) DnsFront(port, route).start().also { front = it }.port else port
             conf.writeText(VpnConfig.yaml(enginePort, mapDns = !ownDns))
             TProxy.TProxyStartService(conf.absolutePath, fd.fd)
         } catch (e: Throwable) {
@@ -106,6 +111,7 @@ class TunelyVpnService : VpnService() {
         if (!started) {
             front?.close()
             front = null
+            if (routing) runCatching { Flows.track(false) }
             runCatching { fd.close() }
             VpnBridge.onFailed("The VPN engine did not start")
             stopSelf()
@@ -116,12 +122,37 @@ class TunelyVpnService : VpnService() {
         VpnBridge.onUp()
     }
 
+    /**
+     * Which apps the VPN covers. Normally all but Tunely, whose own connections must go straight to
+     * the servers, and the apps set to "Direct". Android takes a list of apps to leave out or of apps
+     * to let in, never both; the second is for "other apps direct".
+     */
+    private fun chooseApps(b: Builder) {
+        val routes = Store.vault.value.appRoutes
+        if (routes.onlyListed && AppRouter.supported) {
+            val added = routes.apps.filterValues { it != AppRoutes.DIRECT }.keys
+                .count { runCatching { b.addAllowedApplication(it) }.isSuccess }
+            // With none of them installed, an empty list would mean every app, Tunely included.
+            if (added > 0) return
+        }
+        b.addDisallowedApplication(packageName)
+        routes.appsOf(AppRoutes.DIRECT).forEach { runCatching { b.addDisallowedApplication(it) } }
+    }
+
+    @RequiresApi(29)
+    private fun routeByApp(default: Int): (Int) -> Int {
+        if (!Flows.track(true)) throw IllegalStateException("no memory to track apps")
+        val router = AppRouter(this)
+        return { client -> router.portFor(client, default) }
+    }
+
     private fun teardown() {
         if (tun == null) return
         runCatching { TProxy.TProxyStopService() }
         runCatching { tun?.close() }
         front?.close()
         front = null
+        Flows.track(false)
         tun = null
         tunPort = 0
     }

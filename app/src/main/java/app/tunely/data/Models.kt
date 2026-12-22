@@ -137,7 +137,44 @@ data class Vault(
     val subscriptions: List<Subscription> = emptyList(),
     /** Connection id -> the address it was last seen coming out of (home screen, "Check IP"). */
     val exitIps: Map<String, ExitIp> = emptyMap(),
-)
+    /** Apps with a connection of their own while the VPN is on. Empty: every app uses the VPN's connection. */
+    val appRoutes: AppRoutes = AppRoutes(),
+) {
+    /**
+     * Connections that must run next to the chain because apps were given to them: only while a VPN
+     * is on, and not those already in the chain.
+     */
+    fun appConnections(): List<String> {
+        if (chain.lastOrNull()?.vpn != true) return emptyList()
+        return appRoutes.connections.filter { id -> chain.none { it.id == id } && profiles.any { it.id == id } }
+    }
+}
+
+/** Which connection each app uses while the VPN is on. */
+@Serializable
+data class AppRoutes(
+    /** Package name → the id of its connection, or [DIRECT]. Apps not listed use the VPN's connection. */
+    val apps: Map<String, String> = emptyMap(),
+    /** Apps not listed stay out of the VPN. Only counts once some app has a connection; see [onlyListed]. */
+    val othersDirect: Boolean = false,
+) {
+    /** The connections chosen for at least one app. */
+    val connections: List<String> get() = apps.values.filter { it != DIRECT }.distinct()
+
+    /** True when only apps with a connection use the VPN. With none, that would leave nothing in it. */
+    val onlyListed: Boolean get() = othersDirect && connections.isNotEmpty()
+
+    fun appsOf(target: String): List<String> = apps.filterValues { it == target }.keys.toList()
+
+    /** Makes [pkgs] the apps of [target]: they leave whatever they used, and its other apps are freed. */
+    fun assign(target: String, pkgs: Collection<String>): AppRoutes =
+        copy(apps = apps.filterValues { it != target } + pkgs.associateWith { target })
+
+    companion object {
+        /** In [apps]: stays out of the VPN and uses the phone's own internet. */
+        const val DIRECT = "direct"
+    }
+}
 
 /** One server in a subscription, as last downloaded. */
 @Serializable

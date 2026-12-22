@@ -106,6 +106,16 @@ object TnIcons {
         }
     }
 
+    /** Apps: four tiles. */
+    val Apps by lazy {
+        icon("apps") {
+            poly(4.5f, 4.5f, 10f, 4.5f, 10f, 10f, 4.5f, 10f, closed = true)
+            poly(14f, 4.5f, 19.5f, 4.5f, 19.5f, 10f, 14f, 10f, closed = true)
+            poly(4.5f, 14f, 10f, 14f, 10f, 19.5f, 4.5f, 19.5f, closed = true)
+            poly(14f, 14f, 19.5f, 14f, 19.5f, 19.5f, 14f, 19.5f, closed = true)
+        }
+    }
+
     val Check by lazy { icon("check") { poly(5f, 12.5f, 10f, 17.5f, 19f, 7f) } }
 
     val Search by lazy { icon("search") { circle(11f, 11f, 6f); line(15.5f, 15.5f, 19.5f, 19.5f) } }
