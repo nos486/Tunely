@@ -7,7 +7,7 @@ import java.util.Base64
 
 /**
  * Reads a Keyhan licence file (.usf, version 5): the part the library signs in with, and the
- * servers. Private: this file belongs to the Keyhan bundle, not to the public repository.
+ * servers.
  */
 class UsfReader : CredentialReader {
 

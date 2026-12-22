@@ -21,9 +21,8 @@ val xrayLibTag = "v26.11.9"
 val xrayLibSha256 = "cdfef146218233a31a8b52c8b1016557730d3b63fc121d4c84cacea50e669155"
 val xrayLib = file("libs/libv2ray.aar")
 
-// Keyhan's own libraries and the reader for its licence files. They belong to Payam Pardaz and may be
-// used in Tunely, but not published here, so they come from a private place (see README). Without
-// them the app builds and runs as usual, only without Keyhan.
+// Keyhan's own libraries (property of Payam Pardaz) and the reader for its licence files. Without
+// this folder the app builds and runs as usual, only without Keyhan.
 val keyhanDir = file("keyhan")
 val hasKeyhan = file("keyhan/jniLibs/arm64-v8a/libcore-api.so").exists()
 

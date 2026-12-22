@@ -3,6 +3,7 @@ name: Android CI
 # APKs are built only for versions, so pushes to main cost nothing. Two ways to make one:
 #  - push a tag like v1.2.3, or create a release with that tag on GitHub
 #  - Actions > Android CI > Run workflow, and type the version (1.2.3); the tag is made for you
+# Run workflow without a version makes a test APK of the chosen branch instead, on the run's page.
 # Pull requests get a compile and unit-test check only.
 on:
   push:
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release, like 0.2.0 (leave empty to only build)'
+        description: 'Version to release, like 0.2.0 (leave empty for a test APK, kept on the run page for 7 days)'
         required: false
         default: ''
 
@@ -41,25 +42,6 @@ jobs:
             echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > app/debug.keystore
           fi
 
-      # Keyhan's libraries may go into the APK but not into this public repository, so they come from
-      # a private one. Without the token (forks, for example) the app is built without Keyhan; a
-      # version of this repository is not published that way, as updating would take Keyhan away.
-      - name: Add the Keyhan libraries (optional)
-        env:
-          KEYHAN_REPO: ${{ secrets.KEYHAN_REPO || 'nos486/tunely-keyhan' }}
-          KEYHAN_TOKEN: ${{ secrets.KEYHAN_TOKEN }}
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          if [ -n "$KEYHAN_TOKEN" ]; then
-            auth=$(printf 'x-access-token:%s' "$KEYHAN_TOKEN" | base64 -w0)
-            echo "::add-mask::$auth"
-            git -c "http.extraheader=Authorization: Basic $auth" clone --quiet --depth 1 "https://github.com/$KEYHAN_REPO.git" app/keyhan
-            rm -rf app/keyhan/.git
-          elif [ "$GITHUB_REPOSITORY" = nos486/tunely ] && { [[ "$GITHUB_REF" == refs/tags/v* ]] || [ -n "$INPUT_VERSION" ]; }; then
-            echo "::error title=No Keyhan libraries::Set the KEYHAN_TOKEN secret (see the README)"
-            exit 1
-          fi
-
       - name: Version from tag or input
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
@@ -68,6 +50,13 @@ jobs:
             ver="${GITHUB_REF_NAME#v}"
           elif [ -n "$INPUT_VERSION" ]; then
             ver="${INPUT_VERSION#v}"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # A test build: the latest version's number, so it installs over that version (Android
+            # refuses a lower one) and the next version installs over it.
+            latest=$(curl -sfL "https://github.com/$GITHUB_REPOSITORY/releases/download/debug/version.json") || exit 0
+            echo "TUNELY_VERSION_CODE=$(jq -re .versionCode <<< "$latest")" >> "$GITHUB_ENV"
+            echo "TUNELY_VERSION_NAME=$(jq -re .versionName <<< "$latest")-test" >> "$GITHUB_ENV"
+            exit 0
           else
             exit 0   # plain build, nothing to publish
           fi
@@ -85,6 +74,11 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           ./gradlew assembleDebug testDebugUnitTest --stacktrace 2>&1 | tee build.log
+          # Keyhan's libraries are in the APK, and so is the network host in front of them.
+          unzip -l app/build/outputs/apk/debug/app-debug.apk > apk.txt
+          for lib in lib/{arm64-v8a,armeabi-v7a}/lib{core-api,saba,tunely-netstack}.so; do
+            grep -F "$lib" apk.txt || { echo "::error title=Missing library::$lib is not in the APK"; exit 1; }
+          done
 
       - name: Report compile errors
         if: failure()
@@ -128,13 +122,20 @@ jobs:
 
           Download **tunely-debug.apk** below and open it on your Android phone (allow installing from unknown sources). Installed copies update themselves from Settings > Updates."
 
-      # Not the lint report: it quotes source code, which may be the private licence reader's.
+      - name: Keep the test APK
+        if: github.event_name == 'workflow_dispatch' && env.TUNELY_TAG == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tunely-test-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: reports-${{ github.run_number }}
           path: |
             build.log
-            app/build/reports/tests/
+            app/build/reports/
           if-no-files-found: ignore
           retention-days: 7

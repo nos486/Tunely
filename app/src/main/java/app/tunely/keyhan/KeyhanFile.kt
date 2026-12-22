@@ -16,8 +16,8 @@ fun interface CredentialReader {
 }
 
 /**
- * Keyhan's libraries and the licence file reader belong to a separate bundle (app/keyhan, see the
- * README) that is not in the public repository. Builds without it work, minus Keyhan.
+ * Keyhan's libraries and the licence file reader are a separate bundle (app/keyhan, see the
+ * README). Builds without it work, minus Keyhan.
  */
 object KeyhanSupport {
     private const val READER = "app.tunely.keyhan.UsfReader"
