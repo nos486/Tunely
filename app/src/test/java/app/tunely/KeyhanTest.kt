@@ -14,6 +14,8 @@ import app.tunely.keyhan.KeyhanMode
 import app.tunely.keyhan.KeyhanPrompt
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelStatus
+import app.tunely.ui.formatDeviceId
+import app.tunely.ui.parseDeviceId
 import app.tunely.vpn.DnsFront
 import app.tunely.vpn.VpnConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,6 +128,17 @@ class KeyhanTest {
     @Test
     fun offersOnlyTheMethodsTheServerAllows() {
         assertEquals(listOf(8), KeyhanPrompt.Method("k", 8 or 16) {}.choices.map { it.first })
+    }
+
+    @Test
+    fun deviceIdRoundTripsAndRejectsJunk() {
+        listOf(0L, 1L, -1L, 255L, 0x0123456789abcdefL, Long.MIN_VALUE, Long.MAX_VALUE).forEach {
+            assertEquals(it, parseDeviceId(formatDeviceId(it)))
+        }
+        assertEquals(0xffL, parseDeviceId("0xFF"))
+        assertEquals(null, parseDeviceId(""))
+        assertEquals(null, parseDeviceId("xyz"))
+        assertEquals(null, parseDeviceId("1".repeat(17)))
     }
 
     @Test

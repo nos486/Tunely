@@ -61,6 +61,7 @@ import app.tunely.vpn.Socks5Client
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
 
 /**
  * The Keyhan section: choose the licence file, type its password, connect. Keyhan runs for the
@@ -86,6 +87,9 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
     var confirmDelete by remember { mutableStateOf(false) }
     var dnsText by remember(id) { mutableStateOf(saved?.keyhan?.dnsServers.orEmpty().joinToString(", ")) }
     var portText by remember(id) { mutableStateOf(saved?.keyhan?.clientPort?.toString().orEmpty()) }
+    // The device ID (machineId) the server binds the licence to. Tracks the licence on screen, so a
+    // freshly picked file shows its own, and an edit here is kept.
+    var deviceIdText by remember(login?.machineId) { mutableStateOf(login?.machineId?.let(::formatDeviceId).orEmpty()) }
     var autoStart by remember(id) { mutableStateOf(saved?.autoStart ?: true) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -116,11 +120,13 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
         val file = login
         val dns = dnsText.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         val port = portText.toIntOrNull() ?: 0
+        val deviceId = deviceIdText.trim().takeIf { it.isNotEmpty() }?.let(::parseDeviceId)
         error = when {
             file == null -> "Choose your licence file first"
             password.isEmpty() -> "Enter the licence password"
             port !in 1..65535 -> "Client port must be between 1 and 65535 (Advanced settings)"
             dns.any { !Socks5Client.isIpLiteral(it) || ':' in it } -> "DNS servers are IPv4 addresses, separated by commas (Advanced settings)"
+            deviceIdText.isNotBlank() && deviceId == null -> "Device ID is up to 16 hex digits (Advanced settings)"
             else -> null
         }
         if (error?.contains("Advanced settings") == true) advancedOpen = true
@@ -130,7 +136,7 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
         val p = (Store.profile(id) ?: fresh).copy(
             password = password,
             autoStart = autoStart,
-            keyhan = current.copy(clientPort = port, dnsServers = dns),
+            keyhan = current.copy(clientPort = port, dnsServers = dns, machineId = deviceId ?: current.machineId),
         )
         if (p != Store.profile(id)) Store.upsert(p)
         return p
@@ -244,6 +250,15 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                     supportingText = { Text("From the licence file. Change it only if your company asks you to") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Field(
+                    deviceIdText,
+                    { deviceIdText = it.filter { c -> c.isDigit() || c in 'a'..'f' || c in 'A'..'F' }.lowercase().take(16) },
+                    label = { Text("Device ID") },
+                    supportingText = { Text("What the server uses to tell one device from another. Set it to log in as a registered device; leave it as it is otherwise") },
+                    singleLine = true,
+                    trailingIcon = { GhostButton(onClick = { deviceIdText = formatDeviceId(Random.nextLong()) }) { Text("New") } },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (saved != null) TonalButton(onClick = { if (save() != null) onBack() }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
@@ -425,4 +440,14 @@ private fun readFile(ctx: Context, uri: Uri): Pair<String, ByteArray> {
     } ?: throw KeyhanException("The file could not be opened")
     if (bytes.size > KeyhanSupport.MAX_FILE) throw KeyhanException("This is not a Keyhan licence file")
     return name to bytes
+}
+
+/** The device ID (machineId) as 16 hex digits, the way it is shown and typed in Advanced settings. */
+internal fun formatDeviceId(id: Long): String = "%016x".format(id)
+
+/** A device ID typed as up to 16 hex digits (an optional 0x is allowed), or null when it isn't one. */
+internal fun parseDeviceId(text: String): Long? {
+    val t = text.trim().removePrefix("0x").removePrefix("0X")
+    if (t.isEmpty() || t.length > 16 || t.any { !(it.isDigit() || it in 'a'..'f' || it in 'A'..'F') }) return null
+    return runCatching { java.lang.Long.parseUnsignedLong(t, 16) }.getOrNull()
 }
