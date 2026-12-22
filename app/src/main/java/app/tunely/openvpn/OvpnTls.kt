@@ -340,7 +340,7 @@ internal class TlsPump(private val engine: SSLEngine, private val send: (ByteArr
                     if (input.position() > 0 && unwrap()) continue
                     val hs = engine.handshakeStatus
                     if (hs != SSLEngineResult.HandshakeStatus.NOT_HANDSHAKING) {
-                        if (hs == SSLEngineResult.HandshakeStatus.NEED_UNWRAP || hs == SSLEngineResult.HandshakeStatus.NEED_UNWRAP_AGAIN) return
+                        if (hs == SSLEngineResult.HandshakeStatus.NEED_UNWRAP) return
                         continue
                     }
                     if (!ready) ready = engine.session.isValid && engine.session.cipherSuite != "SSL_NULL_WITH_NULL_NULL"
