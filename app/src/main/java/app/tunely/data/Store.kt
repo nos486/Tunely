@@ -172,8 +172,17 @@ object Store {
         val i = list.indexOfFirst { it.id == p.id }
         // Whether it runs is the chain's business, not the editor's: keep the stored value.
         val fixed = p.copy(active = v.chain.any { it.id == p.id })
+        val moved = i >= 0 && list[i].exitKey != fixed.exitKey
         if (i >= 0) list[i] = fixed else list.add(fixed)
-        save(v.copy(profiles = list))
+        save(v.copy(profiles = list, exitIps = if (moved) v.exitIps - p.id else v.exitIps))
+    }
+
+    /** Saves where [checked] comes out, unless it was deleted or pointed at another server meanwhile. */
+    @Synchronized
+    fun putExitIp(checked: Profile, ip: ExitIp) {
+        if (profile(checked.id)?.exitKey != checked.exitKey) return
+        val v = _vault.value
+        save(v.copy(exitIps = v.exitIps + (checked.id to ip)))
     }
 
     @Synchronized
@@ -187,6 +196,7 @@ object Store {
             profiles = list.map { if (it.active && it.id !in keep) it.copy(active = false) else it },
             chain = chain,
             lastChain = v.lastChain.filter { it.id != id },
+            exitIps = v.exitIps - id,
         ))
     }
 
@@ -314,7 +324,12 @@ object Store {
             total = usage.total,
             expire = usage.expire,
         )
-        save(v.copy(profiles = profiles, subscriptions = v.subscriptions.map { if (it.id == id) updated else it }))
+        val moved = v.profiles.zip(profiles).filter { (old, new) -> old.exitKey != new.exitKey }.map { it.first.id }.toSet()
+        save(v.copy(
+            profiles = profiles,
+            subscriptions = v.subscriptions.map { if (it.id == id) updated else it },
+            exitIps = v.exitIps - moved,
+        ))
     }
 
     @Synchronized

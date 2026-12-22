@@ -100,6 +100,9 @@ data class Profile(
     val address: String
         get() = if (isXray) "${xrayLink.substringBefore("://").uppercase()} · $host:$port" else "$username@$host:$port"
     val displayName: String get() = name.ifBlank { host }
+
+    /** Changes when the connection leads to another server, so its last known [ExitIp] no longer holds. */
+    val exitKey: String get() = if (isXray) xrayLink.substringBefore('#') else "$host:$port"
 }
 
 /**
@@ -132,6 +135,8 @@ data class Vault(
     val bypassLan: Boolean = true,
     /** V2Ray subscription links. Only the servers picked from them are on the home screen. */
     val subscriptions: List<Subscription> = emptyList(),
+    /** Connection id -> the address it was last seen coming out of (home screen, "Check IP"). */
+    val exitIps: Map<String, ExitIp> = emptyMap(),
 )
 
 /** One server in a subscription, as last downloaded. */
