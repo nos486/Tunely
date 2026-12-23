@@ -18,6 +18,16 @@ Saved connections are encrypted in `~/Library/Application Support/Tunely`, with 
 
 ## Build it
 
+On a Mac, with nothing installed first: `mac/build.sh` gets Java, builds Tunely, puts it in Applications and opens it. Without the code at hand:
+
+```
+curl -fsSL https://raw.githubusercontent.com/nos486/tunely/main/mac/build.sh | bash -s main
+```
+
+Its downloads stay in `~/Library/Caches/TunelyBuild`, which can be deleted afterwards.
+
+For development, with a JDK 21:
+
 ```
 ./gradlew :mac:test          # also on Linux; draws every page into mac/app/build/screens
 ./gradlew :mac:run

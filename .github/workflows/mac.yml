@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'mac/app/**'
+      - 'mac/build.sh'
       - 'core/**'
       - 'gradle/**'
       - '*.gradle.kts'
@@ -29,7 +30,13 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew && ./gradlew :mac:test
+      # As mac/build.sh does it: without Android's tools.
+      - run: env -u ANDROID_HOME -u ANDROID_SDK_ROOT ./gradlew --configure-on-demand :mac:test
+      - name: Check what mac/build.sh needs
+        run: |
+          bash -n mac/build.sh
+          curl -fsSL "$(grep -o 'https://api.adoptium.net[^"]*' mac/build.sh)" -o "$RUNNER_TEMP/jdk.tar.gz"
+          tar -tzf "$RUNNER_TEMP/jdk.tar.gz" | grep -E '^[^/]+/Contents/Home/bin/jpackage$'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
