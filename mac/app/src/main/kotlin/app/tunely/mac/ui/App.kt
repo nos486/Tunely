@@ -102,7 +102,7 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
                     page == Page.SUBSCRIPTIONS -> SubscriptionsPage(actions)
                     page == Page.RULES -> RulesPage(actions)
                     page == Page.LOG -> LogPage(actions)
-                    page == Page.SETTINGS -> SettingsPage(actions)
+                    page == Page.SETTINGS -> SettingsPage(host, actions)
                 }
             }
             if (message.isNotEmpty()) Box(
@@ -117,15 +117,48 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
 @Composable
 private fun Questions(host: MacHost, actions: Actions) {
     val questions by host.questions.collectAsState()
-    questions.firstOrNull()?.let { q ->
-        var text by remember(q) { mutableStateOf("") }
-        AlertDialog(
+    val q = questions.firstOrNull()
+    when {
+        q == null -> {}
+        q.told -> AlertDialog(
             onDismissRequest = {},
-            title = { Text(q.profile.displayName) },
-            text = { Field(q.title, text, { text = it }, hint = q.hint) },
-            confirmButton = { Action("OK", strong = true) { q.answer(text) } },
+            title = { Text(q.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(q.hint)
+                    if (q.copy.isNotEmpty()) SelectionContainer { Text(q.copy, fontFamily = FontFamily.Monospace) }
+                }
+            },
+            confirmButton = { Action("OK", strong = true) { q.answer(null) } },
+            dismissButton = {
+                if (q.copy.isNotEmpty()) Action("Copy") {
+                    copy(q.copy)
+                    actions.say("Copied")
+                }
+            },
+        )
+        q.choices.isNotEmpty() -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text(q.title) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { q.choices.forEach { c -> Action(c) { q.answer(c) } } } },
+            confirmButton = {},
             dismissButton = { Action("Cancel") { q.answer(null) } },
         )
+        else -> {
+            var text by remember(q) { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(q.profile.displayName) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (q.hint.isNotBlank()) Text(q.hint)
+                        Field(q.title, text, { text = it })
+                    }
+                },
+                confirmButton = { Action("OK", strong = true) { q.answer(text) } },
+                dismissButton = { Action("Cancel") { q.answer(null) } },
+            )
+        }
     }
     val keys by TunnelHub.hostKeyAlerts.collectAsState()
     keys.firstOrNull()?.let { k ->
@@ -230,13 +263,24 @@ private fun LogPage(actions: Actions) {
 }
 
 @Composable
-private fun SettingsPage(actions: Actions) {
+private fun SettingsPage(host: MacHost, actions: Actions) {
     val vault by Store.vault.collectAsState()
     val theme by Store.theme.collectAsState()
+    val whole by host.wholeMac.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Panel {
             Text("Appearance", fontWeight = FontWeight.Medium)
             Choice(listOf(0 to "Like the Mac", 1 to "Light", 2 to "Dark"), theme) { Store.setTheme(it) }
+        }
+        Panel {
+            Text("Connect this Mac means", fontWeight = FontWeight.Medium)
+            Choice(listOf(true to "VPN for every program", false to "Proxy for browsers"), whole) {
+                if (vault.chain.isEmpty()) host.setWholeMac(it) else actions.say("Stop the connections first")
+            }
+            Note(
+                if (whole) "All of this Mac's traffic goes through the connection. macOS asks for an administrator's password the first time after Tunely opens."
+                else "Only programs that follow the Mac's proxy settings, such as Safari and Chrome. It needs no password.",
+            )
         }
         Panel {
             Text("While a connection has this Mac's traffic", fontWeight = FontWeight.Medium)
@@ -245,7 +289,7 @@ private fun SettingsPage(actions: Actions) {
         Panel {
             Toggle("IPv6", "Off, Tunely uses IPv4 only", vault.ipv6) { on -> actions.save { Store.setIpv6(on) } }
         }
-        Note("Tunely for the Mac is new. It runs V2Ray and SSH connections, and reaches the apps that follow the Mac's proxy settings, such as Safari and Chrome. Others, such as Terminal, can be given a connection's own SOCKS5 address.")
+        Note("Tunely for the Mac runs V2Ray, SSH and Keyhan connections so far.")
     }
 }
 

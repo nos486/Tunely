@@ -1,5 +1,6 @@
 package app.tunely.tunnel
 
+import app.tunely.data.Net
 import app.tunely.vpn.Socks5Client
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -16,15 +17,17 @@ import java.net.Socket
 /** Opens the sockets of a tunnel: directly, or through the connection below it in the chain. */
 class Dialer(
     /** The SOCKS5 proxy on 127.0.0.1 to go through, or 0 to connect directly. */
-    private val viaSocksPort: Int = 0,
+    viaSocksPort: Int = 0,
     /** Finds the address of a server that is reached directly. */
     private val resolve: (String) -> InetAddress = InetAddress::getByName,
     /** Finds the address of a server for the proxy to reach, or gives the name back to leave that to the proxy. */
     private val lookup: (String) -> String = { it },
 ) {
+    private val via = if (viaSocksPort > 0) viaSocksPort else Net.outside
+
     fun tcp(host: String, port: Int, timeoutMs: Int): Socket {
-        val s = if (viaSocksPort > 0) {
-            Socks5Client.connect(viaSocksPort, lookup(host), port, timeoutMs)
+        val s = if (via > 0) {
+            Socks5Client.connect(via, lookup(host), port, timeoutMs)
         } else {
             val to = InetSocketAddress(resolve(host), port)
             Socket().also { s ->
@@ -42,7 +45,7 @@ class Dialer(
     }
 
     fun udp(host: String, port: Int, timeoutMs: Int): Datagrams =
-        if (viaSocksPort > 0) SocksDatagrams(viaSocksPort, lookup(host), port, timeoutMs)
+        if (via > 0) SocksDatagrams(via, lookup(host), port, timeoutMs)
         else DirectDatagrams(resolve(host), port)
 }
 

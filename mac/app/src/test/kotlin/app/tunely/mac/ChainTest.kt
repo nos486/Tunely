@@ -70,6 +70,7 @@ class ChainTest {
                 else -> { if (args[2] == "off") systemPort = 0; Finished(0, "") }
             }
         })
+        host.setWholeMac(false)
         Host.current = host
         Store.init()
         // This Mac's own addresses would go directly, and the web server here is one of those.
@@ -79,7 +80,7 @@ class ChainTest {
         Store.upsert(b)
         assertFalse(id in File(dir, "vault.bin").readBytes().decodeToString())
 
-        val tunnels = Tunnels()
+        val tunnels = Tunnels(host)
         tunnels.start(a, system = false)
         waitFor("A connects") { TunnelHub.get(a.id)?.phase == Phase.CONNECTED }
         tunnels.start(b, system = true)

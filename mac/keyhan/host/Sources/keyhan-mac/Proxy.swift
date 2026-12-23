@@ -7,6 +7,23 @@ final class Proxy {
     /// The running machine once Keyhan is connected, else nil. Used on the main queue only.
     var machine: Machine?
 
+    private var sent: Int64 = 0
+    private var received: Int64 = 0
+    private let counting = NSLock()
+
+    /// Bytes to and from Keyhan so far.
+    var traffic: (sent: Int64, received: Int64) {
+        counting.lock()
+        defer { counting.unlock() }
+        return (sent, received)
+    }
+
+    private func count(_ n: Int, out: Bool) {
+        counting.lock()
+        if out { sent += Int64(n) } else { received += Int64(n) }
+        counting.unlock()
+    }
+
     init(port: UInt16) throws {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         var on: Int32 = 1
@@ -46,10 +63,10 @@ final class Proxy {
             }
             let inside = connection.fileDescriptor
             let both = DispatchGroup()
-            for (from, to) in [(client, inside), (inside, client)] {
+            for (from, to, out) in [(client, inside, true), (inside, client, false)] {
                 both.enter()
                 Thread.detachNewThread {
-                    Self.copy(from, to)
+                    self.copy(from, to, out: out)
                     both.leave()
                 }
             }
@@ -60,13 +77,16 @@ final class Proxy {
         }
     }
 
-    private static func copy(_ from: Int32, _ to: Int32) {
+    private func copy(_ from: Int32, _ to: Int32, out: Bool) {
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: 65_536, alignment: 16)
         defer { buffer.deallocate() }
         while true {
             let n = read(from, buffer, 65_536)
             if n < 0 && errno == EINTR { continue }
-            if n > 0 && writeAll(to, buffer, n) { continue }
+            if n > 0 && writeAll(to, buffer, n) {
+                count(n, out: out)
+                continue
+            }
             // The end of one direction; after an error the other one has to stop as well.
             shutdown(to, SHUT_WR)
             if n != 0 { shutdown(from, SHUT_RD) }

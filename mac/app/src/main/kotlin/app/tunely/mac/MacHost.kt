@@ -2,13 +2,20 @@ package app.tunely.mac
 
 import app.tunely.Host
 import app.tunely.XrayCore
+import app.tunely.data.DnsRoute
+import app.tunely.data.DnsSettings
 import app.tunely.data.LogBus
+import app.tunely.data.Net
 import app.tunely.data.Profile
+import app.tunely.data.Store
 import app.tunely.geo.GeoRules
 import app.tunely.keyhan.KeyhanException
 import app.tunely.service.Link
 import app.tunely.tunnel.VpnConfigException
 import app.tunely.vpn.DnsFront
+import app.tunely.vpn.DnsResolver
+import app.tunely.vpn.DnsWire
+import app.tunely.vpn.Socks5Client
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,13 +24,27 @@ import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.Optional
 import java.util.Properties
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-/** Something a server wants to know while signing in. [answer] takes null when the user cancels. */
-class Question(val profile: Profile, val title: String, val hint: String, val answer: (String?) -> Unit)
+/**
+ * Something a server wants to know while signing in. [answer] takes null when the user cancels. With
+ * [choices], one of those. With [told], there is nothing to answer, only to read, and maybe to [copy].
+ */
+class Question(
+    val profile: Profile,
+    val title: String,
+    val hint: String,
+    val choices: List<String> = emptyList(),
+    val told: Boolean = false,
+    val copy: String = "",
+    val answer: (String?) -> Unit,
+)
 
 class Alert(val title: String, val text: String)
 
@@ -31,15 +52,17 @@ class Alert(val title: String, val text: String)
 data class SystemRoute(val ownerId: String? = null, val problems: Map<String, String> = emptyMap())
 
 /**
- * What the shared part of Tunely (core) gets from macOS. There is no VPN here yet: a connection
- * started "for this Mac" goes into the system's proxy settings instead.
+ * What the shared part of Tunely (core) gets from macOS. A connection started "for this Mac" gets its
+ * traffic from [Vpn], or, if the user prefers that, from the system's proxy settings ([wholeMac]).
  */
 class MacHost(
     override val files: File,
     private val xrayProgram: File,
     key: () -> ByteArray = KeychainKey(File(files, "vault.bin")).let { k -> { k.bytes } },
     private val systemProxy: SystemProxy = SystemProxy(File(files, "proxy-before.json")),
-) : Host {
+    private val vpn: Vpn = Vpn(files, xrayProgram),
+    private val outside: Outside = Outside(xrayProgram),
+) : Host, KeyhanHelp {
     private val box = SecretBox(key)
     private val settings = File(files, "settings.properties")
 
@@ -55,10 +78,30 @@ class MacHost(
     private var front: DnsFront? = null
     private var routedTo = 0
 
+    private val _wholeMac = MutableStateFlow(true)
+
+    /** Whether "this Mac" means every program, with a password, or only the apps that follow the proxy settings. */
+    val wholeMac: StateFlow<Boolean> = _wholeMac
+
     init {
         files.mkdirs()
         if (!xrayProgram.canExecute()) xrayProgram.setExecutable(true)
+        _wholeMac.value = setting(WHOLE_MAC, 1) == 1
     }
+
+    /** Only while nothing runs: connections that are up would lose their way out. */
+    fun setWholeMac(on: Boolean) {
+        setSetting(WHOLE_MAC, if (on) 1 else 0)
+        _wholeMac.value = on
+    }
+
+    /** Connections run, or are about to. With the VPN, they need a way out beside it from their start. */
+    fun openWayOut() {
+        if (!wholeMac.value) return
+        runCatching { outside.open() }.onFailure { LogBus.e(null, "${it.message}") }
+    }
+
+    fun closeWayOut() = outside.close()
 
     /** After a crash: puts back what Tunely had changed on this Mac. */
     fun recover() {
@@ -87,9 +130,11 @@ class MacHost(
         alerts.tryEmit(Alert(title, text))
     }
 
-    override fun ask(profile: Profile, title: String, hint: String): String? {
+    override fun ask(profile: Profile, title: String, hint: String): String? = ask(profile, title, hint, emptyList())
+
+    override fun ask(profile: Profile, title: String, hint: String, choices: List<String>): String? {
         val answer = ArrayBlockingQueue<Optional<String>>(1)
-        val q = Question(profile, title, hint) { answer.offer(Optional.ofNullable(it)) }
+        val q = Question(profile, title, hint, choices) { answer.offer(Optional.ofNullable(it)) }
         _questions.update { it + q }
         try {
             alert(0, profile.displayName, hint.ifBlank { title })
@@ -100,19 +145,67 @@ class MacHost(
         }
     }
 
+    override fun tell(profile: Profile, title: String, text: String, copy: String) {
+        lateinit var q: Question
+        q = Question(profile, title, text, told = true, copy = copy) { _questions.update { it - q } }
+        _questions.update { it + q }
+        alert(0, profile.displayName, text)
+    }
+
+    override fun enough(profile: Profile) {
+        _questions.value.filter { it.profile.id == profile.id }.forEach { it.answer(null) }
+    }
+
     override fun xray(onMessage: (String) -> Unit): XrayCore = XrayProcess(xrayProgram, onMessage)
 
-    override fun keyhan(profile: Profile, socksPort: Int, onDns: (List<String>) -> Unit): Link =
-        throw KeyhanException("Keyhan does not work in Tunely for the Mac yet")
+    private val keyhanProgram = File(xrayProgram.parentFile, "keyhan/keyhan-mac")
+
+    /** Not in a build made on a Mac by mac/build.sh: its small Linux takes a Linux to build. */
+    val hasKeyhan: Boolean get() = File(keyhanProgram.parentFile, "linux/initrd.gz").isFile
+
+    override fun keyhan(profile: Profile, socksPort: Int, onDns: (List<String>) -> Unit): Link {
+        if (!hasKeyhan) throw KeyhanException("This build of Tunely does not include Keyhan. The one from GitHub does")
+        return KeyhanLink(listOf(keyhanProgram.path), File(files, "keyhan-console.log"), profile, socksPort, this, onDns)
+    }
+
+    private val found = ConcurrentHashMap<String, String>()
+
+    override fun lookup(name: String): String? {
+        if (Socks5Client.isIpLiteral(name)) return name.takeIf { ':' !in it }
+        val ip = try {
+            // While the VPN is up, the Mac's own DNS leads into it.
+            if (Net.outside > 0) {
+                val settings = DnsSettings(DnsRoute.DIRECT, MacNetwork.read()?.dns.orEmpty(), cache = false)
+                DnsWire.addresses(DnsResolver.resolve(DnsWire.query(name, DnsWire.TYPE_A, 0x4B48), settings, useCache = false).first).firstOrNull { ':' !in it }
+            } else InetAddress.getAllByName(name).firstOrNull { it is Inet4Address }?.hostAddress
+        } catch (e: Exception) {
+            LogBus.w(null, "$name: ${e.message}")
+            null
+        }
+        if (ip != null) found[name] = ip
+        return ip ?: found[name]
+    }
+
+    /** Addresses that need a route beside the VPN, because what connects to them can't choose its way. */
+    private var beside: List<String> = emptyList()
+
+    @Synchronized
+    override fun reachBeside(servers: List<String>) {
+        val now = servers.distinct().sorted()
+        if (now == beside) return
+        beside = now
+        refreshVpn()
+    }
 
     @Synchronized
     override fun vpnUp(profile: Profile, socksPort: Int) {
         if (_route.value.ownerId == profile.id && routedTo == socksPort) return
         dropRoute()
         GeoRules.sync()
-        val f = DnsFront(socksPort).start()
+        val whole = wholeMac.value
+        val f = DnsFront(socksPort, listenPort = if (whole) vpn.port else 0).start()
         try {
-            systemProxy.set(f.port)
+            if (whole) vpn.up(answersNames(profile), range(profile), beside) else systemProxy.set(f.port)
         } catch (e: Exception) {
             f.close()
             LogBus.w(profile, "${e.message}")
@@ -122,10 +215,40 @@ class MacHost(
         front = f
         routedTo = socksPort
         _route.update { SystemRoute(profile.id, it.problems - profile.id) }
-        LogBus.ok(profile, "The apps on this Mac that follow its proxy settings now go through this connection")
+        LogBus.ok(profile, if (whole) "This Mac now goes through this connection" else "The apps on this Mac that follow its proxy settings now go through this connection")
     }
 
-    /** The proxy settings stay, so apps wait for the connection instead of going around it. */
+    /** Names are looked up at the other end, unless the user chose DNS servers. Keyhan always has its own. */
+    private fun answersNames(p: Profile) = p.isKeyhan || Store.effectiveDns().route == DnsRoute.REMOTE
+
+    private fun range(p: Profile) = when {
+        !Store.vault.value.bypassLan -> Vpn.Range.ALL
+        p.isKeyhan -> Vpn.Range.COMPANY
+        else -> Vpn.Range.INTERNET
+    }
+
+    /** A setting that the tunnel depends on changed: makes it again. */
+    @Synchronized
+    fun refreshVpn() {
+        val p = _route.value.ownerId?.let(Store::profile) ?: return
+        if (wholeMac.value) runCatching { vpn.up(answersNames(p), range(p), beside) }.onFailure { lost(p, "${it.message}") }
+    }
+
+    /** Looks whether the tunnel is still there. */
+    @Synchronized
+    fun checkVpn() {
+        val p = _route.value.ownerId?.let(Store::profile) ?: return
+        if (wholeMac.value) vpn.problem?.let { lost(p, it) }
+    }
+
+    private fun lost(p: Profile, why: String) {
+        LogBus.e(p, "This Mac no longer goes through this connection. $why")
+        alert(1, "The VPN stopped", "This Mac's traffic goes out directly now. Connect again")
+        dropRoute()
+        _route.update { it.copy(problems = it.problems + (p.id to why)) }
+    }
+
+    /** The tunnel or the proxy settings stay, so apps wait for the connection instead of going around it. */
     override fun vpnWait(profileId: String) = Unit
 
     @Synchronized
@@ -137,7 +260,7 @@ class MacHost(
     @Synchronized
     fun dropRoute() {
         if (_route.value.ownerId != null) {
-            runCatching { systemProxy.restore() }.onFailure { LogBus.e(null, "${it.message}") }
+            runCatching { if (wholeMac.value) vpn.down() else systemProxy.restore() }.onFailure { LogBus.e(null, "${it.message}") }
         }
         front?.close()
         front = null
@@ -145,7 +268,15 @@ class MacHost(
         _route.update { it.copy(ownerId = null) }
     }
 
+    /** Tunely ends. */
+    fun close() {
+        dropRoute()
+        vpn.close()
+        outside.close()
+    }
+
     private companion object {
+        const val WHOLE_MAC = "wholeMac"
         const val ANSWER_MINUTES = 5L
     }
 }

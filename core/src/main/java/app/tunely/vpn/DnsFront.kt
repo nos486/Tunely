@@ -46,10 +46,12 @@ class DnsFront(
     private val upstreamPort: Int,
     /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it. */
     private val route: ((clientPort: Int) -> Int)? = null,
+    /** The port to listen on, or 0 for any free one. */
+    listenPort: Int = 0,
 ) {
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
     private val loopback: InetAddress = Socks5Client.LOCALHOST
-    private val server = ServerSocket(0, 128, loopback)
+    private val server = ServerSocket(listenPort, 128, loopback)
     @Volatile private var running = true
     private val dnsPool = Executors.newCachedThreadPool { r -> Thread(r, "dns-answer").apply { isDaemon = true } }
 
@@ -115,15 +117,13 @@ class DnsFront(
         return Request(req.cmd, byteArrayOf(5, 1, 0, 1) + a + byteArrayOf(0, 53), 53, false, dns)
     }
 
-    /** Connects to the target from the phone itself (Tunely is outside the VPN) and joins the streams. */
+    /** Connects to the target from the device itself, beside the VPN, and joins the streams. */
     private fun direct(client: Socket, req: Request, out: OutputStream) {
-        val s = Socket()
-        try {
-            s.connect(InetSocketAddress(Net.resolve(req.host), req.port), 10_000)
-            s.tcpNoDelay = true
+        val s = try {
+            Net.connect(req.host, req.port, 10_000)
         } catch (e: Exception) {
             runCatching { Socks5.reply(out, 5) }
-            runCatching { s.close(); client.close() }
+            runCatching { client.close() }
             return
         }
         Socks5.replySuccess(out)
@@ -317,6 +317,8 @@ class DnsFront(
                             val answer = DnsResolver.answer(query)
                             if (answer.isNotEmpty()) send(header + answer, to)
                         }
+                    } else if (target == AppRoutes.DIRECT && Net.outside > 0) {
+                        forward(buf.copyOf(n), Net.outside)
                     } else if (target == AppRoutes.DIRECT) {
                         directAddress(buf, dstPort)?.let { sendDirect(it, buf.copyOfRange(headerLen, n)) }
                     } else {

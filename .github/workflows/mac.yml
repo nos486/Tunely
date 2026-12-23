@@ -6,6 +6,10 @@ on:
     paths:
       - 'mac/app/**'
       - 'mac/build.sh'
+      - 'mac/keyhan/**'
+      - 'app/keyhan/**'
+      - 'app/src/main/jni/**'
+      - '.github/workflows/keyhan-linux.yml'
       - 'core/**'
       - 'gradle/**'
       - '*.gradle.kts'
@@ -37,6 +41,8 @@ jobs:
           bash -n mac/build.sh
           curl -fsSL "$(grep -o 'https://api.adoptium.net[^"]*' mac/build.sh)" -o "$RUNNER_TEMP/jdk.tar.gz"
           tar -tzf "$RUNNER_TEMP/jdk.tar.gz" | grep -E '^[^/]+/Contents/Home/bin/jpackage$'
+      - if: always()
+        run: cd mac/app/build/screens && for f in connections-light settings-light keyhan-light; do echo "PNG $f.png $(base64 -w0 $f.png)"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,8 +53,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  linux:
+    uses: ./.github/workflows/keyhan-linux.yml
+
   dmg:
-    needs: test
+    needs: [test, linux]
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
@@ -57,13 +66,27 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: keyhan-linux
+          path: mac/keyhan/out/linux
+      - name: Keyhan's command
+        run: mac/keyhan/host/build.sh mac/keyhan/out
       - run: chmod +x gradlew && ./gradlew :mac:test :mac:packageDmg
+        env:
+          # The machine is only ours, and sudo asks nothing here: the VPN is tried for real.
+          TUNELY_VPN_TEST: 1
       - name: Open the app from its dmg
         run: |
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/tunely mac/app/build/compose/binaries/main/dmg/*.dmg
           app=/tmp/tunely/Tunely.app
           codesign --verify --deep --strict "$app"
           "$(find "$app" -name xray -type f)" version
+          keyhan=$(find "$app" -name keyhan-mac -type f)
+          codesign --display --entitlements - "$keyhan" | grep -A2 com.apple.security.virtualization
+          # GitHub's Macs can't start virtual machines, but it has to get as far as saying so.
+          "$keyhan" --bridge 1085 02:00:00:00:00:01 /tmp/keyhan-console.log < /dev/null | tee /tmp/keyhan.out || true
+          grep -q '^failed' /tmp/keyhan.out && sed 's/^failed . //' /tmp/keyhan.out | base64 -d
           du -sh "$app" mac/app/build/compose/binaries/main/dmg/*.dmg
           "$app/Contents/MacOS/Tunely" > /tmp/tunely.log 2>&1 &
           pid=$!

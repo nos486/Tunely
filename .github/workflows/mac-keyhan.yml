@@ -9,6 +9,7 @@ on:
       - 'app/keyhan/**'
       - 'app/src/main/jni/**'
       - '.github/workflows/mac-keyhan.yml'
+      - '.github/workflows/keyhan-linux.yml'
   workflow_dispatch:
 
 # GitHub has few Macs to give: a newer push takes the place of an older one still waiting for one.
@@ -21,36 +22,7 @@ permissions:
 
 jobs:
   linux:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: recursive
-
-      - name: Kernel from an earlier run
-        uses: actions/cache@v4
-        with:
-          path: out/kernel
-          key: keyhan-kernel-${{ hashFiles('mac/keyhan/guest/kernel.config') }}
-
-      - name: Tools
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q gcc-aarch64-linux-gnu linux-source-6.8.0 flex bison bc libssl-dev libelf-dev cpio default-jdk-headless qemu-system-arm
-
-      - name: Build
-        run: mac/keyhan/guest/build.sh out
-
-      - name: Boot it with a made-up licence
-        run: mac/keyhan/guest/test.py out || { cat out/console.log; exit 1; }
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: keyhan-linux
-          path: |
-            out/kernel
-            out/initrd.gz
-          retention-days: 7
+    uses: ./.github/workflows/keyhan-linux.yml
 
   mac:
     needs: linux

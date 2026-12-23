@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,7 @@ import app.tunely.ssh.formatBytes
 import app.tunely.xray.BadLinkException
 import app.tunely.xray.XrayLinks
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun Connections(host: MacHost, actions: Actions) {
@@ -59,7 +61,8 @@ fun Connections(host: MacHost, actions: Actions) {
             now = System.currentTimeMillis()
         }
     }
-    val shown = vault.profiles.filterNot { it.isKeyhan }
+    val shown = vault.profiles
+    val scope = rememberCoroutineScope()
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
@@ -79,8 +82,11 @@ fun Connections(host: MacHost, actions: Actions) {
                 }
                 Action("New V2Ray") { actions.edit(Profile(kind = Kind.XRAY)) }
                 Action("New SSH") { actions.edit(Profile(kind = Kind.SSH)) }
+                if (host.hasKeyhan && shown.none { it.isKeyhan }) Action("Keyhan licence") {
+                    scope.launch { chooseLicence(null, actions)?.let(actions.edit) }
+                }
                 Spacer(Modifier.weight(1f))
-                val testable = shown.filter(Tunnels::supported)
+                val testable = shown.filter { Tunnels.supported(it) && !it.isKeyhan }
                 if (testable.isNotEmpty()) Action(if (testing) "Testing…" else "Test all", enabled = !testing) { ConnectionTests.runFor(testable) }
                 if (vault.chain.isNotEmpty()) Action("Stop all", color = Status.Bad) { actions.tunnels.stopAll() }
                 else if (vault.lastChain.isNotEmpty()) Action("Connect again", strong = true) { actions.tunnels.resume() }
@@ -96,7 +102,7 @@ fun Connections(host: MacHost, actions: Actions) {
             Note(vault.chain.mapNotNull { e -> shown.firstOrNull { it.id == e.id }?.displayName }.joinToString(" → ", prefix = "This Mac → "))
         }
         items(shown, key = { it.id }) { p ->
-            Connection(p, vault.chain, statuses[p.id], tests[p.id], route.ownerId == p.id, route.problems[p.id], now, actions)
+            Connection(p, vault.chain, !p.isKeyhan || host.hasKeyhan, statuses[p.id], tests[p.id], route.ownerId == p.id, route.problems[p.id], now, actions)
         }
         item { Spacer(Modifier.size(12.dp)) }
     }
@@ -106,6 +112,7 @@ fun Connections(host: MacHost, actions: Actions) {
 private fun Connection(
     p: Profile,
     chain: List<ChainEntry>,
+    included: Boolean,
     status: TunnelStatus?,
     test: TestResult?,
     hasTraffic: Boolean,
@@ -139,6 +146,8 @@ private fun Connection(
             when {
                 runs -> Action("Stop", color = Status.Bad) { actions.tunnels.stop(p.id) }
                 !Tunnels.supported(p) -> Note("Not on the Mac yet")
+                !included -> Note("This build has no Keyhan")
+                p.isKeyhan && chain.isNotEmpty() -> Note("Stop the other connection to use Keyhan")
                 !closed -> {
                     Action("Proxy only") { actions.tunnels.start(p, system = false) }
                     Action("Connect this Mac", strong = true) { actions.tunnels.start(p, system = true) }
@@ -155,7 +164,7 @@ private fun Connection(
                 actions.say("Copied. For Terminal: export ALL_PROXY=socks5h://127.0.0.1:$port")
             }
             if (Tunnels.supported(p)) Action("Edit") { actions.edit(p) }
-            Action("Copy link") {
+            if (!p.isKeyhan) Action("Copy link") {
                 copy(ShareLinks.encode(p))
                 actions.say("Copied. The link has the password or key in it, so send it only to people you trust")
             }
@@ -179,9 +188,10 @@ private fun state(s: TunnelStatus?, now: Long, hasTraffic: Boolean): Pair<String
     else -> (s?.message?.ifBlank { null } ?: "Connecting") + "…" to Status.Warn
 }
 
-/** The form for a V2Ray or SSH connection. */
+/** The form for a connection. */
 @Composable
 fun Editor(saved: Profile, actions: Actions, onClose: () -> Unit) {
+    if (saved.isKeyhan) return KeyhanEditor(saved, actions, onClose)
     var p by remember { mutableStateOf(saved) }
     var port by remember { mutableStateOf(saved.port.toString()) }
     var proxyPort by remember { mutableStateOf(if (saved.proxyPort > 0) saved.proxyPort.toString() else "") }

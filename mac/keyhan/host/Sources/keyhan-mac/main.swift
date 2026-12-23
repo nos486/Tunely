@@ -89,7 +89,7 @@ final class Session {
         say("Starting the small Linux…")
         do {
             machine = try Machine(folder: folder, mac: saved.mac, console: Saved.folder.appendingPathComponent("console.log"),
-                                  onMessage: { [weak self] in self?.handle($0) }, onEnd: { [weak self] in self?.ended() })
+                                  onLine: { [weak self] in if let message = Message(line: $0) { self?.handle(message) } }, onEnd: { [weak self] in self?.ended() })
             machine?.start()
         } catch {
             stop("The small Linux can't run on this Mac: \(error.localizedDescription)")
@@ -192,6 +192,7 @@ final class Session {
 
 setbuf(stdout, nil)
 signal(SIGPIPE, SIG_IGN)
+if CommandLine.arguments.count == 5, CommandLine.arguments[1] == "--bridge" { runBridge(Array(CommandLine.arguments[2...])) }
 
 let usage = """
     usage: keyhan-mac [options] <licence.usf>

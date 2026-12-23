@@ -46,11 +46,11 @@ fun main() {
     Store.init()
     app.tunely.geo.GeoRules.init()
 
-    val tunnels = Tunnels()
+    val tunnels = Tunnels(host)
     // Also when macOS shuts down or logs out.
     Runtime.getRuntime().addShutdownHook(Thread {
         tunnels.close()
-        host.dropRoute()
+        host.close()
     })
     if (Store.chain.isNotEmpty()) tunnels.resume()
 

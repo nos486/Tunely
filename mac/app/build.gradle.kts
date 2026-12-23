@@ -44,6 +44,8 @@ val xray by tasks.registering {
 sourceSets.main {
     // The Iran lists are the ones in the Android app.
     resources.srcDir("../../app/src/main/assets")
+    // So is what reads Keyhan's licence files.
+    kotlin.srcDir("../../app/keyhan/java")
 }
 
 java {
@@ -92,14 +94,32 @@ compose.desktop.application {
     }
 }
 
-tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(xray) }
+// Keyhan's part, if mac/keyhan was built into mac/keyhan/out: the command, and the small Linux.
+val keyhanOut = file("../keyhan/out")
+val keyhan by tasks.registering(Sync::class) {
+    from(keyhanOut) { include("keyhan-mac", "linux/**") }
+    into(resourcesDir.map { it.dir("macos-arm64/keyhan") })
+}
+
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(xray, keyhan) }
 
 // The packager drops the permission to run from the files it copies.
 tasks.matching { it.name == "createDistributable" }.configureEach {
-    val app = layout.buildDirectory.dir("compose/binaries/main/app")
+    val app = layout.buildDirectory.dir("compose/binaries/main/app/Tunely.app")
+    val entitlements = file("../keyhan/host/keyhan-mac.entitlements")
     doLast {
-        val programs = app.get().asFile.walk().filter { it.isFile && it.name == "xray" }.toList()
-        if (programs.isEmpty()) throw GradleException("Xray is not in the app")
+        fun codesign(vararg args: String) {
+            val p = ProcessBuilder("/usr/bin/codesign", "--force", "--sign", "-", *args).redirectErrorStream(true).start()
+            val said = p.inputStream.readBytes().decodeToString()
+            if (p.waitFor() != 0) throw GradleException("codesign: $said")
+        }
+        val programs = app.get().asFile.walk().filter { it.isFile && it.name in listOf("xray", "keyhan-mac") }.toList()
+        if (programs.none { it.name == "xray" }) throw GradleException("Xray is not in the app")
         programs.forEach { it.setExecutable(true, false) }
+        // The packager also signs them again, without what lets Keyhan's start its small Linux.
+        programs.filter { it.name == "keyhan-mac" }.forEach {
+            codesign("--entitlements", entitlements.path, it.path)
+            codesign("--preserve-metadata=entitlements,flags,runtime", app.get().asFile.path)
+        }
     }
 }

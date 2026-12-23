@@ -45,7 +45,7 @@ class XraySession(
                 throw XrayConfigException("${hop.displayName}: ${e.message ?: "the V2Ray link could not be read"}")
             }
         }.let { n -> if (firstHopIp == null) n else listOf(n[0].dialing(firstHopIp)) + n.drop(1) }
-        val config = XrayLinks.config(nodes, socksPort, viaSocksPort, ipv6 = Net.ipv6)
+        val config = XrayLinks.config(nodes, socksPort, if (viaSocksPort > 0) viaSocksPort else Net.outside, ipv6 = Net.ipv6)
         val c = Host.current.xray { LogBus.i(profile, "Xray: $it") }
         if (closed) throw IllegalStateException("Cancelled")
         c.start(config)

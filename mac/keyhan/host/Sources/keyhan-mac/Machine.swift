@@ -11,10 +11,10 @@ final class Machine: NSObject, VZVirtualMachineDelegate {
     private let vm: VZVirtualMachine
     private var control: VZVirtioSocketConnection?
     private var ended = false
-    private let onMessage: (Message) -> Void
+    private let onLine: (String) -> Void
     private let onEnd: () -> Void
 
-    init(folder: URL, mac: String, console: URL, onMessage: @escaping (Message) -> Void, onEnd: @escaping () -> Void) throws {
+    init(folder: URL, mac: String, console: URL, onLine: @escaping (String) -> Void, onEnd: @escaping () -> Void) throws {
         let boot = VZLinuxBootLoader(kernelURL: folder.appendingPathComponent("kernel"))
         boot.initialRamdiskURL = folder.appendingPathComponent("initrd.gz")
         boot.commandLine = "console=hvc0 ip=dhcp panic=-1"
@@ -38,7 +38,7 @@ final class Machine: NSObject, VZVirtualMachineDelegate {
         try config.validate()
 
         vm = VZVirtualMachine(configuration: config)
-        self.onMessage = onMessage
+        self.onLine = onLine
         self.onEnd = onEnd
         super.init()
         vm.delegate = self
@@ -84,7 +84,7 @@ final class Machine: NSObject, VZVirtualMachineDelegate {
                 while let end = pending.firstIndex(of: 10) {
                     let line = String(decoding: pending[..<end], as: UTF8.self)
                     pending.removeSubrange(...end)
-                    if let message = Message(line: line) { DispatchQueue.main.async { self.onMessage(message) } }
+                    DispatchQueue.main.async { self.onLine(line) }
                 }
             }
         }
@@ -115,7 +115,7 @@ final class Machine: NSObject, VZVirtualMachineDelegate {
         ended = true
         control?.close()
         control = nil
-        if let problem { onMessage(.failed(again: false, problem)) }
+        if let problem { onLine("failed 0 \(Message.encode(problem))") }
         onEnd()
     }
 

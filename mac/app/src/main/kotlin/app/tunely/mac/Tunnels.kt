@@ -18,7 +18,7 @@ import java.net.NetworkInterface
 
 /** Runs the chain, as TunnelService does on Android. Everything here happens in order, on [one]. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class Tunnels {
+class Tunnels(private val host: MacHost) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val one = Dispatchers.Default.limitedParallelism(1)
     private val runners = LinkedHashMap<String, TunnelRunner>()
@@ -40,6 +40,12 @@ class Tunnels {
                 sync()
             }
         }
+        scope.launch(one) {
+            Store.vault.map { listOf(it.bypassLan, it.ipv6, it.dns.route) }.distinctUntilChanged().drop(1).collect {
+                if (runners.isNotEmpty()) host.openWayOut()
+                host.refreshVpn()
+            }
+        }
     }
 
     /** Starts [p] on top of the chain; [system] sends the Mac's apps through it. Starts it again if it runs. */
@@ -51,6 +57,7 @@ class Tunnels {
                 runners.remove(p.id)?.stop()
             }
             !supported(p) -> LogBus.w(p, UNSUPPORTED)
+            p.isKeyhan && Store.chain.isNotEmpty() -> LogBus.w(p, "Not started: Keyhan connects directly. Stop the other connection first")
             !Store.push(p.id, system) -> LogBus.w(p, "Not started: the last connection has this Mac's traffic. Stop it first")
         }
         sync()
@@ -96,6 +103,7 @@ class Tunnels {
         val chain = Store.chain
         val forRules = Store.vault.value.appConnections(apps = false).filter { id -> Store.profile(id)?.let(::supported) == true }.toSet()
         if (forRules.isEmpty()) gaveUp.clear()
+        if (chain.isNotEmpty() || forRules.isNotEmpty()) host.openWayOut()
         // One that moves into the chain has to start again, to go through the connection below it.
         runners.keys.filter { id -> (chain.none { it.id == id } && id !in forRules - gaveUp) || (id in extras && id !in forRules) }.forEach { id ->
             runners.remove(id)?.stop()
@@ -117,6 +125,7 @@ class Tunnels {
             val p = Store.profile(id) ?: continue
             runners.getOrPut(id) { TunnelRunner(id, scope, portOf(p), viaPort = 0, vpn = false, onGiveUp = ::onGaveUp) }.start()
         }
+        if (runners.isEmpty()) host.closeWayOut()
     }
 
     private fun portOf(p: Profile): Int = ports.getOrPut(p.id) { if (p.proxyPort in 1..65535) p.proxyPort else freePort() }
@@ -140,8 +149,10 @@ class Tunnels {
             val now = addresses()
             val slept = System.currentTimeMillis() - at > LOOK_MS * 5
             at = System.currentTimeMillis()
+            host.checkVpn()
             if (now.isNotEmpty() && (now != before || slept) && runners.isNotEmpty()) {
                 LogBus.i(null, if (slept) "This Mac was asleep, reconnecting" else "Network changed, reconnecting")
+                host.openWayOut()
                 runners.values.forEach { it.kick() }
             }
             if (now.isNotEmpty()) before = now
@@ -156,9 +167,9 @@ class Tunnels {
 
     companion object {
         private const val LOOK_MS = 4_000L
-        const val UNSUPPORTED = "Tunely for the Mac runs V2Ray and SSH connections so far"
+        const val UNSUPPORTED = "Tunely for the Mac runs V2Ray, SSH and Keyhan connections so far"
 
         /** The others carry IP packets, which need a part of Tunely that is not built for the Mac yet. */
-        fun supported(p: Profile): Boolean = p.isXray || p.isSsh
+        fun supported(p: Profile): Boolean = p.isXray || p.isSsh || p.isKeyhan
     }
 }

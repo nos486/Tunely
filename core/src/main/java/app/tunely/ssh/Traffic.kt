@@ -7,7 +7,6 @@ import java.io.FilterInputStream
 import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -31,17 +30,7 @@ class CountingSocketFactory(
     private val counter: TrafficCounter,
     private val timeoutMs: Int,
 ) : SocketFactory {
-    override fun createSocket(host: String, port: Int): Socket {
-        val s = Socket()
-        try {
-            s.tcpNoDelay = true
-            s.connect(InetSocketAddress(Net.resolve(host), port), timeoutMs)
-        } catch (e: Exception) {
-            runCatching { s.close() }
-            throw e
-        }
-        return s
-    }
+    override fun createSocket(host: String, port: Int): Socket = Net.connect(host, port, timeoutMs)
 
     override fun getInputStream(socket: Socket): InputStream = object : FilterInputStream(socket.getInputStream()) {
         override fun read(): Int = super.read().also { if (it >= 0) counter.addReceived(1) }

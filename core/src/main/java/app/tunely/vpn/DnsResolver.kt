@@ -7,6 +7,7 @@ import app.tunely.data.Net
 import app.tunely.data.Store
 import app.tunely.geo.GeoRules
 import app.tunely.service.TunnelHub
+import app.tunely.tunnel.Dialer
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -233,6 +234,19 @@ object DnsResolver {
     }
 
     private fun udp(s: DnsUpstream, query: ByteArray): ByteArray {
+        if (Net.outside > 0) return Dialer(Net.outside).udp(s.host, s.port, TIMEOUT_MS).use { d ->
+            val framed = ByteArray(d.headroom) + query
+            d.timeoutMs = TIMEOUT_MS
+            d.send(framed, d.headroom, query.size)
+            val buf = ByteArray(4096)
+            val deadline = System.currentTimeMillis() + TIMEOUT_MS
+            while (System.currentTimeMillis() < deadline) {
+                val at = d.receive(buf) ?: continue
+                val answer = buf.copyOfRange(at.first, at.last + 1)
+                if (answer.size >= 12 && DnsWire.id(answer) == DnsWire.id(query)) return@use answer
+            }
+            throw IOException("no answer")
+        }
         DatagramSocket().use { sock ->
             sock.soTimeout = TIMEOUT_MS
             sock.connect(InetSocketAddress(Net.resolve(s.host), s.port))
@@ -350,9 +364,7 @@ object DnsResolver {
     /** A TCP (optionally TLS) connection to [host]:[port], directly or through the SOCKS5 proxy on [socksPort]. */
     fun open(host: String, port: Int, socksPort: Int, tls: Boolean): Socket {
         val raw = if (socksPort > 0) Socks5Client.connect(socksPort, host, port, TIMEOUT_MS)
-        else Socket().apply {
-            connect(InetSocketAddress(Net.resolve(host), port), TIMEOUT_MS)
-        }
+        else Net.connect(host, port, TIMEOUT_MS)
         raw.soTimeout = TIMEOUT_MS
         raw.tcpNoDelay = true
         if (!tls) return raw

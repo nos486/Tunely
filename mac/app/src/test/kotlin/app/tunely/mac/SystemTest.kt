@@ -1,10 +1,12 @@
 package app.tunely.mac
 
+import app.tunely.data.Net
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -98,5 +100,48 @@ class SystemTest {
         val json = """{"stat":[{"name":"outbound>>>proxy>>>traffic>>>uplink","value":"12"},{"name":"outbound>>>proxy>>>traffic>>>downlink","value":34},{"name":"outbound>>>proxy>>>traffic>>>downlink"}]}"""
         assertEquals(12L to 34L, XrayProcess.counters(json))
         assertEquals(0L to 0L, XrayProcess.counters("failed to dial"))
+    }
+
+    @Test fun readsTheNetwork() {
+        val answers = mutableMapOf(
+            "State:/Network/Global/IPv4" to "<dictionary> {\n  PrimaryInterface : en0\n  PrimaryService : AB-12\n  Router : 192.168.1.1\n}",
+            "State:/Network/Service/AB-12/DNS" to "<dictionary> {\n  DomainName : lan\n  ServerAddresses : <array> {\n    0 : 192.168.1.1\n    1 : fe80::1%en0\n  }\n}",
+        )
+        val show = { key: String -> answers[key] ?: "  No such key" }
+        assertEquals(MacNetwork("en0", listOf("192.168.1.1")), MacNetwork.read(show))
+        answers["Setup:/Network/Service/AB-12/DNS"] = "<dictionary> {\n  ServerAddresses : <array> {\n    0 : 9.9.9.9\n    1 : 1.0.0.1\n  }\n}"
+        assertEquals(listOf("9.9.9.9", "1.0.0.1"), MacNetwork.read(show)!!.dns)
+        answers.clear()
+        assertEquals(null, MacNetwork.read(show))
+    }
+
+    @Test fun wayOutCarriesConnections() {
+        val program = File(System.getProperty("tunely.xray").orEmpty())
+        assumeTrue("no Xray", program.isFile)
+        val web = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+        kotlin.concurrent.thread(isDaemon = true) { while (true) web.accept().use { it.getOutputStream().write("hello".toByteArray()) } }
+        val files = File(dir, "out")
+        app.tunely.Host.current = MacHost(files, program, { ByteArray(32) })
+        app.tunely.data.Store.init()
+        var card = "no-card"
+        val outside = Outside(program) { MacNetwork(card, listOf("192.0.2.1")) }
+        try {
+            repeat(2) {
+                outside.open()
+                Net.connect("127.0.0.1", web.localPort, 5_000).use { s -> assertEquals("hello", s.getInputStream().readBytes().decodeToString()) }
+                card = "another"
+            }
+        } finally {
+            outside.close()
+        }
+        assertEquals(0, Net.outside)
+    }
+
+    @Test fun routesLeaveTheLocalNetworkOut() {
+        val internet = Vpn.routes(Vpn.Range.INTERNET)
+        assertTrue("\"8.0.0.0/7\"" in internet && "\"11.0.0.0/8\"" in internet)
+        assertFalse("\"10." in internet)
+        assertTrue("\"0.0.0.0/1\"" in Vpn.routes(Vpn.Range.COMPANY))
+        assertEquals("\"0.0.0.0/0\",\"::/0\"", Vpn.routes(Vpn.Range.ALL))
     }
 }
