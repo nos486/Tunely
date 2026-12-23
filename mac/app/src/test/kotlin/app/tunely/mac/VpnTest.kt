@@ -69,7 +69,7 @@ class VpnTest {
         File(dir, "server.json").writeText(
             """{"log":{"access":"$seen","loglevel":"info"},"dns":{"servers":["${network.dns.first()}"]},"inbounds":[{"port":$port,"listen":"127.0.0.1","protocol":"vless",
             "settings":{"clients":[{"id":"$id"}],"decryption":"none"},"streamSettings":{"network":"ws"}}],
-            "outbounds":[{"protocol":"freedom","settings":{"domainStrategy":"UseIPv4","finalRules":[{"action":"allow"}]},"streamSettings":{"sockopt":{"interface":"${network.card}"}}}]}""",
+            "outbounds":[{"protocol":"freedom","settings":{"finalRules":[{"action":"allow"}]},"streamSettings":{"sockopt":{"domainStrategy":"UseIPv4","interface":"${network.card}"}}}]}""",
         )
         val server = ProcessBuilder(program.path, "run", "-c", "$dir/server.json").redirectErrorStream(true).redirectOutput(File(dir, "server.out")).start()
         val vpn = Vpn(dir, program) { command -> run("/usr/bin/sudo", "-n", "/bin/sh", "-c", command) }

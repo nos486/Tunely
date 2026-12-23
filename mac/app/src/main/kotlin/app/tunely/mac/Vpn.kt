@@ -101,10 +101,18 @@ class Vpn(private val files: File, private val program: File, private val admin:
     companion object {
         private const val ANSWER_SEC = 20
 
-        /** The routes of [range], as a part of Xray's config. */
+        /**
+         * macOS looks for the default route by the address 0.0.0.0, also for a socket tied to the network
+         * card. A route of ours with that address would hide it, and leave [Outside] without a way out.
+         */
+        private const val ZERO_V4 = "0.0.0.0/8"
+        private const val ZERO_V6 = "::/8"
+
+        /** The routes of [range], as a part of Xray's config. Xray leaves the zero addresses out of the last by itself. */
         fun routes(range: Range): String = when (range) {
-            Range.INTERNET -> VpnConfig.routesExcluding(VpnConfig.LOCAL_V4) + VpnConfig.routesExcludingV6(VpnConfig.LOCAL_V6)
-            Range.COMPANY -> VpnConfig.routesExcluding(VpnConfig.LOCAL_V4 - VpnConfig.PRIVATE_V4.toSet()) + VpnConfig.routesExcludingV6(VpnConfig.LOCAL_V6)
+            Range.INTERNET -> VpnConfig.routesExcluding(VpnConfig.LOCAL_V4 + ZERO_V4) + VpnConfig.routesExcludingV6(VpnConfig.LOCAL_V6 + ZERO_V6)
+            Range.COMPANY -> VpnConfig.routesExcluding(VpnConfig.LOCAL_V4 - VpnConfig.PRIVATE_V4.toSet() + ZERO_V4) +
+                VpnConfig.routesExcludingV6(VpnConfig.LOCAL_V6 + ZERO_V6)
             Range.ALL -> listOf("0.0.0.0" to 0, "::" to 0)
         }.joinToString(",") { (a, p) -> "\"$a/$p\"" }
 

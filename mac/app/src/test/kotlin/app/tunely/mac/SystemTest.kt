@@ -141,7 +141,10 @@ class SystemTest {
         val internet = Vpn.routes(Vpn.Range.INTERNET)
         assertTrue("\"8.0.0.0/7\"" in internet && "\"11.0.0.0/8\"" in internet)
         assertFalse("\"10." in internet)
-        assertTrue("\"0.0.0.0/1\"" in Vpn.routes(Vpn.Range.COMPANY))
+        val company = Vpn.routes(Vpn.Range.COMPANY)
+        assertTrue("\"8.0.0.0/5\"" in company)
+        // One from the address zero would hide the way out beside the tunnel.
+        for (r in listOf(internet, company)) assertFalse(r, "\"0.0.0.0/" in r || "\"::/" in r || "\"0::/" in r)
         assertEquals("\"0.0.0.0/0\",\"::/0\"", Vpn.routes(Vpn.Range.ALL))
     }
 }

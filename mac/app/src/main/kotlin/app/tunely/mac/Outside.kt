@@ -98,11 +98,15 @@ class Outside(private val program: File, private val network: () -> MacNetwork? 
                     put("tag", if (tied) "outside" else "here")
                     put("protocol", "freedom")
                     putJsonObject("settings") {
-                        put("domainStrategy", if (ipv6) "UseIP" else "UseIPv4")
                         // Without this, Xray refuses private addresses, which the local network has.
                         put("finalRules", buildJsonArray { addJsonObject { put("action", JsonPrimitive("allow")) } })
                     }
-                    if (tied) putJsonObject("streamSettings") { putJsonObject("sockopt") { put("interface", network.card) } }
+                    putJsonObject("streamSettings") {
+                        putJsonObject("sockopt") {
+                            put("domainStrategy", if (ipv6) "UseIP" else "UseIPv4")
+                            if (tied) put("interface", network.card)
+                        }
+                    }
                 }
             }
             // The Mac itself can't be reached through the network card.
