@@ -1,0 +1,64 @@
+name: Mac app
+
+# Tests on Linux, then builds Tunely.dmg on a Mac. It is on the run's page for 14 days.
+on:
+  pull_request:
+    paths:
+      - 'mac/app/**'
+      - 'core/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - '.github/workflows/mac.yml'
+  workflow_dispatch:
+
+# GitHub has few Macs to give: a newer push takes the place of an older one still waiting for one.
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew :mac:test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: |
+            mac/app/build/screens/
+            mac/app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  dmg:
+    needs: test
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew :mac:test :mac:packageDmg
+      - name: Look at what was built
+        run: |
+          app=mac/app/build/compose/binaries/main/app/Tunely.app
+          codesign --verify --deep --strict "$app"
+          "$(find "$app" -name xray -type f)" version
+          du -sh "$app" mac/app/build/compose/binaries/main/dmg/*.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tunely-mac
+          path: mac/app/build/compose/binaries/main/dmg/*.dmg
+          retention-days: 14
