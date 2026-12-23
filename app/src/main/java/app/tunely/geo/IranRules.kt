@@ -28,8 +28,8 @@ data class GeoStatus(
 )
 
 /**
- * "Iran without VPN": the IR lists of GeoIP and GeoSite from Chocolate4U/Iran-v2ray-rules
- * (geoip-lite.dat, geosite-lite.dat, GPL-3.0). While the VPN is on, [app.tunely.vpn.DnsFront]
+ * "Iran without VPN": Iran's domains from bootmortis/iran-hosted-domains (iran.dat, MIT) and its
+ * address ranges from Loyalsoldier/geoip (dat/ir.dat, CC BY-SA 4.0). While the VPN is on, [app.tunely.vpn.DnsFront]
  * sends connections to these addresses and domains straight out of the phone instead of into the chain.
  *
  * A copy ships in assets/geo; [update] downloads the newest one into files/geo.
@@ -38,11 +38,18 @@ object IranRules {
     private const val IP_FILE = "ir-ip.txt"
     private const val SITE_FILE = "ir-site.txt"
     private const val STALE_MS = 7L * 24 * 3600 * 1000
-    private const val COUNTRY = "ir"
 
-    private val SOURCES = listOf(
-        "https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/",
-        "https://cdn.jsdelivr.net/gh/chocolate4u/Iran-v2ray-rules@release/",
+    private const val IP_CODE = "ir"
+    private val IP_SOURCES = listOf(
+        "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/dat/ir.dat",
+        "https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release/dat/ir.dat",
+    )
+
+    /** In iran.dat, "ir" holds only .ir names; "all" is the whole .ir TLD plus the Iranian domains outside it. */
+    private const val SITE_CODE = "all"
+    private val SITE_SOURCES = listOf(
+        "https://raw.githubusercontent.com/bootmortis/iran-hosted-domains/release/iran.dat",
+        "https://cdn.jsdelivr.net/gh/bootmortis/iran-hosted-domains@release/iran.dat",
     )
 
     private var dir: File? = null
@@ -177,10 +184,10 @@ object IranRules {
         val d = dir ?: throw IOException("not initialized")
         _status.value = _status.value.copy(updating = true, error = null)
         try {
-            val ipDat = fetch("geoip-lite.dat")
-            val siteDat = fetch("geosite-lite.dat")
-            val cidrs = GeoDat.cidrs(ipDat, COUNTRY)
-            val rules = GeoDat.domains(siteDat, COUNTRY)
+            val ipDat = fetch(IP_SOURCES)
+            val siteDat = fetch(SITE_SOURCES)
+            val cidrs = GeoDat.cidrs(ipDat, IP_CODE)
+            val rules = GeoDat.domains(siteDat, SITE_CODE)
             if (cidrs.size < 100 || rules.size < 100) throw IOException("The downloaded lists look too small")
             writeAtomic(File(d, IP_FILE), cidrs.joinToString("\n") + "\n")
             writeAtomic(File(d, SITE_FILE), rules.joinToString("\n") + "\n")
@@ -207,18 +214,18 @@ object IranRules {
         }
     }
 
-    private fun fetch(file: String): ByteArray {
+    private fun fetch(urls: List<String>): ByteArray {
         val top = Store.chain.lastOrNull()?.let { TunnelHub.get(it.id)?.proxyPort } ?: 0
         val ports = listOfNotNull(top.takeIf { it > 0 }, 0)
         var last: Exception? = null
-        for (port in ports) for (base in SOURCES) {
+        for (port in ports) for (url in urls) {
             try {
-                return get(base + file, port)
+                return get(url, port)
             } catch (e: Exception) {
                 last = e
             }
         }
-        throw IOException("$file: ${last?.message ?: "download failed"}", last)
+        throw IOException("${urls.first().substringAfterLast('/')}: ${last?.message ?: "download failed"}", last)
     }
 
     /** A plain HTTP/1.1 GET over TLS, through the SOCKS5 proxy on [socksPort] when it isn't 0. */

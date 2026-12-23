@@ -156,7 +156,7 @@ Choose apps in **menu → Connection per app**, or in a connection's settings un
 <summary><b>Iran without VPN</b></summary>
 <br>
 
-The lists are `geoip:ir` and `geosite:ir` from [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules). A copy ships with the app. **Settings → Iran without VPN** updates it, and it updates weekly by itself, through the running chain if there is one.
+The domains come from [bootmortis/iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains) and the address ranges from [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip). A copy ships with the app. **Settings → Iran without VPN** updates it, and it updates weekly by itself, through the running chain if there is one.
 
 </details>
 
@@ -313,6 +313,7 @@ Keyhan's library makes the connection and expects to own the phone's VPN interfa
 | [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) | The VPN engine | MIT |
 | [JSch (mwiede fork)](https://github.com/mwiede/jsch), with BouncyCastle | SSH, and the ciphers of the VPN protocols | BSD, MIT |
 | [lwIP](https://savannah.nongnu.org/projects/lwip/) | Turning the packets of Keyhan and the VPN protocols into a proxy | BSD |
-| [Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules) | Iranian addresses and domains | GPL-3.0 |
+| [iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains) | Iranian domains | MIT |
+| [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip) | Iranian addresses | CC BY-SA 4.0 |
 
 The app itself is Kotlin with Jetpack Compose (Material 3), kotlinx.serialization and WorkManager.

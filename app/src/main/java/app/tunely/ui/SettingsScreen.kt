@@ -261,7 +261,7 @@ private fun IranSection(bypass: Boolean, lan: Boolean) {
         }
         geo.error?.let { Text("Update failed: $it", fontSize = Ds.textMeta, color = StatusColors.Bad) }
         Text(
-            "Lists: Chocolate4U/Iran-v2ray-rules on GitHub (geoip:ir, geosite:ir). Updated weekly by themselves, through the running chain if there is one.",
+            "Lists on GitHub: bootmortis/iran-hosted-domains (domains) and Loyalsoldier/geoip (addresses). Updated weekly by themselves, through the running chain if there is one.",
             fontSize = Ds.textMeta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 class GeoTest {
     @Test
@@ -41,5 +42,19 @@ class GeoTest {
             field(it, 1, entry("IR", listOf(domain(2, "Digikala.com"), domain(3, "a.b.ir"), domain(0, "shaparak"))))
         }.toByteArray()
         assertEquals(listOf("domain:digikala.com", "full:a.b.ir", "keyword:shaparak"), GeoDat.domains(site, "IR"))
+    }
+
+    @Test
+    fun bundledListsCoverIran() {
+        val dir = listOf(File("src/main/assets/geo"), File("app/src/main/assets/geo")).first { it.isDirectory }
+        val r = IranRules.buildRanges(File(dir, "ir-ip.txt").readLines())
+        fun ip(s: String) = IranRules.parseIpv4(s)!!.toLong() and 0xFFFFFFFFL
+        assertTrue(r.size / 2 > 100)
+        assertTrue(IranRules.inRanges(r, ip("2.176.0.1")))
+        assertFalse(IranRules.inRanges(r, ip("8.8.8.8")))
+        val sites = File(dir, "ir-site.txt").readLines().toSet()
+        // The whole .ir TLD, and Iranian names outside it.
+        assertTrue(sites.containsAll(listOf("domain:ir", "domain:digikala.com", "domain:varzesh3.com")))
+        assertFalse("domain:google.com" in sites)
     }
 }
