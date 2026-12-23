@@ -52,7 +52,7 @@
   <text class="b" x="50" y="528">Which app is it?</text>
   <text x="50" y="549">Android names the app behind it</text>
   <text class="b" x="50" y="582">Where is it going?</text>
-  <text x="50" y="603">Iranian domains and addresses</text>
+  <text x="50" y="603">Rules for countries and services</text>
   <text class="b" x="50" y="636">Is it DNS?</text>
   <text x="50" y="657">Plain, DoH or DoT, cached, sent</text>
   <text x="50" y="677">through the route you choose</text>

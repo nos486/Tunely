@@ -84,13 +84,13 @@ class AppRouter(ctx: Context) {
         /** Android 10 is the first that tells a VPN which app a connection belongs to. */
         val supported: Boolean get() = Build.VERSION.SDK_INT >= 29
 
-        /** Connections that have to run next to the chain because apps were given to them. */
-        fun extras(v: Vault): List<String> = if (supported) v.appConnections() else emptyList()
+        /** Connections that have to run next to the chain because apps or rules were given to them. */
+        fun extras(v: Vault): List<String> = v.appConnections(apps = supported)
 
         /**
          * The Keyhan connection behind the proxy on [port], or null if it is another kind. Keyhan
          * leads to a company network: everything its apps ask for goes there, with its own DNS, and
-         * none of it takes the shortcuts for Iran, the local network or Tunely's DNS server.
+         * none of it takes the rules for sites or the shortcuts for the local network or Tunely's DNS server.
          */
         fun keyhanAt(port: Int): TunnelStatus? =
             Store.keyhan?.let { TunnelHub.get(it.id) }?.takeIf { port > 0 && it.proxyPort == port }

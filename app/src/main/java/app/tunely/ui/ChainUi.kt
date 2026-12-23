@@ -59,7 +59,7 @@ fun ChainCard(
     entries: List<Pair<ChainEntry, Profile>>,
     statuses: Map<String, TunnelStatus>,
     routes: AppRoutes,
-    /** Connections running next to the chain, only for the apps given to them. */
+    /** Connections running next to the chain, only for the apps or rules given to them. */
     forApps: List<Profile>,
     onOpen: (String) -> Unit,
     onStopAll: () -> Unit,

@@ -21,7 +21,7 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 
 - **Tunnels inside tunnels.** Run V2Ray through an SSH server, or OpenVPN through V2Ray, as many layers as you need.
 - **Each app takes its own path.** Instagram through one server, the browser through another, a banking app straight out.
-- **Iranian sites skip the VPN.** Traffic to Iranian addresses and domains goes out directly, and so do the devices at home.
+- **Iranian sites skip the VPN.** Traffic to Iranian addresses and domains goes out directly, and so do the devices at home. Other countries, and services such as Google or Instagram, can go direct or through a connection of their own.
 - **It stays connected.** Tunely reconnects as soon as the network changes, and comes back after a reboot.
 - **Your secrets stay yours.** Passwords and keys are encrypted on the phone and left out of its backups.
 
@@ -40,7 +40,7 @@ Paths are under `app/src/main/java/app/tunely/`, except the native code.
 | VPN engine | `vpn/TunelyVpnService.kt`, `jni/hev-socks5-tunnel` | Opens the Android VPN and turns its packets into SOCKS5 connections |
 | Traffic router | `vpn/DnsFront.kt`, `vpn/AppRouter.kt`, `jni/tunely-flows.c` | Finds the app behind each connection and picks its path |
 | DNS | `vpn/DnsResolver.kt` | Plain DNS, DoH and DoT, with a cache |
-| Iran rules | `geo/IranRules.kt`, `geo/GeoDat.kt` | Reads and updates the address and domain lists |
+| Rules for sites | `data/SiteRules.kt`, `geo/GeoRules.kt`, `geo/GeoDat.kt` | Decides where a country's or service's sites go; reads and updates the lists |
 | Keeping connections up | `service/TunnelService.kt`, `service/TunnelRunner.kt` | Runs the chain, watches each connection and reconnects it |
 | Protocols | `service/Link.kt`, `ssh/`, `xray/`, `keyhan/` | One `Link` for each kind of connection |
 | VPN protocols | `openvpn/`, `wireguard/`, `anyconnect/`, `ikev2/`, `l2tp/`, `sstp/`, with `ipsec/` and `ppp/` | Written in Kotlin. Each one is a `PacketClient` that signs in and carries IP packets |
@@ -134,7 +134,7 @@ For example: SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2R
 | | Default | What it does |
 | --- | --- | --- |
 | **Connection per app** | Off until you choose an app | Chosen apps use a connection of their own, or go direct. Android 10 or newer |
-| **Iran without VPN** | On | Iranian addresses and domains go straight out of the phone, TCP and UDP |
+| **Rules for sites** | Iran goes direct | Sites of a country, or a service such as Google or Instagram, go direct or through a connection of their own |
 | **Local network direct** | On | Devices at home are reached directly, never through the chain |
 | **DNS server** | Far end of the chain | Or your own servers, over plain DNS, DoH or DoT |
 | **IPv6** | Off | Servers are reached over IPv4, and apps are told at once to use IPv4 |
@@ -148,15 +148,22 @@ Choose apps in **menu → Connection per app**, or in a connection's settings un
 - These connections run next to the chain, each connecting directly, and start and stop with the VPN.
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.
 - If an app's connection is down, its traffic is refused rather than sent another way.
-- DNS and the direct rules (Iran, local network) apply to all apps in the VPN alike, except those using Keyhan.
+- DNS, the rules for sites and "Local network direct" apply to all apps in the VPN alike, except those using Keyhan.
 
 </details>
 
 <details>
-<summary><b>Iran without VPN</b></summary>
+<summary><b>Rules for sites</b></summary>
 <br>
 
-The domains come from [bootmortis/iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains) and the address ranges from [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip). A copy ships with the app. **Settings → Iran without VPN** updates it, and it updates weekly by itself, through the running chain if there is one.
+**Menu → Rules for sites.** Pick a country or a service, then where its sites go while the VPN is on: **direct**, the **VPN connection**, or **a connection of its own**. The one rule there from the start sends Iran direct; change it or remove it like any other.
+
+- A rule's connection starts and stops with the VPN and runs next to the chain, connecting directly. If it is down, its sites are refused rather than sent another way.
+- If two rules match, a service wins over a country, and the narrower service wins (YouTube over Google).
+- Iran, China and Russia have lists of their sites. Other countries are known by their domain ending, such as `.tr`, and by address. Addresses are only known when the DNS server is one of your own, so with DNS at the far end, their sites under names like `.com` are missed.
+- Iran's list ships with the app. The others are downloaded when you add the rule. All update weekly by themselves, through the running chain if there is one.
+
+Iran's domains come from [bootmortis/iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains), other domains from [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community), and addresses from [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip).
 
 </details>
 
@@ -216,7 +223,7 @@ For people with a licence from their company. It is **off by default**: until yo
 Choose the `.usf` licence file, type its password, and connect. Codes the server asks for while signing in come up as a dialog.
 
 - It runs for the whole phone, or next to V2Ray: start V2Ray as VPN, then choose which apps use Keyhan.
-- Those apps get Keyhan's own DNS and reach the company's private addresses. The Iran and local network shortcuts don't apply to them.
+- Those apps get Keyhan's own DNS and reach the company's private addresses. The rules for sites and the local network shortcut don't apply to them.
 - Turning it off disconnects it and gives its apps back to the VPN. The licence stays saved.
 - The licence and password are encrypted on the phone and never exported.
 - If Keyhan's library doesn't run on a phone, only Keyhan is affected. If it crashes the app, Tunely starts again without it once, so V2Ray and SSH come back.
@@ -314,6 +321,7 @@ Keyhan's library makes the connection and expects to own the phone's VPN interfa
 | [JSch (mwiede fork)](https://github.com/mwiede/jsch), with BouncyCastle | SSH, and the ciphers of the VPN protocols | BSD, MIT |
 | [lwIP](https://savannah.nongnu.org/projects/lwip/) | Turning the packets of Keyhan and the VPN protocols into a proxy | BSD |
 | [iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains) | Iranian domains | MIT |
-| [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip) | Iranian addresses | CC BY-SA 4.0 |
+| [domain-list-community](https://github.com/v2fly/domain-list-community) | Domains of services, China and Russia | MIT |
+| [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip) | Addresses of countries and services | CC BY-SA 4.0 |
 
 The app itself is Kotlin with Jetpack Compose (Material 3), kotlinx.serialization and WorkManager.

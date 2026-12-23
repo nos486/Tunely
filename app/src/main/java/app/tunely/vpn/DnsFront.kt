@@ -1,9 +1,14 @@
 package app.tunely.vpn
 
+import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
+import app.tunely.data.LogBus
 import app.tunely.data.Net
+import app.tunely.data.SiteRules
 import app.tunely.data.Store
-import app.tunely.geo.IranRules
+import app.tunely.geo.GeoRules
+import app.tunely.service.Phase
+import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.Socks5
 import java.io.ByteArrayOutputStream
@@ -18,6 +23,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -29,6 +35,9 @@ import kotlin.concurrent.thread
  * UDP: hev asks for UDP ASSOCIATE; its datagrams come to a relay socket here. DNS ones are answered
  * here, the rest go to the upstream proxy's own UDP relay (Xray has one; Tunely's SSH proxy doesn't,
  * so with SSH other UDP is dropped, as it is without this front).
+ *
+ * The rules for sites ([GeoRules]) hold for all of it: a connection may go straight out of the phone,
+ * or to the proxy of the connection its rule names.
  *
  * With [route], each connection can go to a different upstream proxy (see [AppRouter]). What goes to
  * a Keyhan connection is passed on as it is, DNS included ([AppRouter.keyhanAt]).
@@ -71,8 +80,21 @@ class DnsFront(
     /** DNS is answered here (not by the far end) only when a DNS route of our own is chosen. */
     private val ownDns: Boolean get() = Store.effectiveDns().route != DnsRoute.REMOTE
 
-    /** Iran goes straight out of the phone. */
-    private val bypass: Boolean get() = IranRules.enabled
+    /** Rule targets already mentioned in the log as not running. */
+    private val warned = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * The proxy for a rule's [target], when that isn't AppRoutes.DIRECT; [up] is where the traffic goes
+     * without a rule. 0 refuses it: like an app's connection, a rule's never falls back to another.
+     */
+    private fun portOf(target: String?, up: Int): Int {
+        if (target == null || target == SiteRules.VPN) return up
+        val profile = Store.profile(target) ?: return up
+        val port = TunnelHub.get(target)?.takeIf { it.phase != Phase.ERROR }?.proxyPort ?: 0
+        if (port > 0) warned -= target
+        else if (warned.add(target)) LogBus.w(profile, "Sites with a rule for this connection are blocked: it is not running")
+        return port
+    }
 
     /** Private addresses go to the local network; they only come here while Keyhan uses the VPN. */
     private fun isLocal(host: String): Boolean =
@@ -134,8 +156,10 @@ class DnsFront(
                     }
                 }
                 req.cmd == 1 && req.port == 53 && ownDns -> tcpDns(client, input, out)
-                req.cmd == 1 && ((up != 0 && isLocal(req.host)) || bypass && IranRules.matchesHost(req.host)) -> direct(client, req, out)
-                req.cmd == 1 -> passThrough(client, req, up)
+                req.cmd == 1 -> {
+                    val target = if (up != 0 && isLocal(req.host)) AppRoutes.DIRECT else GeoRules.targetOf(req.host)
+                    if (target == AppRoutes.DIRECT) direct(client, req, out) else passThrough(client, req, portOf(target, up))
+                }
                 req.cmd == 3 -> if (up == 0) refuse(client, out) else UdpRelay(client, input, out, up, keyhan).run()
                 else -> {
                     Socks5.reply(out, 7)
@@ -234,10 +258,8 @@ class DnsFront(
     ) {
         private val local = DatagramSocket(InetSocketAddress(loopback, 0))
         @Volatile private var clientAddr: SocketAddress? = null
-        private var upControl: Socket? = null
-        private var upUdp: DatagramSocket? = null
-        private var upRelay: SocketAddress? = null
-        private var upFailed = false
+        /** The relays in use, by their proxy's port: the usual one, and those of rules. */
+        private val upstreams = ConcurrentHashMap<Int, Upstream>()
         @Volatile private var closed = false
         /** Keyhan's DNS server, which answers what apps send to the VPN's stand-in one. */
         private val keyhanDns: ByteArray? = keyhan?.dns?.firstOrNull()?.let { InetAddress.getByName(it).address }
@@ -273,12 +295,13 @@ class DnsFront(
                     }
                     if (n <= headerLen) continue
                     val dstPort = ((buf[headerLen - 2].toInt() and 0xFF) shl 8) or (buf[headerLen - 1].toInt() and 0xFF)
-                    val target = if (keyhan == null) directTarget(buf, headerLen, dstPort) else null
+                    val dns = dstPort == 53 && ownDns
+                    val target = if (keyhan == null && !dns) targetOf(buf) else null
                     val toStandIn = dstPort == 53 && buf[3].toInt() == 1 && buf.copyOfRange(4, 8).contentEquals(STAND_IN_DNS)
                     if (keyhanDns != null && toStandIn) {
                         keyhanDns.copyInto(buf, 4)
-                        forward(buf.copyOf(n))
-                    } else if (dstPort == 53 && (if (keyhan != null) toStandIn else ownDns)) {
+                        forward(buf.copyOf(n), upstreamPort)
+                    } else if (if (keyhan != null) toStandIn else dns) {
                         val header = buf.copyOfRange(0, headerLen)
                         val query = buf.copyOfRange(headerLen, n)
                         val to = pkt.socketAddress
@@ -286,10 +309,10 @@ class DnsFront(
                             val answer = DnsResolver.answer(query)
                             if (answer.isNotEmpty()) send(header + answer, to)
                         }
-                    } else if (target != null) {
-                        sendDirect(target, buf.copyOfRange(headerLen, n))
+                    } else if (target == AppRoutes.DIRECT) {
+                        directAddress(buf, dstPort)?.let { sendDirect(it, buf.copyOfRange(headerLen, n)) }
                     } else {
-                        forward(buf.copyOf(n))
+                        forward(buf.copyOf(n), portOf(target, upstreamPort))
                     }
                 }
             } catch (_: Exception) {
@@ -297,21 +320,24 @@ class DnsFront(
             close()
         }
 
-        /** Where to send this datagram directly, when it is for Iran; null to send it through the chain. */
-        private fun directTarget(buf: ByteArray, headerLen: Int, port: Int): InetSocketAddress? {
-            return when (buf[3].toInt()) {
-                1 -> {
-                    val ip = buf.copyOfRange(4, 8)
-                    val local = VpnConfig.isPrivate(ip) && Store.vault.value.bypassLan
-                    if (local || bypass && IranRules.matchesIp(ip)) InetSocketAddress(InetAddress.getByAddress(ip), port) else null
-                }
-                3 -> {
-                    val name = String(buf, 5, buf[4].toInt() and 0xFF, Charsets.US_ASCII)
-                    if (bypass && IranRules.matchesDomain(name)) runCatching { InetSocketAddress(Net.resolve(name), port) }.getOrNull() else null
-                }
-                else -> null
-            }
+        /** The name in a datagram's header, or null when it has an address. */
+        private fun nameIn(buf: ByteArray): String? =
+            if (buf[3].toInt() == 3) String(buf, 5, buf[4].toInt() and 0xFF, Charsets.US_ASCII) else null
+
+        private fun addressIn(buf: ByteArray): ByteArray = buf.copyOfRange(4, if (buf[3].toInt() == 1) 8 else 20)
+
+        /** Where the rules send this datagram (see [GeoRules.targetOf]); the local network is always direct. */
+        private fun targetOf(buf: ByteArray): String? {
+            nameIn(buf)?.let { return GeoRules.targetOf(it) }
+            val ip = addressIn(buf)
+            if (ip.size == 4 && VpnConfig.isPrivate(ip) && Store.vault.value.bypassLan) return AppRoutes.DIRECT
+            return GeoRules.targetOf(ip)
         }
+
+        /** The address of a datagram that goes directly; null drops it, when its name can't be found. */
+        private fun directAddress(buf: ByteArray, port: Int): InetSocketAddress? = runCatching {
+            InetSocketAddress(nameIn(buf)?.let { Net.resolve(it) } ?: InetAddress.getByAddress(addressIn(buf)), port)
+        }.getOrNull()
 
         private var directUdp: DatagramSocket? = null
 
@@ -328,10 +354,9 @@ class DnsFront(
                             val pkt = DatagramPacket(buf, buf.size)
                             s.receive(pkt)
                             val from = pkt.address.address
-                            if (from.size != 4) continue
                             val c = clientAddr ?: continue
                             val p = pkt.port
-                            val head = byteArrayOf(0, 0, 0, 1, from[0], from[1], from[2], from[3], (p shr 8).toByte(), p.toByte())
+                            val head = byteArrayOf(0, 0, 0, if (from.size == 4) 1 else 4) + from + byteArrayOf((p shr 8).toByte(), p.toByte())
                             send(head + buf.copyOf(pkt.length), c)
                         }
                     } catch (_: Exception) {
@@ -345,54 +370,81 @@ class DnsFront(
             runCatching { local.send(DatagramPacket(data, data.size, to)) }
         }
 
-        /** Sends a datagram, header and all, to the upstream proxy's UDP relay; sets that up the first time. */
-        @Synchronized
-        private fun forward(data: ByteArray) {
-            if (upFailed || closed) return
-            if (upUdp == null) {
-                try {
-                    openUpstream()
-                } catch (_: Exception) {
-                    upFailed = true
-                    return
-                }
-            }
-            runCatching { upUdp?.send(DatagramPacket(data, data.size, upRelay)) }
+        /** Sends a datagram, header and all, to the UDP relay of the proxy on [port]; 0 drops it. */
+        private fun forward(data: ByteArray, port: Int) {
+            if (port != 0 && !closed) upstreams.getOrPut(port) { Upstream(port) }.send(data)
         }
 
-        private fun openUpstream() {
-            val s = Socket()
-            s.connect(InetSocketAddress(loopback, upstreamPort), 5_000)
-            s.soTimeout = 5_000
-            val din = DataInputStream(s.getInputStream())
-            val o = s.getOutputStream()
-            o.write(byteArrayOf(5, 1, 0))
-            o.flush()
-            if (din.readUnsignedByte() != 5 || din.readUnsignedByte() != 0) { s.close(); throw IOException("refused") }
-            o.write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0))
-            o.flush()
-            din.readUnsignedByte()
-            val rep = din.readUnsignedByte()
-            din.readUnsignedByte()
-            val addr = when (din.readUnsignedByte()) {
-                1 -> ByteArray(4).also { din.readFully(it) }
-                4 -> ByteArray(16).also { din.readFully(it) }
-                else -> { s.close(); throw IOException("bad reply") }
+        /** One proxy's own UDP relay, set up when the first datagram goes there. */
+        private inner class Upstream(private val port: Int) {
+            private var control: Socket? = null
+            private var udp: DatagramSocket? = null
+            private var relay: SocketAddress? = null
+            private var failed = false
+
+            @Synchronized
+            fun send(data: ByteArray) {
+                if (failed || closed) return
+                if (udp == null) {
+                    try {
+                        open()
+                        if (closed) close()
+                    } catch (_: Exception) {
+                        failed = true
+                        return
+                    }
+                }
+                runCatching { udp?.send(DatagramPacket(data, data.size, relay)) }
             }
-            val port = din.readUnsignedShort()
-            if (rep != 0) { s.close(); throw IOException("UDP refused") }
-            val host = InetAddress.getByAddress(addr).let { if (it.isAnyLocalAddress) loopback else it }
-            s.soTimeout = 0
-            val udp = DatagramSocket(InetSocketAddress(loopback, 0))
-            upControl = s
-            upUdp = udp
-            upRelay = InetSocketAddress(host, port)
-            thread(isDaemon = true, name = "dns-front-udp-up") {
+
+            private fun open() {
+                val s = Socket()
+                control = s
+                s.connect(InetSocketAddress(loopback, port), 5_000)
+                s.soTimeout = 5_000
+                val din = DataInputStream(s.getInputStream())
+                val o = s.getOutputStream()
+                o.write(byteArrayOf(5, 1, 0))
+                o.flush()
+                if (din.readUnsignedByte() != 5 || din.readUnsignedByte() != 0) { s.close(); throw IOException("refused") }
+                o.write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0))
+                o.flush()
+                din.readUnsignedByte()
+                val rep = din.readUnsignedByte()
+                din.readUnsignedByte()
+                val addr = when (din.readUnsignedByte()) {
+                    1 -> ByteArray(4).also { din.readFully(it) }
+                    4 -> ByteArray(16).also { din.readFully(it) }
+                    else -> { s.close(); throw IOException("bad reply") }
+                }
+                val relayPort = din.readUnsignedShort()
+                if (rep != 0) { s.close(); throw IOException("UDP refused") }
+                val host = InetAddress.getByAddress(addr).let { if (it.isAnyLocalAddress) loopback else it }
+                s.soTimeout = 0
+                val u = DatagramSocket(InetSocketAddress(loopback, 0))
+                udp = u
+                relay = InetSocketAddress(host, relayPort)
+                thread(isDaemon = true, name = "dns-front-udp-up") { readBack(u) }
+                thread(isDaemon = true, name = "dns-front-udp-ctl") {
+                    try {
+                        while (s.getInputStream().read() >= 0) { /* upstream holds the association */ }
+                    } catch (_: IOException) {
+                    }
+                    // The usual proxy ending it ends it for the app; a rule's one is opened again when needed.
+                    if (port == upstreamPort) this@UdpRelay.close()
+                    else {
+                        upstreams.remove(port, this)
+                        close()
+                    }
+                }
+            }
+
+            private fun readBack(u: DatagramSocket) {
                 val buf = ByteArray(65_535)
                 try {
                     while (!closed) {
                         val pkt = DatagramPacket(buf, buf.size)
-                        udp.receive(pkt)
+                        u.receive(pkt)
                         val to = clientAddr ?: continue
                         // The app asked the stand-in DNS server, so that is who has to answer.
                         if (keyhanDns != null && pkt.length > 10 && buf[3].toInt() == 1 && buf[8].toInt() == 0 && buf[9].toInt() == 53 &&
@@ -403,12 +455,10 @@ class DnsFront(
                 } catch (_: Exception) {
                 }
             }
-            thread(isDaemon = true, name = "dns-front-udp-ctl") {
-                try {
-                    while (s.getInputStream().read() >= 0) { /* upstream holds the association */ }
-                } catch (_: IOException) {
-                }
-                close()
+
+            fun close() {
+                runCatching { udp?.close() }
+                runCatching { control?.close() }
             }
         }
 
@@ -416,9 +466,8 @@ class DnsFront(
             if (closed) return
             closed = true
             runCatching { local.close() }
-            runCatching { upUdp?.close() }
+            upstreams.values.forEach { it.close() }
             runCatching { directUdp?.close() }
-            runCatching { upControl?.close() }
             runCatching { control.close() }
         }
     }

@@ -347,7 +347,7 @@ private fun ProfileRow(
     subName: String?,
     /** Packages of the apps that use this connection. */
     apps: List<String>,
-    /** Running next to the chain, only for [apps]. */
+    /** Running next to the chain, only for [apps] or for rules. */
     forApps: Boolean,
     onApps: () -> Unit,
     onClick: () -> Unit,
@@ -399,7 +399,7 @@ private fun ProfileRow(
                 IconAction(TnIcons.Power, "Stop", onStop, tint = StatusColors.Bad, size = Ds.controlSmall)
             } else if (forApps) {
                 // It starts and stops with the VPN, so there is nothing to press here.
-                Tag("For apps", Tone.Accent)
+                Tag(if (apps.isEmpty()) "For sites" else "For apps", Tone.Accent)
             } else {
                 StartMini(closed = closed, onStart = onStart)
             }

@@ -6,7 +6,7 @@ import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
-import app.tunely.geo.IranRules
+import app.tunely.geo.GeoRules
 import app.tunely.tunnel.vpnLink
 import app.tunely.ssh.LocalSocksServer
 import app.tunely.ssh.TunnelSession
@@ -127,7 +127,7 @@ object IpChecks {
         var last: Exception? = null
         for (url in services) {
             try {
-                val body = IranRules.get(url, socksPort, readTimeoutMs = READ_TIMEOUT_MS).decodeToString()
+                val body = GeoRules.get(url, socksPort, readTimeoutMs = READ_TIMEOUT_MS).decodeToString()
                 return ExitIp.parse(body, System.currentTimeMillis()) ?: throw IOException("No address in the answer")
             } catch (e: Exception) {
                 last = e
