@@ -211,15 +211,28 @@ var path: String?
 var port: UInt16 = 1085
 var over = Overrides()
 var arguments = CommandLine.arguments.dropFirst()
-func value(_ name: String) -> String { arguments.popFirst() ?? stop("\(name) needs a value\n\(usage)") }
+func value(_ name: String) -> String {
+    guard let v = arguments.popFirst() else { stop("\(name) needs a value\n\(usage)") }
+    return v
+}
 while let a = arguments.popFirst() {
     switch a {
-    case "--port": port = UInt16(value(a)).flatMap { $0 > 0 ? $0 : nil } ?? stop("--port must be 1–65535")
-    case "--device-id": over.deviceId = parseDeviceId(value(a)) ?? stop("--device-id is up to 16 hex digits")
-    case "--user": over.userId = UInt32(value(a)) ?? stop("--user must be a number")
-    case "--client-port": over.clientPort = Int(value(a)).flatMap { (1...65535).contains($0) ? $0 : nil } ?? stop("--client-port must be 1–65535")
+    case "--port":
+        guard let p = UInt16(value(a)), p > 0 else { stop("--port must be 1–65535") }
+        port = p
+    case "--device-id":
+        guard let d = parseDeviceId(value(a)) else { stop("--device-id is up to 16 hex digits") }
+        over.deviceId = d
+    case "--user":
+        guard let u = UInt32(value(a)) else { stop("--user must be a number") }
+        over.userId = u
+    case "--client-port":
+        guard let c = Int(value(a)), (1...65535).contains(c) else { stop("--client-port must be 1–65535") }
+        over.clientPort = c
     case "--address": over.address = value(a)
-    case "--version": over.version = value(a); if over.versionParts == nil { stop("--version must be four numbers, like 6.11.1.44903") }
+    case "--version":
+        over.version = value(a)
+        if over.versionParts == nil { stop("--version must be four numbers, like 6.11.1.44903") }
     case "--manufacturer": over.manufacturer = value(a)
     case "--model": over.model = value(a)
     case "--os-version": over.osVersion = value(a)
