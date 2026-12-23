@@ -41,6 +41,11 @@ typedef struct
 /* Loads the library from path. Returns NULL, or what went wrong. */
 const char *keyhan_load (const char *path, const KeyhanEvents *events);
 
+/* Optional, before keyhan_start: what to tell the library about this client. Each one defaults to
+ * the value the sample used before they existed. */
+void keyhan_set_version (int major, int minor, int patch, int build);
+void keyhan_set_client_info (const char *manufacturer, const char *model, const char *os_version);
+
 int keyhan_start (const char *address, int port, int tun_fd); /* 0 if it worked */
 int keyhan_open_licence (int module, const void *params, int length);
 int keyhan_password (const char *password);

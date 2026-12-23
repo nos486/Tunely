@@ -285,15 +285,42 @@ GetStaticFieldID (JNIEnv *e, jclass class, const char *name, const char *signatu
     return (jfieldID)strdup (name);
 }
 
+/* What the library is told about this client, set from the Mac. Defaults are what the sample used
+ * before these could be set. */
+static int client_version[4] = { 6, 11, 1, 44903 };
+static char client_manufacturer[64] = "Apple";
+static char client_model[64] = "Mac";
+static char client_os_version[32] = "14";
+
+void
+keyhan_set_version (int major, int minor, int patch, int build)
+{
+    client_version[0] = major;
+    client_version[1] = minor;
+    client_version[2] = patch;
+    client_version[3] = build;
+}
+
+void
+keyhan_set_client_info (const char *manufacturer, const char *model, const char *os_version)
+{
+    if (manufacturer && *manufacturer)
+        snprintf (client_manufacturer, sizeof (client_manufacturer), "%s", manufacturer);
+    if (model && *model)
+        snprintf (client_model, sizeof (client_model), "%s", model);
+    if (os_version && *os_version)
+        snprintf (client_os_version, sizeof (client_os_version), "%s", os_version);
+}
+
 /* android.os.Build: MANUFACTURER, MODEL and VERSION.RELEASE, which the server may be told. */
 static jobject JNICALL
 GetStaticObjectField (JNIEnv *e, jclass class, jfieldID field)
 {
     const char *name = (const char *)field;
 
-    return (jobject)text_object (strcmp (name, "MANUFACTURER") == 0 ? "Apple"
-                                 : strcmp (name, "MODEL") == 0      ? "Mac"
-                                                                    : "14");
+    return (jobject)text_object (strcmp (name, "MANUFACTURER") == 0 ? client_manufacturer
+                                 : strcmp (name, "MODEL") == 0      ? client_model
+                                                                    : client_os_version);
 }
 
 static void JNICALL
@@ -604,7 +631,7 @@ keyhan_load (const char *path, const KeyhanEvents *callbacks)
 int
 keyhan_start (const char *address, int port, int tun_fd)
 {
-    CALL (void, "jniSetVersionInfo", (jint, jint, jint, jint), 6, 11, 1, 44903);
+    CALL (void, "jniSetVersionInfo", (jint, jint, jint, jint), client_version[0], client_version[1], client_version[2], client_version[3]);
     if (!CALL (jboolean, "jniInitialize", (jstring, jint), (jstring)text_object ("/tmp/keyhan.log"), 100))
         return -1;
     int error = CALL (jint, "kipsInit", (jstring, jint), (jstring)text_object (address), port);

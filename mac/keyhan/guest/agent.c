@@ -5,6 +5,7 @@
  * Fields are separated by spaces, and text is base64 ("-" when empty).
  *
  *   to here    time <seconds>, module <n> <params>, password <text>, user <id>, client <port> <machine id>,
+ *              version <major> <minor> <patch> <build>, info <manufacturer> <model> <os version>,
  *              address <ip>, dns <ip>, server <ip> <id> <name>, connect, text <text>, code <text>,
  *              method <n>, cancel, quit
  *   from here  ready, log <text>, up, address <ip>, server <address> <id> <name>, random <0|1>, want-text <title> <hint>,
@@ -59,12 +60,20 @@ static struct
     int64_t user, machine;
     char address[32];
     char dns[NETSTACK_MAX_DNS][32];
+    int version[4];
+    char manufacturer[64], model[64], os_version[32];
     struct
     {
         char ip[32], name[96];
         int64_t id;
     } servers[MAX_SERVERS];
-} setup = { .client_port = 999 };
+} setup = {
+    .client_port = 999,
+    .version = { 6, 11, 1, 44903 },
+    .manufacturer = "Apple",
+    .model = "Mac",
+    .os_version = "14",
+};
 
 /* The last thing the library said about the sign-in. */
 typedef enum
@@ -332,6 +341,8 @@ connect_keyhan (void *arg)
     const char *problem = keyhan_load ("/lib/libcore-api.so", &callbacks);
     if (problem)
         return fail (0, "Keyhan's library does not run here: %s", problem), NULL;
+    keyhan_set_version (setup.version[0], setup.version[1], setup.version[2], setup.version[3]);
+    keyhan_set_client_info (setup.manufacturer, setup.model, setup.os_version);
     if ((error = keyhan_start (setup.address, setup.client_port, fds[0])))
         return fail (1, "Keyhan could not start its tunnel (error %d)", error), NULL;
     if ((error = keyhan_open_licence (setup.module, setup.params, setup.params_length)))
@@ -528,7 +539,7 @@ answered (void)
 static void
 command (char *line)
 {
-    char *word = strtok (line, " \n"), *a = strtok (NULL, " \n"), *b = strtok (NULL, " \n"), *c = strtok (NULL, " \n");
+    char *word = strtok (line, " \n"), *a = strtok (NULL, " \n"), *b = strtok (NULL, " \n"), *c = strtok (NULL, " \n"), *d = strtok (NULL, " \n");
     static int connecting;
 
     if (!word)
@@ -547,6 +558,15 @@ command (char *line)
     } else if (IS ("client", b)) {
         setup.client_port = atoi (a);
         setup.machine = atoll (b);
+    } else if (IS ("version", d)) {
+        setup.version[0] = atoi (a);
+        setup.version[1] = atoi (b);
+        setup.version[2] = atoi (c);
+        setup.version[3] = atoi (d);
+    } else if (IS ("info", c)) {
+        decode (a, setup.manufacturer, sizeof (setup.manufacturer));
+        decode (b, setup.model, sizeof (setup.model));
+        decode (c, setup.os_version, sizeof (setup.os_version));
     } else if (IS ("address", a)) {
         snprintf (setup.address, sizeof (setup.address), "%s", a);
     } else if (IS ("dns", a)) {
