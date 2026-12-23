@@ -1,6 +1,5 @@
 package app.tunely.data
 
-import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -20,16 +19,13 @@ object LogBus {
     private val _lines = MutableStateFlow<List<LogLine>>(emptyList())
     val lines: StateFlow<List<LogLine>> = _lines
 
+    /** Also gets every line, for the system's own log. */
+    @Volatile var mirror: (Level, String) -> Unit = { _, _ -> }
+
     fun log(level: Level, profile: Profile?, text: String) {
         val line = LogLine(System.currentTimeMillis(), level, profile?.id, profile?.displayName, text)
         synchronized(this) { _lines.value = (_lines.value + line).takeLast(MAX) }
-        val tag = "Tunely"
-        val msg = (profile?.displayName?.let { "$it · " } ?: "") + text
-        when (level) {
-            Level.ERROR -> Log.e(tag, msg)
-            Level.WARN -> Log.w(tag, msg)
-            else -> Log.i(tag, msg)
-        }
+        mirror(level, (profile?.displayName?.let { "$it · " } ?: "") + text)
     }
 
     fun i(p: Profile?, text: String) = log(Level.INFO, p, text)

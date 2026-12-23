@@ -114,7 +114,7 @@ fun WireGuardEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit
         val draft = current() ?: return
         testing = true
         scope.launch {
-            testResult = withContext(Dispatchers.IO) { testVpn(ctx, draft) }
+            testResult = withContext(Dispatchers.IO) { testVpn(draft) }
             testing = false
         }
     }

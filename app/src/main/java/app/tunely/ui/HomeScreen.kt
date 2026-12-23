@@ -178,10 +178,10 @@ fun HomeScreen(
                     if (tests.isNotEmpty() && !testing) {
                         GhostButton(onClick = { ConnectionTests.clear() }) { Text("Clear") }
                     }
-                    GhostButton(onClick = { IpChecks.runAll(ctx) }, enabled = ipChecking.isEmpty()) {
+                    GhostButton(onClick = { IpChecks.runAll() }, enabled = ipChecking.isEmpty()) {
                         Text(if (ipChecking.isEmpty()) "Check IP" else "Checking…")
                     }
-                    GhostButton(onClick = { ConnectionTests.runAll(ctx) }, enabled = !testing) {
+                    GhostButton(onClick = { ConnectionTests.runAll() }, enabled = !testing) {
                         Text(if (testing) "Testing…" else "Test all")
                     }
                 }

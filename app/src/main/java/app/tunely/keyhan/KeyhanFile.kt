@@ -5,9 +5,6 @@ import app.tunely.BuildConfig
 import app.tunely.data.KeyhanLogin
 import app.tunely.tunnel.Netstack
 
-/** A problem only the user can fix: trying again by itself won't help. */
-class KeyhanException(message: String) : Exception(message)
-
 /** What a licence file holds, as [CredentialReader] understood it. */
 class KeyhanCredential(val login: KeyhanLogin, /** Set when the file carries its own password. */ val password: String = "")
 

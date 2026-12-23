@@ -1,12 +1,11 @@
 package app.tunely.service
 
-import android.content.Context
+import app.tunely.Host
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.keyhan.KeyhanException
-import app.tunely.keyhan.KeyhanLink
 import app.tunely.ssh.TunnelSession
 import app.tunely.ssh.formatBytes
 import app.tunely.ssh.LocalSocksServer
@@ -14,8 +13,6 @@ import app.tunely.tunnel.VpnConfigException
 import app.tunely.tunnel.vpnLink
 import app.tunely.vpn.DnsResolver
 import app.tunely.vpn.Socks5Client
-import app.tunely.vpn.VpnBridge
-import app.tunely.vpn.VpnUpstream
 import app.tunely.xray.XrayLinks
 import app.tunely.xray.XrayConfigException
 import kotlinx.coroutines.CancellationException
@@ -55,7 +52,6 @@ object Backoff {
  * connection just sees a short gap.
  */
 class TunnelRunner(
-    private val ctx: Context,
     val profileId: String,
     private val scope: CoroutineScope,
     val proxyPort: Int,
@@ -93,7 +89,7 @@ class TunnelRunner(
         if (s != null) thread(isDaemon = true) { s.close() }
         sshProxy?.close()
         sshProxy = null
-        VpnBridge.release(profileId)
+        Host.current.vpnDown(profileId)
         TunnelHub.update(profileId) { TunnelStatus() }
     }
 
@@ -165,9 +161,9 @@ class TunnelRunner(
             }
 
             val session: Link = when (profile.kind) {
-                Kind.XRAY -> XrayLink(ctx, profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
-                Kind.KEYHAN -> KeyhanLink(ctx, profile, proxyPort) { dns -> TunnelHub.update(profileId) { it.copy(dns = dns) } }
-                Kind.OPENVPN, Kind.ANYCONNECT, Kind.L2TP, Kind.SSTP, Kind.WIREGUARD, Kind.IKEV2 -> vpnLink(profile, proxyPort, viaPort, viaSsh, ctx)
+                Kind.XRAY -> XrayLink(profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
+                Kind.KEYHAN -> Host.current.keyhan(profile, proxyPort) { dns -> TunnelHub.update(profileId) { it.copy(dns = dns) } }
+                Kind.OPENVPN, Kind.ANYCONNECT, Kind.L2TP, Kind.SSTP, Kind.WIREGUARD, Kind.IKEV2 -> vpnLink(profile, proxyPort, viaPort, viaSsh, ask = true)
                 Kind.SSH -> TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
             }
             current = session
@@ -182,7 +178,7 @@ class TunnelRunner(
                     it.copy(phase = Phase.CONNECTED, message = "", since = connectedAt, forwards = forwards, lastError = "")
                 }
                 LogBus.ok(profile, "Tunnel up, ${forwards.count { it.value.ok }} of ${forwards.size} forwards ready")
-                if (vpn) VpnBridge.attach(ctx, profile, VpnUpstream.Socks(proxyPort))
+                if (vpn) Host.current.vpnUp(profile, proxyPort)
 
                 var lastRetry = connectedAt
                 while (true) {
@@ -226,7 +222,7 @@ class TunnelRunner(
                 LogBus.e(profile, msg)
                 TunnelHub.update(profileId) { it.copy(lastError = msg) }
             } finally {
-                VpnBridge.detach(profileId)
+                Host.current.vpnWait(profileId)
                 withContext(NonCancellable) { session.close() }
                 if (current === session) current = null
             }
@@ -251,9 +247,9 @@ class TunnelRunner(
     private fun fail(profile: Profile, msg: String) {
         LogBus.e(profile, "$msg. Not retrying until you turn it on again.")
         Store.removeFrom(profileId)
-        VpnBridge.release(profileId)
+        Host.current.vpnDown(profileId)
         TunnelHub.update(profileId) { it.copy(phase = Phase.ERROR, message = msg, lastError = msg, forwards = emptyMap(), nextRetryAt = 0) }
-        Notifier.alert(ctx, profileId.hashCode(), profile.displayName, "$msg. Tunely stopped retrying.")
+        Host.current.alert(profileId.hashCode(), profile.displayName, "$msg. Tunely stopped retrying.")
         onGiveUp(profileId)
     }
 

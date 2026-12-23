@@ -106,7 +106,7 @@ class TunelyVpnService : VpnService() {
         // It also sends apps to their own connections, when some were chosen.
         val routing = AppRouter.supported && Store.vault.value.appRoutes.connections.isNotEmpty()
         val useFront = ownDns || Store.vault.value.bypassIran || routing
-        if (Store.vault.value.bypassIran) IranRules.warmUp(this)
+        if (Store.vault.value.bypassIran) IranRules.warmUp()
         val started = try {
             val route = if (routing) routeByApp(port) else null
             val enginePort = if (useFront) DnsFront(port, route).start().also { front = it }.port else port

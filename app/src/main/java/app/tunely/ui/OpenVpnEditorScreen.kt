@@ -230,7 +230,7 @@ fun OpenVpnEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, 
                     val draft = current() ?: return@TonalButton
                     testing = true
                     scope.launch {
-                        testResult = withContext(Dispatchers.IO) { testVpn(ctx, draft).text }
+                        testResult = withContext(Dispatchers.IO) { testVpn(draft).text }
                         testing = false
                     }
                 },

@@ -3,9 +3,12 @@ package app.tunely
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.util.Log
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import app.tunely.data.Level
+import app.tunely.data.LogBus
 import app.tunely.data.Store
 import app.tunely.service.WatchdogWorker
 import app.tunely.ssh.JschSetup
@@ -15,8 +18,16 @@ class TunelyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         JschSetup.init()
-        Store.init(this)
-        app.tunely.geo.IranRules.init(this)
+        Host.current = AndroidHost(this)
+        LogBus.mirror = { level, text ->
+            when (level) {
+                Level.ERROR -> Log.e("Tunely", text)
+                Level.WARN -> Log.w("Tunely", text)
+                else -> Log.i("Tunely", text)
+            }
+        }
+        Store.init()
+        app.tunely.geo.IranRules.init()
 
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
