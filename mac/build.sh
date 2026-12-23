@@ -4,6 +4,7 @@
 #   mac/build.sh                                     builds the code next to this file
 #   curl -fsSL <this file's address> | bash -s main  downloads the code of a branch, and builds that
 #
+# Keyhan is not in it: its small Linux can't be built on a Mac. The app from GitHub has it.
 # Java, Gradle and what the build downloads stay in one folder, which can be deleted afterwards.
 set -euo pipefail
 

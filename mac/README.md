@@ -5,14 +5,28 @@ For Macs with Apple silicon, macOS 13 or newer.
 | Folder | What it is |
 | --- | --- |
 | `app/` | The Mac app: a window and a menu bar icon on top of [`core`](../core), which it shares with the Android app |
-| `keyhan/` | A sample that runs Keyhan's library on a Mac, not part of the app yet |
+| `keyhan/` | What runs Keyhan's library on a Mac: the small Linux, and a command that starts it, for the app or by hand |
 
 ## What it does so far
 
-- V2Ray and SSH connections, one on top of the other, as on Android. OpenVPN, WireGuard and the other packet protocols need `jni/netstack` built for the Mac first.
-- **Connect this Mac** sets the SOCKS proxy in macOS's network settings, which Safari, Chrome and most apps follow. It is not a VPN: programs that ignore those settings go around it. What was set before comes back when the connection stops.
+- V2Ray and SSH connections, one on top of the other, as on Android, and Keyhan. OpenVPN, WireGuard and the other packet protocols need `jni/netstack` built for the Mac first.
+- **Connect this Mac** is a VPN for every program. macOS asks for an administrator's password the first time after Tunely opens. In Settings it can be the SOCKS proxy of macOS's network settings instead, which only some programs follow, but needs no password.
 - **Proxy only** changes nothing on the Mac. Point a program at the address shown.
 - V2Ray subscriptions, and rules for the sites of countries and services.
+
+## How the VPN works
+
+Apple keeps its VPN interface for apps signed with a paid account. Tunely makes a tunnel interface instead:
+
+```
+programs → utun (Xray, as root) → DnsFront (rules, DNS) → the connection's proxy → Outside (Xray tied to the network card) → server
+```
+
+`app/src/main/resources/vpn.sh` is the only part that runs as root. It starts Xray with a config of its own, sets the DNS server, takes a few known words from a pipe, and puts everything back when Tunely ends, also after a crash. The VPN takes Tunely's own traffic too, so its connections leave through `Outside.kt`.
+
+## How Keyhan works
+
+Its library exists for Android only, so the app runs it in the small Linux of [`keyhan/`](keyhan). That takes a Linux to build, so only the app from the **Mac app** workflow has it, not one made by `build.sh`.
 
 Saved connections are encrypted in `~/Library/Application Support/Tunely`, with a key in the login keychain.
 

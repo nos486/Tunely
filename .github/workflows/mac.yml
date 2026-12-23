@@ -41,8 +41,6 @@ jobs:
           bash -n mac/build.sh
           curl -fsSL "$(grep -o 'https://api.adoptium.net[^"]*' mac/build.sh)" -o "$RUNNER_TEMP/jdk.tar.gz"
           tar -tzf "$RUNNER_TEMP/jdk.tar.gz" | grep -E '^[^/]+/Contents/Home/bin/jpackage$'
-      - if: always()
-        run: cd mac/app/build/screens && for f in connections-light settings-light keyhan-light; do echo "PNG $f.png $(base64 -w0 $f.png)"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
