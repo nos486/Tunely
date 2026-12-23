@@ -117,6 +117,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Unit tests reach code that writes to Android's log, which does nothing outside a phone.
+    testOptions.unitTests.isReturnDefaultValues = true
+
     buildFeatures {
         compose = true
         buildConfig = true
