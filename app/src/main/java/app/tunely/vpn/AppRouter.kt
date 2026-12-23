@@ -83,7 +83,7 @@ class AppRouter(ctx: Context) {
         /** Android 10 is the first that tells a VPN which app a connection belongs to. */
         val supported: Boolean get() = Build.VERSION.SDK_INT >= 29
 
-        /** Connections that have to run next to the chain because apps were given to them. */
-        fun extras(v: Vault): List<String> = if (supported) v.appConnections() else emptyList()
+        /** Connections that have to run next to the chain because apps or rules were given to them. */
+        fun extras(v: Vault): List<String> = v.appConnections(apps = supported)
     }
 }

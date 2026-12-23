@@ -5,7 +5,7 @@ import app.tunely.data.DnsSettings
 import app.tunely.data.LogBus
 import app.tunely.data.Net
 import app.tunely.data.Store
-import app.tunely.geo.IranRules
+import app.tunely.geo.GeoRules
 import app.tunely.service.TunnelHub
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -162,7 +162,7 @@ object DnsResolver {
 
     /** Answers [query] (a DNS message). Never throws: a failure becomes a SERVFAIL answer. */
     fun answer(query: ByteArray): ByteArray = try {
-        resolve(query, Store.effectiveDns(), useCache = true).first.also { IranRules.learn(query, it) }
+        resolve(query, Store.effectiveDns(), useCache = true).first.also { GeoRules.learn(query, it) }
     } catch (e: Exception) {
         val now = System.currentTimeMillis()
         if (now - lastWarnAt > 60_000) {

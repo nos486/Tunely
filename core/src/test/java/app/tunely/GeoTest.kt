@@ -1,23 +1,24 @@
 package app.tunely
 
 import app.tunely.geo.GeoDat
-import app.tunely.geo.IranRules
+import app.tunely.geo.GeoRules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 class GeoTest {
     @Test
     fun rangesMergeAndMatch() {
-        val r = IranRules.buildRanges(listOf("10.0.0.0/24", "10.0.1.0/24", "2.176.0.0/12", "fe80::/10", "bad"))
+        val r = GeoRules.buildRanges(listOf("10.0.0.0/24", "10.0.1.0/24", "2.176.0.0/12", "fe80::/10", "bad"))
         assertEquals(2, r.size / 2) // 10.0.0.0/24 and 10.0.1.0/24 merged; IPv6 and junk skipped
-        fun ip(s: String) = IranRules.parseIpv4(s)!!.toLong() and 0xFFFFFFFFL
-        assertTrue(IranRules.inRanges(r, ip("10.0.1.255")))
-        assertTrue(IranRules.inRanges(r, ip("2.191.255.255")))
-        assertFalse(IranRules.inRanges(r, ip("10.0.2.0")))
-        assertFalse(IranRules.inRanges(r, ip("8.8.8.8")))
+        fun ip(s: String) = GeoRules.parseIpv4(s)!!.toLong() and 0xFFFFFFFFL
+        assertTrue(GeoRules.inRanges(r, ip("10.0.1.255")))
+        assertTrue(GeoRules.inRanges(r, ip("2.191.255.255")))
+        assertFalse(GeoRules.inRanges(r, ip("10.0.2.0")))
+        assertFalse(GeoRules.inRanges(r, ip("8.8.8.8")))
     }
 
     @Test
@@ -41,5 +42,19 @@ class GeoTest {
             field(it, 1, entry("IR", listOf(domain(2, "Digikala.com"), domain(3, "a.b.ir"), domain(0, "shaparak"))))
         }.toByteArray()
         assertEquals(listOf("domain:digikala.com", "full:a.b.ir", "keyword:shaparak"), GeoDat.domains(site, "IR"))
+    }
+
+    @Test
+    fun bundledListsCoverIran() {
+        val dir = listOf(File("../app/src/main/assets/geo"), File("app/src/main/assets/geo")).first { it.isDirectory }
+        val r = GeoRules.buildRanges(File(dir, "ir-ip.txt").readLines())
+        fun ip(s: String) = GeoRules.parseIpv4(s)!!.toLong() and 0xFFFFFFFFL
+        assertTrue(r.size / 2 > 100)
+        assertTrue(GeoRules.inRanges(r, ip("2.176.0.1")))
+        assertFalse(GeoRules.inRanges(r, ip("8.8.8.8")))
+        val sites = File(dir, "ir-site.txt").readLines().toSet()
+        // The whole .ir TLD, and Iranian names outside it.
+        assertTrue(sites.containsAll(listOf("domain:ir", "domain:digikala.com", "domain:varzesh3.com")))
+        assertFalse("domain:google.com" in sites)
     }
 }

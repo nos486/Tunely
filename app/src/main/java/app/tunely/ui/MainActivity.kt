@@ -57,6 +57,12 @@ sealed interface Screen {
     data object Apps : Screen
     /** Pick the apps of [target]: a connection's id, or AppRoutes.DIRECT. */
     data class PickApps(val target: String) : Screen
+    /** Where countries' and services' sites go. */
+    data object Rules : Screen
+    /** Choose what a new rule is about. */
+    data object AddRule : Screen
+    /** Where the sites of [key] go (see SiteRules). */
+    data class Rule(val key: String) : Screen
     data class Subscription(val id: String) : Screen
     /** Keyhan Enterprise VPN: its licence file, password and connection. */
     data object Keyhan : Screen
@@ -96,10 +102,14 @@ fun AppRoot() {
             } else if (stack.getOrNull(stack.lastIndex - 1) == Screen.Edit(s.id)) back() else go(Screen.Edit(s.id))
         })
         Screen.Logs -> LogsScreen(onBack = back)
-        Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) }, onKeyhan = { go(Screen.Keyhan) })
+        Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) }, onRules = { go(Screen.Rules) }, onKeyhan = { go(Screen.Keyhan) })
         Screen.Dns -> DnsScreen(onBack = back)
         Screen.Apps -> AppsScreen(onBack = back, onPick = { go(Screen.PickApps(it)) })
         is Screen.PickApps -> PickAppsScreen(target = s.target, onBack = back)
+        Screen.Rules -> RulesScreen(onBack = back, onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) })
+        // Its place is taken by the rule's own page, so "back" from there leads to the list.
+        Screen.AddRule -> AddRuleScreen(onBack = back, onPick = { stack[stack.lastIndex] = Screen.Rule(it) })
+        is Screen.Rule -> RuleScreen(key = s.key, onBack = back, onDns = { go(Screen.Dns) })
         is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
         Screen.Keyhan -> KeyhanScreen(onBack = back, onDetails = { go(Screen.Detail(it)) }, onApps = { go(Screen.PickApps(it)) })
     }
@@ -131,6 +141,7 @@ private fun HomeWithMenu(go: (Screen) -> Unit) {
                 onLogs = { fromMenu { go(Screen.Logs) } },
                 onDns = { fromMenu { go(Screen.Dns) } },
                 onApps = { fromMenu { go(Screen.Apps) } },
+                onRules = { fromMenu { go(Screen.Rules) } },
                 onKeyhan = { fromMenu { go(Screen.Keyhan) } },
             )
         },

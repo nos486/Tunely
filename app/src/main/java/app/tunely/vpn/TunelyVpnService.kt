@@ -9,7 +9,7 @@ import androidx.annotation.RequiresApi
 import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
 import app.tunely.data.Store
-import app.tunely.geo.IranRules
+import app.tunely.geo.GeoRules
 import app.tunely.ui.MainActivity
 import java.io.File
 import java.util.concurrent.Executors
@@ -102,11 +102,11 @@ class TunelyVpnService : VpnService() {
         }
         val conf = File(cacheDir, "tproxy.yml")
         val ownDns = Store.effectiveDns().route != DnsRoute.REMOTE
-        // The front answers DNS (own DNS) and sends Iran traffic around the chain (bypass).
+        // The front answers DNS (own DNS) and sends sites where the rules say.
         // It also sends apps to their own connections, when some were chosen.
         val routing = AppRouter.supported && Store.vault.value.appRoutes.connections.isNotEmpty()
-        val useFront = ownDns || Store.vault.value.bypassIran || routing
-        if (Store.vault.value.bypassIran) IranRules.warmUp()
+        val useFront = ownDns || Store.vault.value.rules.isNotEmpty() || routing
+        GeoRules.sync()
         val started = try {
             val route = if (routing) routeByApp(port) else null
             val enginePort = if (useFront) DnsFront(port, route).start().also { front = it }.port else port

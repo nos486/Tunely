@@ -89,9 +89,9 @@ class TunnelService : Service() {
             VpnBridge.state.collect { updateNotification() }
         }
         scope.launch {
-            // Apps were given to other connections: start or stop those, then rebuild the VPN, which
-            // also ends the apps' open connections so none stays on the old route.
-            Store.vault.map { it.appRoutes }.distinctUntilChanged().drop(1).collect {
+            // Apps or sites were given to other connections: start or stop those, then rebuild the VPN, which
+            // also ends the open connections so none stays on the old route.
+            Store.vault.map { it.appRoutes to it.rules }.distinctUntilChanged().drop(1).collect {
                 main.post {
                     if (runners.isEmpty()) return@post
                     gaveUp.clear()
@@ -111,7 +111,7 @@ class TunnelService : Service() {
                     // Already running (its settings changed): restart it in place, same port and mode.
                     runners.remove(id)?.stop()
                 } else if (id in AppRouter.extras(Store.vault.value)) {
-                    // Runs only for the apps given to it: same, and try again if it had given up.
+                    // Runs only for the apps or sites given to it: same, and try again if it had given up.
                     gaveUp -= id
                     runners.remove(id)?.stop()
                 } else if (!Store.push(id, intent.getBooleanExtra(EXTRA_VPN, false))) {
@@ -160,7 +160,7 @@ class TunnelService : Service() {
     /** Each running connection's proxy port, kept while it stays in the chain (restarts reuse it). */
     private val ports = ConcurrentHashMap<String, Int>()
 
-    /** Running only for the apps given to them, next to the chain. Main thread only. */
+    /** Running only for the apps and rules given to them, next to the chain. Main thread only. */
     private val extras = mutableSetOf<String>()
 
     /** Of those, the ones that hit an error only the user can fix. Not started again until something changes. */
@@ -169,7 +169,7 @@ class TunnelService : Service() {
     /**
      * Makes the runners match [Store.chain]: stops those no longer in it, and starts the missing
      * ones from the bottom up, each connecting through the proxy of the one below. While the chain
-     * is a VPN, the connections chosen for single apps run next to it, each connecting directly.
+     * is a VPN, the connections chosen for single apps or sites run next to it, each connecting directly.
      */
     private fun syncRunners() {
         val chain = Store.chain

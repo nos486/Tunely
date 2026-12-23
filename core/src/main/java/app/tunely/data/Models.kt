@@ -209,8 +209,13 @@ data class Vault(
     val dns: DnsSettings = DnsSettings(),
     /** Use IPv6 at all. Off: IPv4 only everywhere (see [Net]). */
     val ipv6: Boolean = false,
-    /** While the VPN is on, traffic to Iran (by IP and domain lists) goes directly, not through the chain. */
+    /** "Iran goes direct", from before there were rules. Only counts while [siteRules] is null. */
     val bypassIran: Boolean = true,
+    /**
+     * Where sites go while the VPN is on: a key of [SiteRules] → a connection's id, [AppRoutes.DIRECT]
+     * or [SiteRules.VPN]. Null until the user changes a rule; read [rules] instead.
+     */
+    val siteRules: Map<String, String>? = null,
     /** While the VPN is on, local networks (10.x, 172.16-31.x, 192.168.x, link-local, multicast) stay out of it. */
     val bypassLan: Boolean = true,
     /** V2Ray subscription links. Only the servers picked from them are on the home screen. */
@@ -224,6 +229,15 @@ data class Vault(
     /** Keyhan's section is in use (Settings). Off: it is hidden and never runs. See [withKeyhan]. */
     val keyhanOn: Boolean = false,
 ) {
+    /** The rules that hold: the user's, or Iran direct (unless it was turned off before there were rules). */
+    val rules: Map<String, String> get() = siteRules ?: if (bypassIran) SiteRules.DEFAULT else emptyMap()
+
+    /** The connections chosen for at least one rule. */
+    val ruleConnections: List<String> get() = rules.values.filter { it != AppRoutes.DIRECT && it != SiteRules.VPN }.distinct()
+
+    /** [key]'s traffic goes to [target] from now on; null removes the rule. */
+    fun withRule(key: String, target: String?): Vault = copy(siteRules = if (target == null) rules - key else rules + (key to target))
+
     /** The connections to list: all of them, less the saved Keyhan one while Keyhan is off. */
     val shownProfiles: List<Profile> get() = if (keyhanOn) profiles else profiles.filterNot { it.isKeyhan }
 
@@ -247,12 +261,13 @@ data class Vault(
     }
 
     /**
-     * Connections that must run next to the chain because apps were given to them: only while a VPN
-     * is on, and not those already in the chain.
+     * Connections that must run next to the chain because apps or rules were given to them: only while
+     * a VPN is on, and not those already in the chain. [apps] false leaves out those of apps.
      */
-    fun appConnections(): List<String> {
+    fun appConnections(apps: Boolean = true): List<String> {
         if (chain.lastOrNull()?.vpn != true) return emptyList()
-        return appRoutes.connections.filter { id -> id !in paused && chain.none { it.id == id } && profiles.any { it.id == id } }
+        val wanted = (if (apps) appRoutes.connections else emptyList()) + ruleConnections
+        return wanted.distinct().filter { id -> id !in paused && chain.none { it.id == id } && profiles.any { it.id == id } }
     }
 
     /**

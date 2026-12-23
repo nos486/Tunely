@@ -40,15 +40,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.Row
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
-import app.tunely.geo.IranRules
 import app.tunely.vpn.VpnBridge
-import java.text.DateFormat
 import java.util.Date
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
 import app.tunely.data.ShareLinks
@@ -70,7 +65,7 @@ sudo systemctl restart ssh
 sudo ufw allow 8080/tcp   # if the port must be public"""
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit, onKeyhan: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit, onRules: () -> Unit, onKeyhan: () -> Unit) {
     val ctx = LocalContext.current
     val theme by Store.theme.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
@@ -132,7 +127,7 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit, onKeyhan: () -> Unit) 
                 ) { Store.setIpv6(it) }
             }
 
-            IranSection(bypass = dns.bypassIran, lan = dns.bypassLan)
+            RoutingSection(lan = dns.bypassLan, rules = dns.rules, onRules = onRules)
 
             if (KeyhanSupport.built) KeyhanSection(dns.keyhanOn, onKeyhan)
 
@@ -218,13 +213,11 @@ private fun KeyhanSection(on: Boolean, onOpen: () -> Unit) {
     }
 }
 
-/** "Iran without VPN": the switch, the lists' size and age, and an update button. */
+/** What stays out of the VPN, and the way to the rules for countries and services. */
 @Composable
-private fun IranSection(bypass: Boolean, lan: Boolean) {
-    val geo by IranRules.status.collectAsState()
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { IranRules.ensureLoaded() } }
-    SectionCard("Direct, outside the VPN") {
+private fun RoutingSection(lan: Boolean, rules: Map<String, String>, onRules: () -> Unit) {
+    SectionCard("Routing") {
+        ActionRow("Rules for sites", rulesSummary(rules), "Open", onRules)
         SwitchRow(
             "Local network goes direct",
             "While the VPN is on, 10.x, 172.16–31.x, 192.168.x, link-local and multicast addresses stay off it: " +
@@ -236,35 +229,6 @@ private fun IranSection(bypass: Boolean, lan: Boolean) {
             Store.setBypassLan(it)
             VpnBridge.reloadDns()
         }
-        SwitchRow(
-            "Iran goes direct",
-            "While the VPN is on, Iranian sites and addresses (GeoIP and GeoSite lists) skip the chain and use the phone's own internet.",
-            bypass,
-        ) {
-            Store.setBypassIran(it)
-            VpnBridge.reloadDns()
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("${geo.ipRanges} IP ranges · ${geo.domains} domains", fontSize = Ds.textBody)
-                Text(
-                    if (geo.updatedAt == 0L) "Copy that came with the app"
-                    else "Updated " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(geo.updatedAt)),
-                    fontSize = Ds.textMeta,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            GhostButton(
-                onClick = { scope.launch(Dispatchers.IO) { runCatching { IranRules.update() } } },
-                enabled = !geo.updating,
-            ) { Text(if (geo.updating) "Updating…" else "Update") }
-        }
-        geo.error?.let { Text("Update failed: $it", fontSize = Ds.textMeta, color = StatusColors.Bad) }
-        Text(
-            "Lists: Chocolate4U/Iran-v2ray-rules on GitHub (geoip:ir, geosite:ir). Updated weekly by themselves, through the running chain if there is one.",
-            fontSize = Ds.textMeta,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

@@ -27,7 +27,7 @@ class TunelyApp : Application() {
             }
         }
         Store.init()
-        app.tunely.geo.IranRules.init()
+        app.tunely.geo.GeoRules.init()
 
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(

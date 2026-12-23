@@ -201,6 +201,7 @@ object Store {
             chain = chain,
             lastChain = v.lastChain.filter { it.id != id },
             appRoutes = v.appRoutes.assign(id, emptyList()),
+            siteRules = v.siteRules?.filterValues { it != id },
             exitIps = v.exitIps - id,
             paused = v.paused - id,
         ))
@@ -253,9 +254,8 @@ object Store {
     }
 
     @Synchronized
-    fun setBypassIran(on: Boolean) {
-        val v = _vault.value
-        save(v.copy(bypassIran = on))
+    fun setRule(key: String, target: String?) {
+        save(_vault.value.withRule(key, target))
     }
 
     @Synchronized

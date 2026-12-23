@@ -47,7 +47,7 @@ fun RunningStrip(id: String, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusDot(sv.color)
             Text(
-                (if (forApps) "For its apps" else "#${position + 1}") + " · ${sv.text}",
+                (if (forApps) "Next to the VPN" else "#${position + 1}") + " · ${sv.text}",
                 color = sv.color,
                 fontSize = Ds.textMeta,
                 maxLines = 1,

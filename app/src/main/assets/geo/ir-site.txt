@@ -512,7 +512,6 @@ domain:9falak.com
 domain:9modem.site
 domain:9movie.co
 domain:9thgate.com
-domain:contentvm.com
 domain:a-hekmat.com
 domain:a-hirad.com
 domain:a-soltani.com
@@ -11807,6 +11806,7 @@ domain:constructiondimo.com
 domain:containecity.com
 domain:contentbazi.com
 domain:contentkar.com
+domain:contentvm.com
 domain:continentalgroup.info
 domain:contractino.com
 domain:control-kala.com
