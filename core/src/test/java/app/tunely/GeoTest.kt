@@ -46,7 +46,7 @@ class GeoTest {
 
     @Test
     fun bundledListsCoverIran() {
-        val dir = listOf(File("src/main/assets/geo"), File("app/src/main/assets/geo")).first { it.isDirectory }
+        val dir = listOf(File("../app/src/main/assets/geo"), File("app/src/main/assets/geo")).first { it.isDirectory }
         val r = GeoRules.buildRanges(File(dir, "ir-ip.txt").readLines())
         fun ip(s: String) = GeoRules.parseIpv4(s)!!.toLong() and 0xFFFFFFFFL
         assertTrue(r.size / 2 > 100)

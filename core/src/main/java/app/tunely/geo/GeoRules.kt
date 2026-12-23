@@ -1,7 +1,6 @@
 package app.tunely.geo
 
-import android.content.Context
-import android.content.res.AssetManager
+import app.tunely.Host
 import app.tunely.data.LogBus
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
@@ -102,7 +101,6 @@ object GeoRules {
     private val COUNTRY_LISTS = mapOf("cn" to "cn", "ru" to "category-ru")
 
     private var dir: File? = null
-    private var assets: AssetManager? = null
 
     /** The lists read so far, by rule key. */
     @Volatile private var lists: Map<String, SiteList> = emptyMap()
@@ -115,10 +113,9 @@ object GeoRules {
 
     private fun setStatus(key: String, f: (GeoStatus) -> GeoStatus) = _status.update { it + (key to f(it[key] ?: GeoStatus())) }
 
-    fun init(ctx: Context) {
+    fun init() {
         if (dir != null) return
-        dir = File(ctx.filesDir, "geo").apply { mkdirs() }
-        assets = ctx.applicationContext.assets
+        dir = File(Host.current.files, "geo").apply { mkdirs() }
     }
 
     // ---- Matching ----
@@ -240,7 +237,7 @@ object GeoRules {
         val f = File(dir ?: throw IOException("not initialized"), name)
         val input = when {
             f.isFile && f.length() > 0 -> f.inputStream()
-            name.startsWith(SiteRules.IRAN + "-") -> assets!!.open("geo/$name")
+            name.startsWith(SiteRules.IRAN + "-") -> Host.current.asset("geo/$name")
             else -> return null
         }
         return input.bufferedReader().useLines { it.map(String::trim).filter(String::isNotEmpty).toList() }

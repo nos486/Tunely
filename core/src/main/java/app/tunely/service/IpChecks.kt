@@ -1,6 +1,5 @@
 package app.tunely.service
 
-import android.content.Context
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
@@ -10,7 +9,7 @@ import app.tunely.geo.GeoRules
 import app.tunely.tunnel.vpnLink
 import app.tunely.ssh.LocalSocksServer
 import app.tunely.ssh.TunnelSession
-import app.tunely.xray.XrayEngine
+import app.tunely.xray.freePort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,18 +47,17 @@ object IpChecks {
     private val _errors = MutableStateFlow<Map<String, String>>(emptyMap())
     val errors: StateFlow<Map<String, String>> = _errors
 
-    fun runAll(ctx: Context) {
+    fun runAll() {
         // Keyhan is not signed in to just for this: that may need a code from the user.
         val list = Store.profiles.filter { !it.isKeyhan || TunnelHub.get(it.id)?.phase == Phase.CONNECTED }
         if (list.isEmpty() || !_checking.compareAndSet(emptySet(), list.map { it.id }.toSet())) return
-        val app = ctx.applicationContext
         _errors.value = emptyMap()
         val gate = Semaphore(PARALLEL)
         list.forEach { p ->
             scope.launch {
                 gate.withPermit {
                     try {
-                        val found = check(app, p)
+                        val found = check(p)
                         Store.putExitIp(p, found)
                         LogBus.ok(p, "Exit IP ${found.ip} ${found.country}")
                     } catch (e: Throwable) {
@@ -74,20 +72,20 @@ object IpChecks {
         }
     }
 
-    private fun check(ctx: Context, p: Profile): ExitIp {
+    private fun check(p: Profile): ExitIp {
         val st = TunnelHub.get(p.id)
         if (st?.phase == Phase.CONNECTED && st.proxyPort > 0) return ask(st.proxyPort)
         return when (p.kind) {
-            Kind.XRAY -> checkXray(ctx, p)
+            Kind.XRAY -> checkXray(p)
             Kind.SSH -> checkSsh(p)
             Kind.OPENVPN, Kind.ANYCONNECT, Kind.L2TP, Kind.SSTP, Kind.WIREGUARD, Kind.IKEV2 -> checkVpn(p)
             Kind.KEYHAN -> throw IOException("Connect it first")
         }
     }
 
-    private fun checkXray(ctx: Context, p: Profile): ExitIp {
-        val port = XrayEngine.freePort()
-        val link = XrayLink(ctx, p, port)
+    private fun checkXray(p: Profile): ExitIp {
+        val port = freePort()
+        val link = XrayLink(p, port)
         return try {
             link.connect()
             if (link.latencyMs < 0) throw IOException(link.lastProbeError?.take(160) ?: "No answer through the server")
@@ -98,7 +96,7 @@ object IpChecks {
     }
 
     private fun checkVpn(p: Profile): ExitIp {
-        val port = XrayEngine.freePort()
+        val port = freePort()
         val link = vpnLink(p, port)
         return try {
             link.connect()

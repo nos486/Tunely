@@ -107,7 +107,7 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
         val draft = current() ?: return
         testing = true
         scope.launch {
-            testResult = withContext(Dispatchers.IO) { testVpn(ctx, draft) }
+            testResult = withContext(Dispatchers.IO) { testVpn(draft) }
             testing = false
         }
     }

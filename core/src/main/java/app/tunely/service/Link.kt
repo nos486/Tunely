@@ -1,6 +1,5 @@
 package app.tunely.service
 
-import android.content.Context
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.vpn.VpnUpstream
@@ -39,7 +38,6 @@ interface Link {
  * three failures in a row count as a lost connection and the runner restarts the core.
  */
 class XrayLink(
-    ctx: Context,
     private val profile: Profile,
     socksPort: Int,
     private val viaSocksPort: Int = 0,
@@ -47,7 +45,7 @@ class XrayLink(
     private val serverIp: String? = null,
     private val onLatency: (Long) -> Unit = {},
 ) : Link {
-    private val xray = XraySession(ctx, profile, socksPort)
+    private val xray = XraySession(profile, socksPort)
     @Volatile private var failures = 0
     @Volatile private var closed = false
     @Volatile override var latencyMs: Long = -1

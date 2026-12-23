@@ -39,8 +39,8 @@ import kotlin.concurrent.thread
  * The rules for sites ([GeoRules]) hold for all of it: a connection may go straight out of the phone,
  * or to the proxy of the connection its rule names.
  *
- * With [route], each connection can go to a different upstream proxy (see [AppRouter]). What goes to
- * a Keyhan connection is passed on as it is, DNS included ([AppRouter.keyhanAt]).
+ * With [route], each connection can go to a different upstream proxy (on Android, AppRouter picks it). What goes to
+ * a Keyhan connection is passed on as it is, DNS included ([keyhanAt]).
  */
 class DnsFront(
     private val upstreamPort: Int,
@@ -57,6 +57,14 @@ class DnsFront(
 
     private companion object {
         val STAND_IN_DNS: ByteArray = InetAddress.getByName(VpnConfig.DNS_V4).address
+
+        /**
+         * The Keyhan connection behind the proxy on [port], or null if it is another kind. Keyhan
+         * leads to a company network: everything its apps ask for goes there, with its own DNS, and
+         * none of it takes the rules for sites or the shortcuts for the local network or Tunely's DNS server.
+         */
+        fun keyhanAt(port: Int): TunnelStatus? =
+            Store.keyhan?.let { TunnelHub.get(it.id) }?.takeIf { port > 0 && it.proxyPort == port }
     }
 
     fun start(): DnsFront {
@@ -140,7 +148,7 @@ class DnsFront(
             out.flush()
             val req = readRequest(input) ?: return client.close()
             val up = route?.invoke(client.port) ?: upstreamPort
-            val keyhan = AppRouter.keyhanAt(up)
+            val keyhan = keyhanAt(up)
             when {
                 req.cmd == 1 && req.ipv6 && !Net.ipv6 -> {
                     // IPv6 is off: refuse at once, so the app falls back to IPv4.

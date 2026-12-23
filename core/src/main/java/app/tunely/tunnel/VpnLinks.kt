@@ -1,14 +1,12 @@
 package app.tunely.tunnel
 
-import android.content.Context
+import app.tunely.Host
 import app.tunely.anyconnect.AnyConnectClient
 import app.tunely.anyconnect.AnyConnectServer
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.Net
 import app.tunely.data.Profile
-import app.tunely.keyhan.KeyhanPrompt
-import app.tunely.keyhan.KeyhanPrompts
 import app.tunely.ikev2.Ike2Client
 import app.tunely.l2tp.L2tpClient
 import app.tunely.openvpn.OvpnClient
@@ -18,9 +16,6 @@ import app.tunely.vpn.DnsResolver
 import app.tunely.vpn.Socks5Client
 import app.tunely.wireguard.WgClient
 import app.tunely.wireguard.WgConfig
-import java.util.Optional
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.TimeUnit
 
 /** This connection, showing the address in [config]. */
 fun Profile.at(config: OvpnConfig): Profile = copy(host = config.host, port = config.port)
@@ -34,10 +29,10 @@ fun wireGuardProfile(text: String, name: String = ""): Profile {
 /**
  * A connection over one of the VPN protocols that carry IP packets, with its proxy on [socksPort].
  * With [viaSocksPort], it reaches its server through that proxy: the connection below it in the
- * chain, which carries no UDP if it is SSH. With [askWith], the server's questions, such as a
+ * chain, which carries no UDP if it is SSH. With [ask], the server's questions, such as a
  * one-time code, are put to the user; without it they are an error.
  */
-fun vpnLink(profile: Profile, socksPort: Int, viaSocksPort: Int = 0, viaSsh: Boolean = false, askWith: Context? = null): PacketLink =
+fun vpnLink(profile: Profile, socksPort: Int, viaSocksPort: Int = 0, viaSsh: Boolean = false, ask: Boolean = false): PacketLink =
     PacketLink(profile, socksPort) {
         val dialer = Dialer(viaSocksPort, Net::resolve) { host ->
             // An SSH server would look the name up with its own DNS, which may lie. See TunnelRunner.
@@ -62,7 +57,7 @@ fun vpnLink(profile: Profile, socksPort: Int, viaSocksPort: Int = 0, viaSsh: Boo
                 pin = profile.serverPin,
                 dialer = dialer,
                 sessionKey = with(profile) { listOf(id, host, port, serverPath, group, username, password.hashCode()).joinToString("\n") },
-                ask = askWith?.let { ctx -> { title, hint -> askUser(ctx, profile, title, hint) } },
+                ask = if (ask) { title, hint -> Host.current.ask(profile, title, hint) } else null,
                 log = log,
             )
             Kind.L2TP -> L2tpClient(profile.host, profile.username, profile.password, profile.psk, dialer, udpWorks = !viaSsh, log)
@@ -74,17 +69,3 @@ fun vpnLink(profile: Profile, socksPort: Int, viaSocksPort: Int = 0, viaSsh: Boo
             else -> throw IllegalArgumentException("${profile.kind} has a link of its own")
         }
     }
-
-private const val ANSWER_MINUTES = 5L
-
-/** Shows a question over whatever screen is open and waits for the answer. Null if the user cancelled. */
-private fun askUser(ctx: Context, profile: Profile, title: String, hint: String): String? {
-    val answer = ArrayBlockingQueue<Optional<String>>(1)
-    try {
-        KeyhanPrompts.show(ctx, profile, KeyhanPrompt.Text(profile.id, title, hint) { answer.offer(Optional.ofNullable(it)) })
-        val given = answer.poll(ANSWER_MINUTES, TimeUnit.MINUTES) ?: throw VpnConfigException("The server asked for \"$title\" and got no answer")
-        return given.orElse(null)
-    } finally {
-        KeyhanPrompts.clear(profile.id)
-    }
-}

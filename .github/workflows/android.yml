@@ -73,7 +73,7 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew assembleDebug testDebugUnitTest --stacktrace 2>&1 | tee build.log
+          ./gradlew assembleDebug testDebugUnitTest :core:test --stacktrace 2>&1 | tee build.log
           # Keyhan's libraries are in the APK, and so is the network host in front of them.
           unzip -l app/build/outputs/apk/debug/app-debug.apk > apk.txt
           for lib in lib/{arm64-v8a,armeabi-v7a}/lib{core-api,saba,tunely-netstack}.so; do
@@ -137,5 +137,6 @@ jobs:
           path: |
             build.log
             app/build/reports/
+            core/build/reports/
           if-no-files-found: ignore
           retention-days: 7

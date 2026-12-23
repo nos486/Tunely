@@ -43,7 +43,7 @@ import app.tunely.service.TunnelRunner
 import app.tunely.service.TunnelService
 import app.tunely.vpn.AppRouter
 import app.tunely.service.XrayLink
-import app.tunely.xray.XrayEngine
+import app.tunely.xray.freePort
 import app.tunely.xray.XrayLinks
 import app.tunely.xray.XrayNode
 import kotlinx.coroutines.Dispatchers
@@ -182,7 +182,7 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
                     val draft = current() ?: return@TonalButton
                     testing = true
                     scope.launch {
-                        testResult = withContext(Dispatchers.IO) { runXrayTest(ctx, draft) }
+                        testResult = withContext(Dispatchers.IO) { runXrayTest(draft) }
                         testing = false
                     }
                 },
@@ -227,10 +227,10 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
  * One-off: start Xray for this link, measure a real delay, stop. If the chain is running and open
  * (its last connection is a proxy), the test goes through it, like starting this connection would.
  */
-private fun runXrayTest(ctx: android.content.Context, p: Profile): String {
+private fun runXrayTest(p: Profile): String {
     val top = Store.chain.lastOrNull()?.takeIf { !it.vpn && it.id != p.id }
     val viaPort = top?.let { TunnelHub.get(it.id)?.proxyPort } ?: 0
-    val link = XrayLink(ctx, p, XrayEngine.freePort(), viaPort)
+    val link = XrayLink(p, freePort(), viaPort)
     return try {
         link.connect()
         val route = if (viaPort > 0) " through ${Store.profile(top?.id)?.displayName}" else ""

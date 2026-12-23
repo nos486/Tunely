@@ -10,7 +10,6 @@ import app.tunely.data.Store
 import app.tunely.data.Vault
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
-import app.tunely.service.TunnelStatus
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
@@ -86,13 +85,5 @@ class AppRouter(ctx: Context) {
 
         /** Connections that have to run next to the chain because apps or rules were given to them. */
         fun extras(v: Vault): List<String> = v.appConnections(apps = supported)
-
-        /**
-         * The Keyhan connection behind the proxy on [port], or null if it is another kind. Keyhan
-         * leads to a company network: everything its apps ask for goes there, with its own DNS, and
-         * none of it takes the rules for sites or the shortcuts for the local network or Tunely's DNS server.
-         */
-        fun keyhanAt(port: Int): TunnelStatus? =
-            Store.keyhan?.let { TunnelHub.get(it.id) }?.takeIf { port > 0 && it.proxyPort == port }
     }
 }

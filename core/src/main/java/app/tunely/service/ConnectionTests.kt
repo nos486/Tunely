@@ -1,12 +1,11 @@
 package app.tunely.service
 
-import android.content.Context
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.tunnel.vpnLink
 import app.tunely.ssh.TunnelSession
 import app.tunely.vpn.Socks5Client
-import app.tunely.xray.XrayEngine
+import app.tunely.xray.freePort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,9 +38,8 @@ object ConnectionTests {
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running
 
-    fun runAll(ctx: Context) {
+    fun runAll() {
         if (_running.value) return
-        val app = ctx.applicationContext
         // Keyhan has no test: signing in may need a code from the user.
         val list = Store.profiles.filterNot { it.isKeyhan }
         if (list.isEmpty()) return
@@ -52,7 +50,7 @@ object ConnectionTests {
             val jobs = list.map { p ->
                 launch {
                     gate.withPermit {
-                        val r = test(app, p)
+                        val r = test(p)
                         _results.update { it + (p.id to r) }
                     }
                 }
@@ -66,9 +64,8 @@ object ConnectionTests {
      * Tests [list] (connections that need not be saved, such as a subscription's servers) and adds
      * the results under their ids, next to the others. Skipped while another run is going.
      */
-    fun runFor(ctx: Context, list: List<Profile>) {
+    fun runFor(list: List<Profile>) {
         if (_running.value || list.isEmpty()) return
-        val app = ctx.applicationContext
         _running.value = true
         _results.update { it + list.associate { p -> p.id to TestResult.Running } }
         scope.launch {
@@ -76,7 +73,7 @@ object ConnectionTests {
             list.map { p ->
                 launch {
                     gate.withPermit {
-                        val r = test(app, p)
+                        val r = test(p)
                         _results.update { it + (p.id to r) }
                     }
                 }
@@ -89,9 +86,9 @@ object ConnectionTests {
         if (!_running.value) _results.value = emptyMap()
     }
 
-    private fun test(ctx: Context, p: Profile): TestResult = try {
+    private fun test(p: Profile): TestResult = try {
         when {
-            p.isXray -> testXray(ctx, p)
+            p.isXray -> testXray(p)
             p.isPacketVpn -> testVpn(p)
             else -> testSsh(p)
         }
@@ -99,8 +96,8 @@ object ConnectionTests {
         TestResult.Failed(TunnelRunner.friendly(e))
     }
 
-    private fun testXray(ctx: Context, p: Profile): TestResult {
-        val link = XrayLink(ctx, p, XrayEngine.freePort())
+    private fun testXray(p: Profile): TestResult {
+        val link = XrayLink(p, freePort())
         return try {
             link.connect()
             if (link.latencyMs >= 0) TestResult.Ok(link.latencyMs)
@@ -118,7 +115,7 @@ object ConnectionTests {
             Socks5Client.connect(st.proxyPort, "1.1.1.1", 443, 15_000).close()
             return TestResult.Ok(System.currentTimeMillis() - start)
         }
-        val link = vpnLink(p, XrayEngine.freePort())
+        val link = vpnLink(p, freePort())
         return try {
             link.connect()
             TestResult.Ok(System.currentTimeMillis() - start)
