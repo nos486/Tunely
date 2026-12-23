@@ -74,7 +74,11 @@ tasks.test {
     systemProperty("tunely.xray", resourcesDir.get().file(if (mac) "macos-arm64/xray" else "linux-x64/xray").asFile.path)
     systemProperty("tunely.screens", layout.buildDirectory.dir("screens").get().asFile.path)
     systemProperty("java.awt.headless", "true")
-    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        // The test of the VPN tells what it saw when it fails.
+        showStandardStreams = System.getenv("TUNELY_VPN_TEST") != null
+    }
 }
 
 compose.desktop.application {

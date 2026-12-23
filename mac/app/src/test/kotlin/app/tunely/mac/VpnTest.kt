@@ -3,6 +3,7 @@ package app.tunely.mac
 import app.tunely.Host
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
+import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.Phase
@@ -36,6 +37,29 @@ class VpnTest {
     /** A program that knows nothing of proxies. */
     private fun page(url: String): String = run("/usr/bin/curl", "-sS", "-m", "15", "-o", "/dev/null", "-w", "%{http_code}", url, timeoutSec = 20).output
 
+    /** Where it breaks, when it does: each part of the way on its own, and what every program on it said. */
+    private fun report(proxy: Int, card: String): String {
+        fun said(vararg command: String) = "\$ " + command.joinToString(" ") + "\n" + run(*command, timeoutSec = 20).output.trim().take(4_000)
+        fun curl(vararg way: String) = said("/usr/bin/curl", "-sS", "-m", "8", "-o", "/dev/null", "-w", "%{http_code} from %{remote_ip}", *way)
+        val helper = File("/var/run").listFiles { f -> f.name.startsWith("tunely.") }.orEmpty().firstOrNull()
+        return listOf(
+            curl("https://example.com"),
+            curl("https://1.1.1.1"),
+            curl("--interface", card, "https://1.1.1.1"),
+            curl("-x", "socks5h://127.0.0.1:${Net.outside}", "https://example.com"),
+            curl("-x", "socks5h://127.0.0.1:${Net.outside}", "https://1.1.1.1"),
+            curl("-x", "socks5h://127.0.0.1:$proxy", "https://example.com"),
+            curl("-x", "socks5h://127.0.0.1:$proxy", "https://1.1.1.1"),
+            said("/usr/bin/dscacheutil", "-q", "host", "-a", "name", "example.com"),
+            said("/usr/sbin/scutil", "--dns"),
+            said("/sbin/route", "-n", "get", "1.1.1.1"),
+            said("/sbin/route", "-n", "get", "-ifscope", card, "1.1.1.1"),
+            said("/usr/sbin/netstat", "-rn", "-f", "inet"),
+        ).joinToString("\n") + listOf(File(helper, "status"), File(helper, "log"), File(dir, "server.log"), File(dir, "server.out"))
+            .joinToString("") { f -> "\n== ${f.name}\n" + runCatching { f.readText().takeLast(6_000) }.getOrElse { "$it" } } +
+            "\n== Tunely\n" + LogBus.lines.value.joinToString("\n") { "${it.profileName}: ${it.text}" }
+    }
+
     @Test fun everyProgramGoesThroughTheConnection() {
         assumeTrue(System.getenv("TUNELY_VPN_TEST") != null)
         val network = MacNetwork.read()!!
@@ -43,7 +67,7 @@ class VpnTest {
         val port = freePort()
         val seen = File(dir, "server.log")
         File(dir, "server.json").writeText(
-            """{"log":{"access":"$seen"},"dns":{"servers":["${network.dns.first()}"]},"inbounds":[{"port":$port,"listen":"127.0.0.1","protocol":"vless",
+            """{"log":{"access":"$seen","loglevel":"info"},"dns":{"servers":["${network.dns.first()}"]},"inbounds":[{"port":$port,"listen":"127.0.0.1","protocol":"vless",
             "settings":{"clients":[{"id":"$id"}],"decryption":"none"},"streamSettings":{"network":"ws"}}],
             "outbounds":[{"protocol":"freedom","settings":{"domainStrategy":"UseIPv4","finalRules":[{"action":"allow"}]},"streamSettings":{"sockopt":{"interface":"${network.card}"}}}]}""",
         )
@@ -78,6 +102,9 @@ class VpnTest {
             seen.writeText("")
             assertEquals("200", page("https://example.org"))
             assertFalse("example.org" in seen.readText())
+        } catch (e: Throwable) {
+            println(report(TunnelHub.get(p.id)?.proxyPort ?: 0, network.card))
+            throw e
         } finally {
             host.close()
             server.destroy()
