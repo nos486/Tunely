@@ -3,8 +3,10 @@
 #
 #   mac/build.sh                                     builds the code next to this file
 #   curl -fsSL <this file's address> | bash -s main  downloads the code of a branch, and builds that
+#   ... | bash -s main ~/Downloads/keyhan-mac.zip    the same, with Keyhan
 #
-# Keyhan is not in it: its small Linux can't be built on a Mac. The app from GitHub has it.
+# Keyhan's small Linux can't be built on a Mac. The last file is where it comes from: the artifact
+# keyhan-mac of the "Mac Keyhan sample" workflow, as downloaded or already unpacked.
 # Java, Gradle and what the build downloads stay in one folder, which can be deleted afterwards.
 set -euo pipefail
 
@@ -37,11 +39,36 @@ get_code() {
     code="$work/code"
 }
 
+# Puts Keyhan's part, from the file or folder $1, where the build looks for it.
+get_keyhan() {
+    say "Adding Keyhan from $1"
+    local from pack found out="$code/mac/keyhan/out"
+    from="$(mktemp -d "$work/keyhan.XXXXXX")"
+    case "$1" in
+        *.zip) ditto -x -k "$1" "$from" ;;
+        *.tar.gz | *.tgz | *.tar) tar -xf "$1" -C "$from" ;;
+        *) ditto "$1" "$from" ;;
+    esac
+    # The download is a zip with a tar.gz in it.
+    pack="$(find "$from" -type f -name 'keyhan-mac.tar*' | head -1)"
+    if [ -n "$pack" ]; then tar -xf "$pack" -C "$from"; fi
+    found="$(find "$from" -type f -path '*/linux/kernel' | head -1)"
+    found="${found%/linux/kernel}"
+    [ -n "$found" ] && [ -f "$found/linux/initrd.gz" ] && [ -f "$found/keyhan-mac" ] || fail "Keyhan's files are not in $1."
+    mkdir -p "$out/linux"
+    cp "$found/linux/kernel" "$found/linux/initrd.gz" "$out/linux/"
+    cp "$found/keyhan-mac" "$out/"
+    # Or macOS refuses to start what came from a browser.
+    xattr -cr "$out"
+}
+
 main() {
     [ "$(uname -s)" = Darwin ] || fail "This builds the Mac app, so it has to run on a Mac."
     # Not "uname -m", which says Intel in a Terminal that runs under Rosetta.
     [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ] || fail "Tunely needs a Mac with Apple silicon."
     if pgrep -xq Tunely; then fail "Tunely is open. Quit it from its menu bar icon, then run this again."; fi
+
+    if [ $# -gt 1 ] && [ ! -e "$2" ]; then fail "There is no $2."; fi
 
     mkdir -p "$work"
     get_java
@@ -53,6 +80,7 @@ main() {
     else
         get_code main
     fi
+    if [ $# -gt 1 ]; then get_keyhan "$2"; fi
 
     say "Building Tunely (the first time takes several minutes)"
     # On demand: the Android app is left alone, so Android's tools aren't needed.

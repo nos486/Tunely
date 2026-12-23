@@ -26,7 +26,7 @@ programs → utun (Xray, as root) → DnsFront (rules, DNS) → the connection's
 
 ## How Keyhan works
 
-Its library exists for Android only, so the app runs it in the small Linux of [`keyhan/`](keyhan). That takes a Linux to build, so only the app from the **Mac app** workflow has it, not one made by `build.sh`.
+Its library exists for Android only, so the app runs it in the small Linux of [`keyhan/`](keyhan). That takes a Linux to build, so the app from the **Mac app** workflow has it, and one made by `build.sh` only when it is given the artifact `keyhan-mac` of the **Mac Keyhan sample** workflow.
 
 Saved connections are encrypted in `~/Library/Application Support/Tunely`, with a key in the login keychain.
 
