@@ -24,7 +24,7 @@ class ScreensTest {
     @OptIn(ExperimentalComposeUiApi::class)
     @Test fun drawsEveryPage() {
         val dir = Files.createTempDirectory("tunely").toFile()
-        val host = MacHost(dir, File(dir, "xray"), { ByteArray(32) }, SystemProxy(File(dir, "p.json")) { Finished(0, "note") })
+        val host = MacHost(dir, File(dir, "xray"), { ByteArray(32) }, SystemProxy(File(dir, "p.json")) { Finished(0, if (it[0] == "-listallnetworkservices") "note\nWi-Fi" else "Enabled: No") })
         Host.current = host
         Store.init()
         GeoRules.init()
@@ -38,6 +38,7 @@ class ScreensTest {
         Store.push(list[1].id, true)
         TunnelHub.update(list[0].id) { it.copy(phase = Phase.CONNECTED, since = System.currentTimeMillis() - 754_000, sent = 1_200_000, received = 48_000_000, proxyPort = 52011) }
         TunnelHub.update(list[1].id) { it.copy(phase = Phase.CONNECTED, since = System.currentTimeMillis() - 750_000, sent = 1_100_000, received = 47_000_000, latencyMs = 142, proxyPort = 52012) }
+        host.vpnUp(list[1], 52012)
         LogBus.ok(list[1], "Tunnel up, 0 of 0 forwards ready")
 
         val out = File(System.getProperty("tunely.screens")).apply { mkdirs() }
@@ -53,5 +54,6 @@ class ScreensTest {
                 assertTrue(png.size > 5_000)
             }
         }
+        host.dropRoute()
     }
 }

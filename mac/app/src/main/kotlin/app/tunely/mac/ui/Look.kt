@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
@@ -50,18 +51,22 @@ import androidx.compose.ui.unit.sp
  * of the accent, small light type, and a dot of color for the state.
  */
 
+/** Colors for a state, bright enough to read on either background. */
 object Status {
-    val Good = Color(0xFF15803D)
-    val Warn = Color(0xFFB45309)
-    val Bad = Color(0xFFDC2626)
+    val Good: Color @Composable get() = pick(0xFF15803D, 0xFF4ADE80)
+    val Warn: Color @Composable get() = pick(0xFFB45309, 0xFFFBBF24)
+    val Bad: Color @Composable get() = MaterialTheme.colorScheme.error
     val Off = Color(0xFF9CA3AF)
+
+    @Composable
+    private fun pick(light: Long, dark: Long) = Color(if (MaterialTheme.colorScheme.background.luminance() > 0.5f) light else dark)
 }
 
 private val Light = lightColorScheme(
     primary = Color(0xFF0E7490), onPrimary = Color.White,
     background = Color(0xFFF5F6F8), onBackground = Color(0xFF111827),
     surface = Color.White, onSurface = Color(0xFF111827), onSurfaceVariant = Color(0xFF4B5563),
-    surfaceContainerHigh = Color.White, error = Status.Bad,
+    surfaceContainerHigh = Color.White, error = Color(0xFFDC2626),
 )
 
 private val Dark = darkColorScheme(
