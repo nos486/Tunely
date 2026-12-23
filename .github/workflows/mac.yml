@@ -70,13 +70,13 @@ jobs:
           path: mac/keyhan/out/linux
       - name: Keyhan's command
         run: mac/keyhan/host/build.sh mac/keyhan/out
-      - run: chmod +x gradlew && ./gradlew :mac:test :mac:packageDmg
+      - run: chmod +x gradlew && ./gradlew :mac:test :mac:dmg
         env:
           # The machine is only ours, and sudo asks nothing here: the VPN is tried for real.
           TUNELY_VPN_TEST: 1
       - name: Open the app from its dmg
         run: |
-          hdiutil attach -nobrowse -readonly -mountpoint /tmp/tunely mac/app/build/compose/binaries/main/dmg/*.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/tunely mac/app/build/dmg/Tunely.dmg
           app=/tmp/tunely/Tunely.app
           codesign --verify --deep --strict "$app"
           "$(find "$app" -name xray -type f)" version
@@ -85,7 +85,7 @@ jobs:
           # GitHub's Macs can't start virtual machines, but it has to get as far as saying so.
           "$keyhan" --bridge 1085 02:00:00:00:00:01 /tmp/keyhan-console.log < /dev/null | tee /tmp/keyhan.out || true
           grep -q '^failed' /tmp/keyhan.out && sed 's/^failed . //' /tmp/keyhan.out | base64 -d
-          du -sh "$app" mac/app/build/compose/binaries/main/dmg/*.dmg
+          du -sh "$app" mac/app/build/dmg/Tunely.dmg
           "$app/Contents/MacOS/Tunely" > /tmp/tunely.log 2>&1 &
           pid=$!
           sleep 20
@@ -97,5 +97,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tunely-mac
-          path: mac/app/build/compose/binaries/main/dmg/*.dmg
+          path: mac/app/build/dmg/Tunely.dmg
           retention-days: 14

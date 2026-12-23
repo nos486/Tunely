@@ -1,6 +1,7 @@
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -84,7 +85,6 @@ tasks.test {
 compose.desktop.application {
     mainClass = "app.tunely.mac.MainKt"
     nativeDistributions {
-        targetFormats(TargetFormat.Dmg)
         packageName = "Tunely"
         packageVersion = "1.0.0"
         appResourcesRootDir.set(resourcesDir)
@@ -124,6 +124,32 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
         programs.filter { it.name == "keyhan-mac" }.forEach {
             codesign("--entitlements", entitlements.path, it.path)
             codesign("--preserve-metadata=entitlements,flags,runtime", app.get().asFile.path)
+        }
+    }
+}
+
+// Not the packager's own dmg: for that it signs every program again, and Keyhan's loses its permission.
+val dmg by tasks.registering {
+    dependsOn("createDistributable")
+    val app = layout.buildDirectory.dir("compose/binaries/main/app/Tunely.app")
+    val image = layout.buildDirectory.file("dmg/Tunely.dmg")
+    val parts = temporaryDir.toPath()
+    inputs.dir(app)
+    outputs.file(image)
+    doLast {
+        fun tell(vararg command: String): String? {
+            val p = ProcessBuilder(*command).redirectErrorStream(true).start()
+            val said = p.inputStream.readBytes().decodeToString()
+            return if (p.waitFor() == 0) null else said
+        }
+        val content = Files.createTempDirectory(parts, "dmg")
+        tell("/usr/bin/ditto", app.get().asFile.path, "$content/Tunely.app")?.let { throw GradleException("ditto: $it") }
+        Files.createSymbolicLink(content.resolve("Applications"), Path.of("/Applications"))
+        val make = arrayOf("/usr/bin/hdiutil", "create", "-ov", "-volname", "Tunely", "-srcfolder", "$content", "-format", "UDZO", image.get().asFile.path)
+        // Now and then macOS still looks through the new files, and hdiutil says that they are busy.
+        if (tell(*make) != null) {
+            Thread.sleep(5_000)
+            tell(*make)?.let { throw GradleException("hdiutil: $it") }
         }
     }
 }
