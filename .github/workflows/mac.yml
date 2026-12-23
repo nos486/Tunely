@@ -51,12 +51,21 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew && ./gradlew :mac:test :mac:packageDmg
-      - name: Look at what was built
+      - name: Open the app from its dmg
         run: |
-          app=mac/app/build/compose/binaries/main/app/Tunely.app
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/tunely mac/app/build/compose/binaries/main/dmg/*.dmg
+          app=/tmp/tunely/Tunely.app
           codesign --verify --deep --strict "$app"
           "$(find "$app" -name xray -type f)" version
           du -sh "$app" mac/app/build/compose/binaries/main/dmg/*.dmg
+          "$app/Contents/MacOS/Tunely" > /tmp/tunely.log 2>&1 &
+          pid=$!
+          sleep 20
+          cat /tmp/tunely.log
+          ls -la "$HOME/Library/Application Support/Tunely"
+          security find-generic-password -a Tunely -s "Tunely saved connections" > /dev/null && echo "The key is in the keychain"
+          # Fails if the app has ended by itself.
+          kill "$pid"
       - uses: actions/upload-artifact@v4
         with:
           name: tunely-mac

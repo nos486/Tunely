@@ -93,3 +93,13 @@ compose.desktop.application {
 }
 
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(xray) }
+
+// The packager drops the permission to run from the files it copies.
+tasks.matching { it.name == "createDistributable" }.configureEach {
+    val app = layout.buildDirectory.dir("compose/binaries/main/app")
+    doLast {
+        val programs = app.get().asFile.walk().filter { it.isFile && it.name == "xray" }.toList()
+        if (programs.isEmpty()) throw GradleException("Xray is not in the app")
+        programs.forEach { it.setExecutable(true, false) }
+    }
+}
