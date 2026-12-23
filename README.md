@@ -33,20 +33,22 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 <summary><b>Where each part lives in the code</b></summary>
 <br>
 
-Paths are under `app/src/main/java/app/tunely/`, except the native code.
+The code is in two parts. `core/` is what every system has in common: the connections, the saved data and what keeps them running. It has no Android in it, so a version for another system can use it as it is. `app/` is the Android app on top of it, and `core/src/main/java/app/tunely/Host.kt` lists what it brings: the VPN, Xray, notifications and safe storage.
+
+Paths are under `core/src/main/java/app/tunely/` or, marked *app*, under `app/src/main/java/app/tunely/`. Native code is in `app/src/main/`.
 
 | Part | Code | What it does |
 | --- | --- | --- |
-| VPN engine | `vpn/TunelyVpnService.kt`, `jni/hev-socks5-tunnel` | Opens the Android VPN and turns its packets into SOCKS5 connections |
-| Traffic router | `vpn/DnsFront.kt`, `vpn/AppRouter.kt`, `jni/tunely-flows.c` | Finds the app behind each connection and picks its path |
+| VPN engine | *app* `vpn/TunelyVpnService.kt`, `jni/hev-socks5-tunnel` | Opens the Android VPN and turns its packets into SOCKS5 connections |
+| Traffic router | `vpn/DnsFront.kt`, *app* `vpn/AppRouter.kt`, `jni/tunely-flows.c` | Finds the app behind each connection and picks its path |
 | DNS | `vpn/DnsResolver.kt` | Plain DNS, DoH and DoT, with a cache |
 | Iran rules | `geo/IranRules.kt`, `geo/GeoDat.kt` | Reads and updates the address and domain lists |
-| Keeping connections up | `service/TunnelService.kt`, `service/TunnelRunner.kt` | Runs the chain, watches each connection and reconnects it |
-| Protocols | `service/Link.kt`, `ssh/`, `xray/`, `keyhan/` | One `Link` for each kind of connection |
+| Keeping connections up | `service/TunnelRunner.kt`, *app* `service/TunnelService.kt` | Runs the chain, watches each connection and reconnects it |
+| Protocols | `service/Link.kt`, `ssh/`, `xray/`, *app* `keyhan/` | One `Link` for each kind of connection |
 | VPN protocols | `openvpn/`, `wireguard/`, `anyconnect/`, `ikev2/`, `l2tp/`, `sstp/`, with `ipsec/` and `ppp/` | Written in Kotlin. Each one is a `PacketClient` that signs in and carries IP packets |
 | Packets to SOCKS5 | `tunnel/PacketLink.kt`, `tunnel/Transport.kt`, `jni/netstack` | Gives those protocols a local proxy, and takes them to their server directly or through the connection below |
-| Storage | `data/Store.kt`, `data/SecretBox.kt` | Saves settings and connections, encrypted |
-| Screens | `ui/` | Jetpack Compose, Material 3 |
+| Storage | `data/Store.kt`, *app* `data/SecretBox.kt` | Saves settings and connections, encrypted |
+| Screens | *app* `ui/` | Jetpack Compose, Material 3 |
 
 </details>
 

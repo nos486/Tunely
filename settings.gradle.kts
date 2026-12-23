@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Tunely"
-include(":app")
+include(":app", ":core")

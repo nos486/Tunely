@@ -4,6 +4,7 @@ import app.tunely.data.DnsRoute
 import app.tunely.data.Net
 import app.tunely.data.Store
 import app.tunely.geo.IranRules
+import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.Socks5
 import java.io.ByteArrayOutputStream
@@ -30,8 +31,8 @@ import kotlin.concurrent.thread
  * here, the rest go to the upstream proxy's own UDP relay (Xray has one; Tunely's SSH proxy doesn't,
  * so with SSH other UDP is dropped, as it is without this front).
  *
- * With [route], each connection can go to a different upstream proxy (see [AppRouter]). What goes to
- * a Keyhan connection is passed on as it is, DNS included ([AppRouter.keyhanAt]).
+ * With [route], each connection can go to a different upstream proxy (on Android, AppRouter picks it). What goes to
+ * a Keyhan connection is passed on as it is, DNS included ([keyhanAt]).
  */
 class DnsFront(
     private val upstreamPort: Int,
@@ -48,6 +49,14 @@ class DnsFront(
 
     private companion object {
         val STAND_IN_DNS: ByteArray = InetAddress.getByName(VpnConfig.DNS_V4).address
+
+        /**
+         * The Keyhan connection behind the proxy on [port], or null if it is another kind. Keyhan
+         * leads to a company network: everything its apps ask for goes there, with its own DNS, and
+         * none of it takes the shortcuts for Iran, the local network or Tunely's DNS server.
+         */
+        fun keyhanAt(port: Int): TunnelStatus? =
+            Store.keyhan?.let { TunnelHub.get(it.id) }?.takeIf { port > 0 && it.proxyPort == port }
     }
 
     fun start(): DnsFront {
@@ -118,7 +127,7 @@ class DnsFront(
             out.flush()
             val req = readRequest(input) ?: return client.close()
             val up = route?.invoke(client.port) ?: upstreamPort
-            val keyhan = AppRouter.keyhanAt(up)
+            val keyhan = keyhanAt(up)
             when {
                 req.cmd == 1 && req.ipv6 && !Net.ipv6 -> {
                     // IPv6 is off: refuse at once, so the app falls back to IPv4.

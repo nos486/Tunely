@@ -25,7 +25,7 @@ import app.tunely.data.Store
 import app.tunely.ui.MainActivity
 import app.tunely.vpn.AppRouter
 import app.tunely.vpn.VpnBridge
-import app.tunely.xray.XrayEngine
+import app.tunely.xray.freePort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -188,9 +188,9 @@ class TunnelService : Service() {
         var belowSsh = false
         for (e in chain) {
             val p = Store.profile(e.id) ?: break
-            val port = ports.getOrPut(e.id) { if (p.proxyPort in 1..65535) p.proxyPort else XrayEngine.freePort() }
+            val port = ports.getOrPut(e.id) { if (p.proxyPort in 1..65535) p.proxyPort else freePort() }
             runners.getOrPut(e.id) {
-                TunnelRunner(applicationContext, e.id, scope, port, below, e.vpn, belowName, belowSsh, ::onRunnerGaveUp)
+                TunnelRunner(e.id, scope, port, below, e.vpn, belowName, belowSsh, ::onRunnerGaveUp)
             }.start()
             below = port
             belowName = p.displayName
@@ -198,9 +198,9 @@ class TunnelService : Service() {
         }
         for (id in forApps - gaveUp) {
             val p = Store.profile(id) ?: continue
-            val port = ports.getOrPut(id) { if (p.proxyPort in 1..65535) p.proxyPort else XrayEngine.freePort() }
+            val port = ports.getOrPut(id) { if (p.proxyPort in 1..65535) p.proxyPort else freePort() }
             runners.getOrPut(id) {
-                TunnelRunner(applicationContext, id, scope, port, viaPort = 0, vpn = false, onGiveUp = ::onRunnerGaveUp)
+                TunnelRunner(id, scope, port, viaPort = 0, vpn = false, onGiveUp = ::onRunnerGaveUp)
             }.start()
         }
     }

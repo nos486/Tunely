@@ -1,7 +1,6 @@
 package app.tunely.data
 
-import android.content.Context
-import android.content.SharedPreferences
+import app.tunely.Host
 import app.tunely.openvpn.OvpnConfig
 import app.tunely.tunnel.VpnConfigException
 import app.tunely.tunnel.at
@@ -14,15 +13,14 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 /**
- * Profiles, secrets and known host keys live in one file encrypted with [SecretBox].
- * Small UI settings live in plain SharedPreferences.
+ * Profiles, secrets and known host keys live in one file encrypted by the [Host], which
+ * also keeps the small UI settings, in plain.
  */
 object Store {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
     private val exportJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
 
     private lateinit var file: File
-    private lateinit var prefs: SharedPreferences
 
     private val _vault = MutableStateFlow(Vault())
     val vault: StateFlow<Vault> = _vault
@@ -32,11 +30,10 @@ object Store {
 
     val profiles: List<Profile> get() = _vault.value.profiles
 
-    fun init(ctx: Context) {
+    fun init() {
         if (::file.isInitialized) return
-        file = File(ctx.filesDir, "vault.bin")
-        prefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        theme.value = prefs.getInt("theme", 0)
+        file = File(Host.current.files, "vault.bin")
+        theme.value = Host.current.setting("theme", 0)
         load()
     }
 
@@ -44,7 +41,7 @@ object Store {
     private fun load() {
         if (!file.exists()) return
         try {
-            val text = SecretBox.decrypt(file.readBytes()).decodeToString()
+            val text = Host.current.decrypt(file.readBytes()).decodeToString()
             val v = migrate(json.decodeFromString(Vault.serializer(), text))
             // Also for a licence saved before Keyhan had a switch.
             _vault.value = if (v.keyhanOn) v else v.withKeyhan(false)
@@ -69,7 +66,7 @@ object Store {
     @Synchronized
     private fun save(v: Vault) {
         _vault.value = v
-        val bytes = SecretBox.encrypt(json.encodeToString(Vault.serializer(), v).encodeToByteArray())
+        val bytes = Host.current.encrypt(json.encodeToString(Vault.serializer(), v).encodeToByteArray())
         val tmp = File(file.path + ".tmp")
         tmp.writeBytes(bytes)
         if (!tmp.renameTo(file)) {
@@ -393,7 +390,7 @@ object Store {
 
     fun setTheme(mode: Int) {
         theme.value = mode
-        prefs.edit().putInt("theme", mode).apply()
+        Host.current.setSetting("theme", mode)
     }
 
     /** Profiles as JSON with passwords, keys, passphrases, V2Ray links and OpenVPN files removed. Keyhan licences are left out. */

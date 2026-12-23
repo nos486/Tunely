@@ -151,6 +151,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":core"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
@@ -162,9 +163,6 @@ dependencies {
     debugImplementation(libs.androidx.compose.tooling)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.work)
-    implementation(libs.jsch)
-    implementation(libs.bouncycastle)
-    implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(files("libs/libv2ray.aar"))
 

@@ -1,7 +1,6 @@
 package app.tunely.geo
 
-import android.content.Context
-import android.content.res.AssetManager
+import app.tunely.Host
 import app.tunely.data.LogBus
 import app.tunely.data.Store
 import app.tunely.service.TunnelHub
@@ -32,7 +31,7 @@ data class GeoStatus(
  * (geoip-lite.dat, geosite-lite.dat, GPL-3.0). While the VPN is on, [app.tunely.vpn.DnsFront]
  * sends connections to these addresses and domains straight out of the phone instead of into the chain.
  *
- * A copy ships in assets/geo; [update] downloads the newest one into files/geo.
+ * A copy ships with the app; [update] downloads the newest one into files/geo.
  */
 object IranRules {
     private const val IP_FILE = "ir-ip.txt"
@@ -46,7 +45,6 @@ object IranRules {
     )
 
     private var dir: File? = null
-    private var assets: AssetManager? = null
 
     /** IPv4 ranges as [start0, end0, start1, end1, ...], sorted, merged, unsigned in a Long. */
     @Volatile private var ranges = LongArray(0)
@@ -63,15 +61,14 @@ object IranRules {
 
     val enabled: Boolean get() = Store.vault.value.bypassIran
 
-    fun init(ctx: Context) {
+    fun init() {
         if (dir != null) return
-        dir = File(ctx.filesDir, "geo").apply { mkdirs() }
-        assets = ctx.applicationContext.assets
+        dir = File(Host.current.files, "geo").apply { mkdirs() }
     }
 
     /** Loads the lists in the background, and refreshes them if they are over a week old. */
-    fun warmUp(ctx: Context) {
-        init(ctx)
+    fun warmUp() {
+        init()
         thread(isDaemon = true, name = "iran-rules") {
             ensureLoaded()
             val s = _status.value
@@ -93,7 +90,7 @@ object IranRules {
     private fun open(name: String): Pair<InputStream, Long> {
         val f = dir?.let { File(it, name) }
         if (f != null && f.isFile && f.length() > 0) return f.inputStream() to f.lastModified()
-        return (assets ?: throw IOException("not initialized")).open("geo/$name") to 0L
+        return Host.current.asset("geo/$name") to 0L
     }
 
     private fun load() {

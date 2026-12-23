@@ -121,7 +121,7 @@ fun SubscriptionScreen(id: String, onBack: () -> Unit) {
                         Spacer(Modifier.width(6.dp))
                         Caption("${sub.nodes.size}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         Spacer(Modifier.weight(1f))
-                        GhostButton(onClick = { ConnectionTests.runFor(ctx, sub.nodes.map { testProfile(sub, it) }) }, enabled = !testing) {
+                        GhostButton(onClick = { ConnectionTests.runFor(sub.nodes.map { testProfile(sub, it) }) }, enabled = !testing) {
                             Text(if (testing) "Testing…" else "Test all")
                         }
                     }
