@@ -109,7 +109,7 @@ class TunelyVpnService : VpnService() {
         GeoRules.sync()
         val started = try {
             val route = if (routing) routeByApp(port) else null
-            val enginePort = if (useFront) DnsFront(port, route).start().also { front = it }.port else port
+            val enginePort = if (useFront) DnsFront(port, route = route).start().also { front = it }.port else port
             conf.writeText(VpnConfig.yaml(enginePort, mapDns = !ownDns))
             TProxy.TProxyStartService(conf.absolutePath, fd.fd)
         } catch (e: Throwable) {
