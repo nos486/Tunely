@@ -6,6 +6,7 @@ import app.tunely.data.LogBus
 import app.tunely.data.Net
 import app.tunely.data.Store
 import app.tunely.geo.GeoRules
+import app.tunely.geo.OwnRules
 import app.tunely.service.TunnelHub
 import app.tunely.tunnel.Dialer
 import java.io.BufferedInputStream
@@ -126,6 +127,12 @@ object DnsResolver {
     private val outsideServers = listOf("https://1.1.1.1/dns-query", "tls://8.8.8.8", "https://9.9.9.9/dns-query")
         .mapNotNull { DnsUpstream.parse(it) }
 
+    /** An address of the site [name], as the DNS server [server] knows it, asked through the proxy on 127.0.0.1:[socksPort]. */
+    fun lookupAt(server: String, name: String, socksPort: Int): String? {
+        val s = DnsUpstream.parse(server) ?: return null
+        return DnsWire.addresses(ask(s, DnsWire.query(name, DnsWire.TYPE_A, 0x5455), socksPort)).firstOrNull { ':' !in it }
+    }
+
     /**
      * Looks up [name] through the SOCKS5 proxy on 127.0.0.1:[socksPort], asking public encrypted
      * DNS servers rather than the one the far end uses (which may lie, as Iranian resolvers do for
@@ -163,7 +170,10 @@ object DnsResolver {
 
     /** Answers [query] (a DNS message). Never throws: a failure becomes a SERVFAIL answer. */
     fun answer(query: ByteArray): ByteArray = try {
-        resolve(query, Store.effectiveDns(), useCache = true).first.also { GeoRules.learn(query, it) }
+        resolve(query, Store.effectiveDns(), useCache = true).first.also {
+            GeoRules.learn(query, it)
+            OwnRules.learn(query, it)
+        }
     } catch (e: Exception) {
         val now = System.currentTimeMillis()
         if (now - lastWarnAt > 60_000) {

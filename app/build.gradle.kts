@@ -77,6 +77,8 @@ android {
         }
     }
 
+    // What the Mac app shows as well.
+    sourceSets.getByName("main").java.srcDir("shared/java")
     if (hasKeyhan) sourceSets.getByName("main") {
         jniLibs.srcDir(keyhanDir.resolve("jniLibs"))
         java.srcDir(keyhanDir.resolve("java"))

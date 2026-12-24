@@ -2,10 +2,13 @@
 # server of the Mac. Vpn.kt starts it with macOS's own password question, and talks to it through a
 # pipe. It ends with Tunely, however that ends, and then puts everything back.
 #
-# Anyone could write to the pipe, so it only takes words it knows and IPv4 addresses. The program it
-# runs is its own copy, checked first, and the config is made here.
+# Anyone could write to the pipe, so it only takes words it knows, IPv4 addresses and the paths or
+# names of programs. The program it runs is its own copy, checked first, and the config is made here.
 #
-#   up <number> <names|servers> <routes 1-3> [address that stays outside]...
+#   up <number> <names|servers> <routes 1-3> [address that stays outside | app=<1-99>:<program>]...
+#
+# A program with app= comes to the proxy with that number as its login. A path that ends with / is all
+# in that folder. Spaces are %20 and percent signs %25.
 #   down <number>
 #   quit
 #
@@ -34,22 +37,35 @@ if [ "$(shasum -a 256 "$dir/xray" | cut -d' ' -f1)" != "$sum" ]; then
 fi
 chmod 755 "$dir/xray"
 
-pid= name= mode= range= outside=() router= number=0 wanted= starts=0
+pid= name= mode= range= outside=() apps=() router= number=0 wanted= starts=0
 
 config() {
-    local sniff= more= rules=
+    local sniff= more= rules= extra= app n last= end=']}'
+    # They come in the order of their numbers: a proxy and a rule for each number.
+    for app in ${apps[@]+"${apps[@]}"}; do
+        n=${app%%:*}
+        if [ "$n" = "$last" ]; then
+            rules="$rules,\"${app#*:}\""
+        else
+            more="$more,{\"tag\":\"app$n\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$port,\"users\":[{\"user\":\"$n\",\"pass\":\"-\"}]}]}}"
+            rules="$rules${last:+$end},{\"inboundTag\":[\"tun\"],\"outboundTag\":\"app$n\",\"process\":[\"${app#*:}\""
+            last=$n
+        fi
+    done
+    rules="$rules${last:+$end}"
     if [ "$mode" = names ]; then
         # Names get a stand-in address here, and the connection gets the name. So they are looked up at the other end.
         sniff=',"sniffing":{"enabled":true,"destOverride":["fakedns"],"metadataOnly":true}'
-        more=',{"tag":"dns","protocol":"dns","settings":{"rules":[{"action":"hijack","qType":"1,28"},{"action":"return","rCode":0}]}}'
-        rules=',"fakedns":[{"ipPool":"100.64.0.0/10","poolSize":10000}],"dns":{"servers":["fakedns"],"queryStrategy":"UseIPv4"},
- "routing":{"rules":[{"inboundTag":["tun"],"port":53,"outboundTag":"dns"}]}'
+        more="$more"',{"tag":"dns","protocol":"dns","settings":{"rules":[{"action":"hijack","qType":"1,28"},{"action":"return","rCode":0}]}}'
+        extra=',"fakedns":[{"ipPool":"100.64.0.0/10","poolSize":10000}],"dns":{"servers":["fakedns"],"queryStrategy":"UseIPv4"}'
+        rules='{"inboundTag":["tun"],"port":53,"outboundTag":"dns"}'"$rules"
     fi
     cat <<END
 {"log":{"loglevel":"warning"},
  "inbounds":[{"tag":"tun","protocol":"tun","port":0,"settings":{"name":"$name","mtu":4064,"gateway":["198.18.0.5/29"],
   "autoSystemRoutingTable":[${routes[$range]}]}$sniff}],
- "outbounds":[{"tag":"front","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":$port}]}}$more]$rules}
+ "outbounds":[{"tag":"front","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":$port}]}}$more]$extra,
+ "routing":{"rules":[${rules#,}]}}
 END
 }
 
@@ -135,9 +151,15 @@ while kill -0 "$app" 2>/dev/null; do
             case "${words[2]}" in names|servers) ;; *) continue ;; esac
             case "${words[3]}" in [1-3]) ;; *) continue ;; esac
             stop
-            number=${words[1]} mode=${words[2]} range=$((words[3] - 1)) outside=() starts=0 wanted=yes
-            for ip in "${words[@]:4}"; do
-                [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && outside+=("$ip")
+            number=${words[1]} mode=${words[2]} range=$((words[3] - 1)) outside=() apps=() starts=0 wanted=yes
+            for word in "${words[@]:4}"; do
+                if [[ $word =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+                    outside+=("$word")
+                elif [[ $word =~ ^app=[1-9][0-9]?:([A-Za-z0-9._-]+|/.*)$ ]]; then
+                    word=${word#app=} word=${word//\%20/ } word=${word//\%25/%}
+                    # Nothing that could end a string in the config.
+                    case "$word" in *[\"\\]* | *[[:cntrl:]]*) ;; *) apps+=("$word") ;; esac
+                fi
             done
             try
             ;;

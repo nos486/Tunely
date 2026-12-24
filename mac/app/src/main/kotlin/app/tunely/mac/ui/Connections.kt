@@ -1,26 +1,22 @@
 package app.tunely.mac.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,257 +26,189 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.tunely.data.AuthType
 import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.ShareLinks
 import app.tunely.data.Store
-import app.tunely.data.Vault
+import app.tunely.data.newId
 import app.tunely.mac.MacHost
 import app.tunely.mac.Tunnels
 import app.tunely.service.ConnectionTests
-import app.tunely.service.Phase
+import app.tunely.service.IpChecks
 import app.tunely.service.TestResult
 import app.tunely.service.TunnelHub
-import app.tunely.service.TunnelStatus
-import app.tunely.ssh.formatBytes
-import app.tunely.xray.BadLinkException
-import app.tunely.xray.XrayLinks
-import kotlinx.coroutines.delay
+import app.tunely.ui.TnIcons
 import kotlinx.coroutines.launch
+import java.awt.FileDialog
+import java.awt.Frame
+import java.io.File
+
+/** Everything saved, to start, test and change. */
+@Composable
+fun ConnectionsPage(host: MacHost, actions: Actions) {
+    val vault by Store.vault.collectAsState()
+    val testing by ConnectionTests.running.collectAsState()
+    val checking by IpChecks.checking.collectAsState()
+    var search by remember { mutableStateOf("") }
+    val shown = vault.profiles.filter { p -> search.isBlank() || listOf(p.displayName, p.address, kindName(p)).any { it.contains(search.trim(), ignoreCase = true) } }
+    val testable = vault.profiles.filter { Tunnels.supported(it) && !it.isKeyhan }
+    val count = vault.profiles.size
+    PageFrame(
+        "Connections", if (count == 0) "" else "$count saved" + if (vault.running.isEmpty()) "" else ", ${vault.running.size} running",
+        actions = {
+            if (vault.running.isNotEmpty()) Action("Stop all", color = Status.Bad) { actions.tunnels.stopAll() }
+            else if (vault.hasLast) Action("Connect again") { actions.tunnels.resume() }
+            if (testable.isNotEmpty()) MenuOf({
+                listOf(
+                    MenuChoice(if (testing) "Testing…" else "Test all", "How fast each one answers", TnIcons.Pulse, enabled = !testing) { ConnectionTests.runFor(testable) },
+                    MenuChoice(if (checking.isNotEmpty()) "Checking…" else "Check exit addresses", "Which country each one comes out in", TnIcons.Globe, enabled = checking.isEmpty()) { IpChecks.runFor(testable) },
+                )
+            }) { open -> Action("Test", icon = TnIcons.Pulse, onClick = open) }
+            AddMenu(host, actions, strong = true)
+        },
+        scroll = false,
+    ) {
+        if (count == 0) {
+            Column(Modifier.fillMaxWidth().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(TnIcons.Servers, null, Modifier.size(40.dp), tint = accent)
+                Heading("No connections yet")
+                Note("Copy links on your phone or from your provider, and choose Paste links.")
+                Box(Modifier.padding(top = 8.dp)) { Action("Paste links", strong = true, icon = TnIcons.Paste) { pasteLinks(actions) } }
+            }
+            return@PageFrame
+        }
+        if (count > 6) Field("", search, { search = it }, Modifier.fillMaxWidth(), hint = "Search by name, server or kind", icon = TnIcons.Search)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(shown, key = { it.id }) { ConnectionRow(it, host, actions) }
+            if (shown.isEmpty()) item { Note("Nothing matches \"${search.trim()}\"") }
+        }
+    }
+}
+
+fun pasteLinks(actions: Actions) {
+    val text = clipboard()
+    vpnFile(text, "")?.let(actions::edit) ?: add(text, "The clipboard is empty", actions)
+}
+
+private fun add(text: String, empty: String, actions: Actions) = actions.save {
+    val (added, bad) = if (text.isBlank()) 0 to 0 else Store.importText(text)
+    actions.say(
+        when {
+            text.isBlank() -> empty
+            added == 0 -> "There is no link or connection in it that Tunely knows"
+            else -> "Added $added" + if (bad > 0) ", skipped $bad line(s)" else ""
+        },
+    )
+}
+
+/** Lets the user choose a file, and adds the connections in it. */
+fun importFile(actions: Actions) {
+    val file = pickFile("Choose a file with connections") ?: return
+    val text = runCatching { if (file.length() > MAX_IMPORT) "" else file.readText() }.getOrDefault("")
+    vpnFile(text, file.name)?.let(actions::edit) ?: add(text, "The file could not be read", actions)
+}
+
+private const val MAX_IMPORT = 8L shl 20
+
+/** macOS's own dialog. It waits for the user, while the window goes on. */
+fun pickFile(title: String, save: String? = null): File? = pickFiles(title, save, several = false).firstOrNull()
+
+fun pickFiles(title: String, save: String? = null, several: Boolean = true): List<File> {
+    val d = FileDialog(null as Frame?, title, if (save == null) FileDialog.LOAD else FileDialog.SAVE)
+    if (save != null) d.file = save
+    d.isMultipleMode = several
+    d.isVisible = true
+    return d.files.toList()
+}
 
 @Composable
-fun Connections(host: MacHost, actions: Actions) {
+private fun AddMenu(host: MacHost, actions: Actions, strong: Boolean) {
+    val scope = rememberCoroutineScope()
+    MenuOf({
+        listOfNotNull(
+            MenuChoice("Paste links", "From the clipboard: V2Ray, WireGuard, Tunely", TnIcons.Paste) { pasteLinks(actions) },
+            MenuChoice("Open a file", "An .ovpn or .conf file, or an export from Tunely", TnIcons.Export) { importFile(actions) },
+        ) + null + listOfNotNull(
+            MenuChoice("V2Ray", "VLESS, VMess, Trojan, Shadowsocks") { actions.edit(Profile(kind = Kind.XRAY, xrayLink = clipboard().trim().takeIf(app.tunely.xray.XrayLinks::looksLikeLink).orEmpty())) },
+            MenuChoice("SSH", "With a password or a key") { actions.edit(Profile(kind = Kind.SSH)) },
+        ) + (if (!Tunnels.hasNetstack) emptyList() else listOf(
+            MenuChoice("OpenVPN", "With an .ovpn file") { actions.edit(Profile(kind = Kind.OPENVPN)) },
+            MenuChoice("WireGuard", "Or AmneziaWG, with a .conf file") { actions.edit(Profile(kind = Kind.WIREGUARD)) },
+            MenuChoice("AnyConnect", "Cisco AnyConnect and OpenConnect") { actions.edit(Profile(kind = Kind.ANYCONNECT)) },
+            MenuChoice("IKEv2") { actions.edit(Profile(kind = Kind.IKEV2)) },
+            MenuChoice("L2TP") { actions.edit(Profile(kind = Kind.L2TP)) },
+            MenuChoice("SSTP") { actions.edit(Profile(kind = Kind.SSTP)) },
+        )) + listOfNotNull(
+            if (host.hasKeyhan && Store.keyhan == null) MenuChoice("Keyhan", "With your company's licence file") { scope.launch { chooseLicence(null, actions)?.let(actions::edit) } } else null,
+        )
+    }) { open -> Action("Add", strong = strong, icon = TnIcons.Plus, onClick = open) }
+}
+
+@Composable
+private fun ConnectionRow(p: Profile, host: MacHost, actions: Actions) {
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
     val route by host.route.collectAsState()
     val tests by ConnectionTests.results.collectAsState()
-    val testing by ConnectionTests.running.collectAsState()
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000)
-            now = System.currentTimeMillis()
-        }
-    }
-    val shown = vault.profiles
-    val scope = rememberCoroutineScope()
-
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action("Paste links", strong = shown.isEmpty()) {
-                    val text = clipboard()
-                    actions.save {
-                        val (added, bad) = if (text.isBlank()) 0 to 0 else Store.importText(text)
-                        actions.say(
-                            when {
-                                text.isBlank() -> "The clipboard is empty"
-                                added == 0 -> "No links that Tunely knows on the clipboard"
-                                else -> "Added $added" + if (bad > 0) ", skipped $bad line(s)" else ""
-                            },
-                        )
-                    }
-                }
-                Action("New V2Ray") { actions.edit(Profile(kind = Kind.XRAY)) }
-                Action("New SSH") { actions.edit(Profile(kind = Kind.SSH)) }
-                if (host.hasKeyhan && shown.none { it.isKeyhan }) Action("Keyhan licence") {
-                    scope.launch { chooseLicence(null, actions)?.let(actions.edit) }
-                }
-                Spacer(Modifier.weight(1f))
-                val testable = shown.filter { Tunnels.supported(it) && !it.isKeyhan }
-                if (testable.isNotEmpty()) Action(if (testing) "Testing…" else "Test all", enabled = !testing) { ConnectionTests.runFor(testable) }
-                if (vault.running.isNotEmpty()) Action("Stop all", color = Status.Bad) { actions.tunnels.stopAll() }
-                else if (vault.hasLast) Action("Connect again", strong = true) { actions.tunnels.resume() }
-            }
-        }
-        if (shown.isEmpty()) item {
-            Column(Modifier.fillMaxWidth().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Heading("No connections yet")
-                Note("Copy links on your phone or from your provider, and choose Paste links. In Tunely on Android, Share gives you a link for any connection.")
-            }
-        }
-        vault.chain.lastOrNull()?.takeIf { it.vpn }?.let { top ->
-            item { Note((listOf("This Mac") + vault.pathOf(top.id).mapNotNull { Store.profile(it)?.displayName } + "Internet").joinToString(" → ")) }
-        }
-        items(shown, key = { it.id }) { p ->
-            Connection(p, vault, !p.isKeyhan || host.hasKeyhan, statuses[p.id], tests[p.id], route.ownerId == p.id, route.problems[p.id], now, actions)
-        }
-        item { Spacer(Modifier.size(12.dp)) }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Connection(
-    p: Profile,
-    vault: Vault,
-    included: Boolean,
-    status: TunnelStatus?,
-    test: TestResult?,
-    hasTraffic: Boolean,
-    problem: String?,
-    now: Long,
-    actions: Actions,
-) {
+    val checking by IpChecks.checking.collectAsState()
+    val now by rememberNow()
     val runs = p.id in vault.running
-    val taken = vault.chain.isNotEmpty()
-    val via = vault.pathOf(p.id).dropLast(1).lastOrNull()?.let(Store::profile)
-    var sure by remember { mutableStateOf(false) }
-    // The user chose to start it, as a proxy (false) or for this Mac (true), and is asked for the way.
-    var asking by remember { mutableStateOf<Boolean?>(null) }
-    fun ways(system: Boolean) = if (p.isKeyhan) emptyList() else
-        (if (system) vault.proxies.map { it.id } else vault.running).mapNotNull(Store::profile).filterNot { it.isKeyhan }
-    fun go(system: Boolean) {
-        if (ways(system).isEmpty()) actions.tunnels.start(p, system) else asking = system
-    }
-    Panel(active = runs) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Dot(
-                when (status?.phase) {
-                    Phase.CONNECTED -> Status.Good
-                    Phase.CONNECTING, Phase.RECONNECTING -> Status.Warn
-                    Phase.ERROR -> Status.Bad
-                    else -> Status.Off
-                },
-            )
-            Column(Modifier.weight(1f)) {
-                Text(p.displayName, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Note(p.address)
+    val state = stateOf(p, vault, statuses, route, now)
+    val exit = vault.exitIps[p.id]
+    Panel(active = runs, onClick = { actions.open(Over.Details(p.id)) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Badge(p, exit)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(p.displayName, Modifier.weight(1f, fill = false), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (vault.vpnEntry?.id == p.id) Tag("This Mac", accent) else if (runs) Tag("Proxy", accent)
+                }
+                if (state.mood == Mood.OFF) Note(listOfNotNull(p.address, exit?.ip).joinToString("  ·  "), lines = 1)
+                else {
+                    val via = vault.pathOf(p.id).dropLast(1).lastOrNull()?.let(Store::profile)
+                    Note(
+                        if (state.mood == Mood.ON) listOfNotNull("Connected", via?.let { "through ${it.displayName}" }).joinToString(" ") + "  ·  " + duration(now - (statuses[p.id]?.since ?: now)) else state.text,
+                        state.color, lines = 1,
+                    )
+                }
             }
-            when (test) {
-                is TestResult.Ok -> Note("${test.ms} ms", Status.Good)
-                is TestResult.Failed -> Note("No answer", Status.Bad)
-                TestResult.Running -> Note("…")
-                null -> {}
+            when (val t = tests[p.id]) {
+                is TestResult.Ok -> Tag("${t.ms} ms", if (t.ms < 600) Status.Good else Status.Warn)
+                is TestResult.Failed -> Tag("No answer", Status.Bad)
+                TestResult.Running -> Note("Testing…")
+                null -> if (p.id in checking) Note("Checking…")
             }
             when {
-                runs -> {
-                    if (!taken) Action("Connect this Mac") { actions.tunnels.start(p, system = true) }
-                    Action("Stop", color = Status.Bad) { actions.tunnels.stop(p.id) }
-                }
-                !Tunnels.supported(p) -> Note("Not on the Mac yet")
-                !included -> Note("This build has no Keyhan")
-                asking != null -> Action("Cancel", color = muted) { asking = null }
-                else -> {
-                    Action("Proxy only") { go(system = false) }
-                    if (!taken) Action("Connect this Mac", strong = true) { go(system = true) }
+                !runnable(p, host) -> Tag("Not in this build")
+                runs -> Action("Stop", color = Status.Bad) { actions.tunnels.stop(p.id) }
+                else -> Action("Connect", color = accent) {
+                    actions.chosen = p.id
+                    actions.start(p, system = true)
                 }
             }
-        }
-        val system = asking
-        if (system != null && !runs) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action("Directly", strong = true) {
-                asking = null
-                actions.tunnels.start(p, system)
-            }
-            ways(system).forEach { w ->
-                Action("Through ${w.displayName}") {
-                    asking = null
-                    actions.tunnels.start(p, system, via = w.id)
-                }
-            }
-        }
-        if (runs || status?.phase == Phase.ERROR) state(status, now, hasTraffic, via?.displayName).let { (text, color) -> Note(text, color) }
-        if (runs && problem != null) Note(problem, Status.Bad)
-        if (test is TestResult.Failed) Note(test.message, Status.Bad)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val port = status?.proxyPort ?: 0
-            if (runs && port > 0) Action("Copy 127.0.0.1:$port") {
-                copy("socks5h://127.0.0.1:$port")
-                actions.say("Copied. For Terminal: export ALL_PROXY=socks5h://127.0.0.1:$port")
-            }
-            if (Tunnels.supported(p)) Action("Edit") { actions.edit(p) }
-            if (!p.isKeyhan) Action("Copy link") {
-                copy(ShareLinks.encode(p))
-                actions.say("Copied. The link has the password or key in it, so send it only to people you trust")
-            }
-            if (!runs) Action(if (sure) "Really delete?" else "Delete", color = if (sure) Status.Bad else muted) {
-                if (sure) actions.save { Store.delete(p.id) } else sure = true
-            }
+            MenuOf({ choices(p, host, actions, runs) }) { open -> IconAction(TnIcons.More, "More", onClick = open) }
         }
     }
 }
 
-@Composable
-private fun state(s: TunnelStatus?, now: Long, hasTraffic: Boolean, via: String?): Pair<String, androidx.compose.ui.graphics.Color> = when (s?.phase) {
-    Phase.CONNECTED -> listOfNotNull(
-        (if (hasTraffic) "This Mac is connected" else "Connected as a proxy") + if (via != null) " through $via" else "",
-        ((now - s.since) / 1000).coerceAtLeast(0).let { "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) },
-        "↑ ${formatBytes(s.sent)}  ↓ ${formatBytes(s.received)}",
-        if (s.latencyMs >= 0) "${s.latencyMs} ms" else null,
-    ).joinToString("  ·  ") to Status.Good
-    Phase.RECONNECTING -> "Trying again in ${((s.nextRetryAt - now) / 1000).coerceAtLeast(0)} s. ${s.lastError}" to Status.Warn
-    Phase.ERROR -> s.message to MaterialTheme.colorScheme.error
-    else -> (s?.message?.ifBlank { null } ?: "Connecting") + "…" to Status.Warn
-}
-
-/** The form for a connection. */
-@Composable
-fun Editor(saved: Profile, actions: Actions, onClose: () -> Unit) {
-    if (saved.isKeyhan) return KeyhanEditor(saved, actions, onClose)
-    var p by remember { mutableStateOf(saved) }
-    var port by remember { mutableStateOf(saved.port.toString()) }
-    var proxyPort by remember { mutableStateOf(if (saved.proxyPort > 0) saved.proxyPort.toString() else "") }
-    var problem by remember { mutableStateOf("") }
-
-    /** The connection as typed, or null with [problem] set. */
-    fun checked(): Profile? {
-        problem = ""
-        val own = if (proxyPort.isBlank()) 0 else proxyPort.trim().toIntOrNull()?.takeIf { it in 1024..65535 }
-        if (own == null) problem = "The proxy port is a number from 1024 to 65535"
-        if (p.isXray) {
-            val node = try {
-                XrayLinks.parse(p.xrayLink.trim())
-            } catch (e: BadLinkException) {
-                problem = e.message ?: "The link could not be read"
-                return null
-            }
-            return p.copy(xrayLink = p.xrayLink.trim(), host = node.host, port = node.port, name = p.name.trim().ifEmpty { node.name.ifBlank { node.host } }, proxyPort = own ?: return null)
-        }
-        val number = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
-        problem = when {
-            p.host.isBlank() -> "Enter the server's address"
-            number == null -> "The port is a number from 1 to 65535"
-            p.username.isBlank() -> "Enter the username"
-            p.authType == AuthType.KEY && p.privateKey.isBlank() -> "Paste the private key"
-            else -> problem
-        }
-        return if (problem.isEmpty()) p.copy(host = p.host.trim(), port = number!!, username = p.username.trim(), name = p.name.trim(), proxyPort = own!!) else null
-    }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Heading(if (p.isXray) "V2Ray connection" else "SSH connection")
-        Panel {
-            Field("Name", p.name, { p = p.copy(name = it) }, hint = "Optional")
-            if (p.isXray) Field("Link", p.xrayLink, { p = p.copy(xrayLink = it) }, hint = "vless://, vmess://, trojan:// or ss://", lines = 6)
-            else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Field("Server", p.host, { p = p.copy(host = it) }, Modifier.weight(3f), hint = "Name or address")
-                    Field("Port", port, { port = it }, Modifier.weight(1f))
-                }
-                Field("Username", p.username, { p = p.copy(username = it) })
-                Choice(listOf(AuthType.PASSWORD to "Password", AuthType.KEY to "Private key"), p.authType) { p = p.copy(authType = it) }
-                if (p.authType == AuthType.PASSWORD) Field("Password", p.password, { p = p.copy(password = it) }, secret = true)
-                else {
-                    Field("Private key", p.privateKey, { p = p.copy(privateKey = it) }, hint = "-----BEGIN OPENSSH PRIVATE KEY-----", lines = 8)
-                    Field("Its passphrase", p.passphrase, { p = p.copy(passphrase = it) }, hint = "Only if it has one", secret = true)
-                }
-            }
-            Field("Port of its SOCKS5 proxy on this Mac", proxyPort, { proxyPort = it }, hint = "Any free one")
-        }
-        if (problem.isNotEmpty()) Note(problem, MaterialTheme.colorScheme.error)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Action("Save", strong = true) {
-                val done = checked() ?: return@Action
-                actions.save {
-                    Store.upsert(done)
-                    // Running already: with the new settings from now on.
-                    if (done.id in Store.vault.value.running) actions.tunnels.restart(done.id)
-                    onClose()
-                }
-            }
-            Action("Cancel", onClick = onClose)
-        }
-    }
+/** All that can be done with a connection. */
+fun choices(p: Profile, host: MacHost, actions: Actions, runs: Boolean, details: Boolean = true): List<MenuChoice?> {
+    val can = runnable(p, host)
+    val hasMac = Store.vault.value.vpnEntry?.id == p.id
+    return listOfNotNull(
+        if (can && !runs) MenuChoice("Start as a proxy only", "Nothing changes on this Mac", TnIcons.Servers) { actions.start(p, system = false) } else null,
+        if (can && runs && !hasMac) MenuChoice("Use for this Mac", "All traffic goes through it", TnIcons.Laptop) { actions.start(p, system = true) } else null,
+        if (runs) MenuChoice("Reconnect", icon = TnIcons.Refresh) { actions.tunnels.kick(p.id) } else null,
+        if (can && !p.isKeyhan) MenuChoice("Test", icon = TnIcons.Pulse) { ConnectionTests.runFor(listOf(p)) } else null,
+    ) + null + listOfNotNull(
+        if (details) MenuChoice("Details", icon = TnIcons.Logs) { actions.open(Over.Details(p.id)) } else null,
+        MenuChoice("Edit", icon = TnIcons.Edit) { actions.edit(p) },
+        if (p.isKeyhan) null else MenuChoice("Duplicate", icon = TnIcons.Copy) {
+            actions.save { Store.upsert(p.copy(id = newId(), name = "${p.displayName} copy", active = false, proxyPort = 0, subId = "")) }
+        },
+        if (p.isKeyhan) null else MenuChoice("Copy Tunely link", "Has the password or key in it", TnIcons.Export) {
+            actions.copy(ShareLinks.encode(p), "Copied. Send it only to people you trust: the password or key is in it")
+        },
+        if (p.isXray) MenuChoice("Copy V2Ray link", "For other V2Ray programs", TnIcons.Export) { actions.copy(p.xrayLink) } else null,
+    ) + null + MenuChoice("Delete", icon = TnIcons.Trash, color = androidx.compose.ui.graphics.Color(0xFFEF4444)) { actions.delete(p) }
 }

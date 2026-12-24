@@ -1,35 +1,55 @@
 package app.tunely.mac.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -38,42 +58,50 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import app.tunely.ui.TnIcons
 
 /*
- * The look of the Android app (app/…/ui/Theme.kt and Kit.kt), for a window: no borders, faint fills
- * of the accent, small light type, and a dot of color for the state.
+ * The look of the Mac app: a sidebar and a page of cards with hairline edges, small type, one accent.
+ * The colors are those of the Android app (app/…/ui/Theme.kt).
  */
 
 /** Colors for a state, bright enough to read on either background. */
 object Status {
-    val Good: Color @Composable get() = pick(0xFF15803D, 0xFF4ADE80)
+    val Good: Color @Composable get() = pick(0xFF0F8A4B, 0xFF34D399)
     val Warn: Color @Composable get() = pick(0xFFB45309, 0xFFFBBF24)
     val Bad: Color @Composable get() = MaterialTheme.colorScheme.error
-    val Off = Color(0xFF9CA3AF)
+    val Off: Color @Composable get() = pick(0xFF94A3B8, 0xFF64748B)
 
     @Composable
-    private fun pick(light: Long, dark: Long) = Color(if (MaterialTheme.colorScheme.background.luminance() > 0.5f) light else dark)
+    private fun pick(light: Long, dark: Long) = Color(if (isLight) light else dark)
 }
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF0E7490), onPrimary = Color.White,
-    background = Color(0xFFF5F6F8), onBackground = Color(0xFF111827),
-    surface = Color.White, onSurface = Color(0xFF111827), onSurfaceVariant = Color(0xFF4B5563),
-    surfaceContainerHigh = Color.White, error = Color(0xFFDC2626),
+    primary = Color(0xFF0E7490), onPrimary = Color.White, secondary = Color(0xFF0891B2),
+    background = Color(0xFFF5F7F9), onBackground = Color(0xFF0F1720),
+    surface = Color.White, onSurface = Color(0xFF0F1720), onSurfaceVariant = Color(0xFF5B6773),
+    surfaceVariant = Color(0xFFE9EDF1), surfaceContainer = Color.White, surfaceContainerHigh = Color.White, error = Color(0xFFDC2626),
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF67E8F9), onPrimary = Color(0xFF083344),
-    background = Color(0xFF0B0F14), onBackground = Color(0xFFE5E7EB),
-    surface = Color(0xFF141A21), onSurface = Color(0xFFE5E7EB), onSurfaceVariant = Color(0xFF9CA3AF),
-    surfaceContainerHigh = Color(0xFF1A222B), error = Color(0xFFF87171),
+    primary = Color(0xFF67E8F9), onPrimary = Color(0xFF06272E), secondary = Color(0xFF22D3EE),
+    background = Color(0xFF0B1016), onBackground = Color(0xFFE6EBF0),
+    surface = Color(0xFF131A22), onSurface = Color(0xFFE6EBF0), onSurfaceVariant = Color(0xFF8E9BA8),
+    surfaceVariant = Color(0xFF0E141B), surfaceContainer = Color(0xFF18212B), surfaceContainerHigh = Color(0xFF18212B), error = Color(0xFFF87171),
 )
 
 /** [mode] is 0 for the Mac's own, 1 for light, 2 for dark. */
@@ -81,44 +109,203 @@ private val Dark = darkColorScheme(
 fun Look(mode: Int, content: @Composable () -> Unit) {
     val dark = if (mode == 0) isSystemInDarkTheme() else mode == 2
     val body = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
-    MaterialTheme(if (dark) Dark else Light, typography = Typography(bodyLarge = body, bodyMedium = body, headlineSmall = body.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium))) {
+    MaterialTheme(if (dark) Dark else Light, typography = Typography(bodyLarge = body, bodyMedium = body, headlineSmall = body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))) {
         Surface(color = MaterialTheme.colorScheme.background, content = content)
     }
 }
 
+val isLight: Boolean @Composable get() = MaterialTheme.colorScheme.background.luminance() > 0.5f
 val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-private val accent: Color @Composable get() = MaterialTheme.colorScheme.primary
+val accent: Color @Composable get() = MaterialTheme.colorScheme.primary
 
+/** Edges of cards, and lines between rows. */
+val hairline: Color @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isLight) 0.09f else 0.07f)
+
+/** Fields, tracks and quiet buttons on a card. */
+val inset: Color @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isLight) 0.05f else 0.06f)
+
+val Mono: FontFamily = FontFamily.Monospace
+
+// ---- Pages ----
+
+/** A page: its title and buttons stay, the rest scrolls unless it is a list of its own ([scroll] false). */
 @Composable
-fun Panel(modifier: Modifier = Modifier, active: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun PageFrame(
+    title: String,
+    subtitle: String = "",
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    scroll: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 30.dp, bottom = 16.dp).heightIn(min = 36.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (onBack != null) IconAction(TnIcons.Back, "Back", onClick = onBack)
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotEmpty()) Note(subtitle)
+            }
+            actions()
+        }
+        Column(
+            Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 28.dp)
+                .then(if (scroll) Modifier.padding(bottom = 28.dp) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+/** A card. With [onClick], all of it is a button. */
+@Composable
+fun Panel(
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    padding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val touch = remember { MutableInteractionSource() }
+    val over by touch.collectIsHoveredAsState()
     Column(
-        modifier.fillMaxWidth().background(accent.copy(alpha = if (active) 0.14f else 0.06f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.fillMaxWidth().clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .background(if (active) accent.copy(alpha = 0.07f) else if (over && onClick != null) inset.copy(alpha = 0.03f) else Color.Transparent)
+            .border(1.dp, if (active) accent.copy(alpha = 0.35f) else hairline, shape)
+            .then(if (onClick != null) Modifier.clickable(touch, null, onClick = onClick) else Modifier)
+            .padding(padding),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
     )
 }
 
+/** Rows in one card, with lines between them. */
 @Composable
-fun Note(text: String, color: Color = muted) = Text(text, fontSize = 11.5.sp, lineHeight = 16.sp, color = color)
+fun Rows(vararg rows: @Composable () -> Unit) {
+    Panel(padding = PaddingValues(0.dp)) {
+        Column {
+            rows.forEachIndexed { i, row ->
+                if (i > 0) Line()
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) { row() }
+            }
+        }
+    }
+}
 
 @Composable
-fun Heading(text: String) = Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+fun Line() = Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
 
 @Composable
-fun Dot(color: Color) = Box(Modifier.size(8.dp).background(color, CircleShape))
+fun Note(text: String, color: Color = muted, lines: Int = Int.MAX_VALUE) =
+    Text(text, fontSize = 12.sp, lineHeight = 16.5.sp, color = color, maxLines = lines, overflow = TextOverflow.Ellipsis)
+
+@Composable
+fun Heading(text: String) = Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+
+/** Over a group of cards. */
+@Composable
+fun Caption(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier.padding(top = 8.dp), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = muted)
+
+@Composable
+fun Dot(color: Color, size: Dp = 8.dp) = Box(Modifier.size(size).background(color, CircleShape))
+
+/** A short label on a tint of [color]. */
+@Composable
+fun Tag(text: String, color: Color = muted) = Text(
+    text,
+    Modifier.background(color.copy(alpha = 0.13f), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+    fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+)
+
+/** Something the user should know, on a tint of [color]. */
+@Composable
+fun Banner(text: String, color: Color, action: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().background(color.copy(alpha = 0.11f), RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(text, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 17.sp, color = color)
+        action?.invoke()
+    }
+}
+
+// ---- Buttons ----
 
 /** [strong] is for the one thing most people come to a place for. */
 @Composable
-fun Action(text: String, strong: Boolean = false, enabled: Boolean = true, color: Color = accent, onClick: () -> Unit) {
-    Box(
-        Modifier.height(28.dp).alpha(if (enabled) 1f else 0.45f).clip(RoundedCornerShape(8.dp))
-            .background(if (strong) accent else color.copy(alpha = 0.10f))
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
+fun Action(text: String, strong: Boolean = false, enabled: Boolean = true, color: Color = MaterialTheme.colorScheme.onSurface, icon: ImageVector? = null, onClick: () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    val over by touch.collectIsHoveredAsState()
+    val ink = if (strong) MaterialTheme.colorScheme.onPrimary else color
+    val fill = when {
+        strong -> if (over) accent.copy(alpha = 0.88f) else accent
+        else -> color.copy(alpha = if (over) 0.13f else 0.075f)
+    }
+    Row(
+        Modifier.height(30.dp).alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(8.dp)).background(fill)
+            .clickable(touch, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, color = if (strong) MaterialTheme.colorScheme.onPrimary else color)
+        if (icon != null) Icon(icon, null, Modifier.size(15.dp), tint = ink)
+        Text(text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, color = ink)
     }
 }
+
+@Composable
+fun IconAction(icon: ImageVector, what: String, color: Color = muted, enabled: Boolean = true, onClick: () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    val over by touch.collectIsHoveredAsState()
+    Box(
+        Modifier.size(30.dp).alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(8.dp)).background(if (over) inset else Color.Transparent)
+            .semantics { contentDescription = what }.clickable(touch, null, enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(17.dp), tint = color) }
+}
+
+class MenuChoice(val text: String, val note: String = "", val icon: ImageVector? = null, val color: Color = Color.Unspecified, val chosen: Boolean = false, val enabled: Boolean = true, val onClick: () -> Unit)
+
+/** What [anchor] shows, and a menu of [choices] under it. Null in the list is a line. */
+@Composable
+fun MenuOf(choices: () -> List<MenuChoice?>, anchor: @Composable (open: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        anchor { open = true }
+        DropdownMenu(open, { open = false }, Modifier.widthIn(min = 200.dp, max = 380.dp).heightIn(max = 420.dp)) {
+            if (open) choices().forEach { c ->
+                if (c == null) {
+                    Box(Modifier.padding(vertical = 4.dp)) { Line() }
+                    return@forEach
+                }
+                val touch = remember { MutableInteractionSource() }
+                val over by touch.collectIsHoveredAsState()
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(7.dp)).background(if (over) inset else Color.Transparent)
+                        .clickable(touch, null, enabled = c.enabled) {
+                            open = false
+                            c.onClick()
+                        }.padding(horizontal = 10.dp, vertical = 7.dp).alpha(if (c.enabled) 1f else 0.45f),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val ink = if (c.color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else c.color
+                    if (c.icon != null) Icon(c.icon, null, Modifier.size(16.dp), tint = if (c.color == Color.Unspecified) muted else c.color)
+                    Column(Modifier.weight(1f)) {
+                        Text(c.text, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (c.note.isNotEmpty()) Note(c.note, lines = 1)
+                    }
+                    if (c.chosen) Icon(TnIcons.Check, null, Modifier.size(15.dp), tint = accent)
+                }
+            }
+        }
+    }
+}
+
+// ---- Forms ----
 
 @Composable
 fun Field(
@@ -129,24 +316,37 @@ fun Field(
     hint: String = "",
     secret: Boolean = false,
     lines: Int = 1,
+    icon: ImageVector? = null,
+    mono: Boolean = lines > 1,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Note(label)
-        val style = TextStyle(fontSize = 13.sp, color = LocalContentColor.current, fontFamily = if (lines > 1) FontFamily.Monospace else FontFamily.Default)
+    var shown by remember { mutableStateOf(false) }
+    val touch = remember { MutableInteractionSource() }
+    val focused by touch.collectIsFocusedAsState()
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (label.isNotEmpty()) Text(label, fontSize = 12.sp, lineHeight = 16.sp, color = muted)
+        val style = TextStyle(fontSize = if (mono) 12.sp else 13.sp, lineHeight = 18.sp, color = LocalContentColor.current, fontFamily = if (mono) Mono else FontFamily.Default)
         BasicTextField(
             value, onChange,
             singleLine = lines == 1,
             textStyle = style,
+            interactionSource = touch,
             cursorBrush = SolidColor(accent),
-            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            visualTransformation = if (secret && !shown) PasswordVisualTransformation() else VisualTransformation.None,
             decorationBox = { inner ->
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 34.dp, max = if (lines == 1) 34.dp else (lines * 18).dp)
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                val shape = RoundedCornerShape(8.dp)
+                Row(
+                    Modifier.fillMaxWidth().then(if (lines == 1) Modifier.height(34.dp) else Modifier.heightIn(min = (lines * 18 + 18).dp, max = 320.dp))
+                        .background(inset, shape).border(1.dp, if (focused) accent.copy(alpha = 0.6f) else Color.Transparent, shape)
+                        .padding(horizontal = 10.dp, vertical = if (lines == 1) 0.dp else 8.dp),
+                    verticalAlignment = if (lines == 1) Alignment.CenterVertically else Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (value.isEmpty()) Text(hint, style = style, color = muted.copy(alpha = 0.7f))
-                    inner()
+                    if (icon != null) Icon(icon, null, Modifier.size(15.dp), tint = muted)
+                    Box(Modifier.weight(1f)) {
+                        if (value.isEmpty()) Text(hint, style = style, color = muted.copy(alpha = 0.65f))
+                        inner()
+                    }
+                    if (secret && value.isNotEmpty()) Text(if (shown) "Hide" else "Show", Modifier.clickable { shown = !shown }, fontSize = 11.5.sp, color = accent)
                 }
             },
         )
@@ -156,27 +356,87 @@ fun Field(
 /** A few choices side by side. */
 @Composable
 fun <T> Choice(options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) {
-    Row(Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(8.dp)).padding(2.dp)) {
+    Row(Modifier.background(inset, RoundedCornerShape(8.dp)).padding(2.dp)) {
         options.forEach { (value, text) ->
             val on = value == chosen
             Box(
-                Modifier.height(26.dp).clip(RoundedCornerShape(6.dp)).background(if (on) accent.copy(alpha = 0.18f) else Color.Transparent)
-                    .clickable { onChoose(value) }.padding(horizontal = 12.dp),
+                Modifier.height(26.dp).clip(RoundedCornerShape(6.dp))
+                    .background(if (!on) Color.Transparent else if (isLight) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                    .clickable(role = Role.RadioButton) { onChoose(value) }.padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(text, fontSize = 12.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal, color = if (on) accent else muted) }
+            ) { Text(text, fontSize = 12.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal, color = if (on) MaterialTheme.colorScheme.onSurface else muted) }
         }
     }
 }
 
 @Composable
-fun Toggle(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+fun Switch(on: Boolean, onChange: (Boolean) -> Unit) {
+    val track by animateColorAsState(if (on) (if (isLight) MaterialTheme.colorScheme.secondary else Color(0xFF0E8CA8)) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
+    val knob by animateDpAsState(if (on) 16.dp else 2.dp)
+    Box(Modifier.size(DpSize(36.dp, 22.dp)).background(track, CircleShape).toggleable(on, role = Role.Switch, onValueChange = onChange), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.offset(x = knob).size(18.dp).background(Color.White, CircleShape))
+    }
+}
+
+@Composable
+fun Toggle(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) = Setting(title, text) { Switch(on, onChange) }
+
+/** A title and what it means, with something to change it at the end. */
+@Composable
+fun Setting(title: String, text: String = "", color: Color = muted, end: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            if (text.isNotEmpty()) Note(text, color)
+        }
+        end()
+    }
+}
+
+/** One of several things to choose from, with a line about each. */
+@Composable
+fun Option(title: String, text: String, on: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(if (on) accent.copy(alpha = 0.09f) else inset).border(1.dp, if (on) accent.copy(alpha = 0.4f) else Color.Transparent, shape)
+            .clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(16.dp).border(1.5.dp, if (on) accent else muted.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) { if (on) Dot(accent) }
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium)
-            Note(text)
+            if (text.isNotEmpty()) Note(text)
         }
-        Switch(on, onChange, Modifier.scale(0.75f))
     }
+}
+
+/** A window over the window. */
+@Composable
+fun Sheet(title: String, onClose: () -> Unit, buttons: @Composable RowScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = onClose) { SheetCard(title, buttons, content) }
+}
+
+@Composable
+fun SheetCard(title: String, buttons: @Composable RowScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        Column(
+            Modifier.widthIn(min = 320.dp, max = 480.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, hairline, shape).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = buttons)
+        }
+    }
+}
+
+/** For [Modifier.hoverable] rows that show more while the pointer is on them. */
+@Composable
+fun rememberHover(): Pair<Modifier, Boolean> {
+    val touch = remember { MutableInteractionSource() }
+    val over by touch.collectIsHoveredAsState()
+    return Modifier.hoverable(touch) to over
 }
 
 /** Tunely's mark: two arches, one inside the other. */

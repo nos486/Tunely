@@ -35,6 +35,8 @@ import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.TunnelService
+import app.tunely.service.VpnTestResult
+import app.tunely.service.testVpn
 import app.tunely.tunnel.VpnConfigException
 import app.tunely.vpn.AppRouter
 import app.tunely.wireguard.WgConfig

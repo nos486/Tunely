@@ -277,7 +277,7 @@ fun ConnectionAppsSection(id: String, onClick: () -> Unit) {
 /** For the "Delete?" dialogs: what happens to the connection's apps and rules. Empty when it has none. */
 fun appsFreedNote(id: String): String {
     val n = Store.vault.value.appRoutes.appsOf(id).size
-    val rules = if (id in Store.vault.value.ruleConnections) " Its rules for sites are removed." else ""
+    val rules = if (id in Store.vault.value.ruleConnections) " Its rules for sites are removed, and lists of your own that use it are switched off." else ""
     return rules + when (n) {
         0 -> ""
         1 -> " The app that uses it goes back to the VPN's connection."

@@ -4,6 +4,7 @@ import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.TunnelRunner
+import app.tunely.vpn.DnsResolver
 import app.tunely.xray.freePort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.io.File
 import java.net.NetworkInterface
 
 /** Runs the connections, as TunnelService does on Android. Everything here happens in order, on [one]. */
@@ -26,7 +28,7 @@ class Tunnels(private val host: MacHost) {
     /** Each running connection's proxy port, kept while it stays in the chain. */
     private val ports = HashMap<String, Int>()
 
-    /** Running only for the sites that a rule gives them. */
+    /** Running only for the sites and apps that a rule gives them. */
     private var extras = emptySet<String>()
 
     /** Of those, the ones that hit an error only the user can fix. Not started again until something changes. */
@@ -35,13 +37,14 @@ class Tunnels(private val host: MacHost) {
     init {
         scope.launch(one) { watchNetwork() }
         scope.launch(one) {
-            Store.vault.map { it.rules }.distinctUntilChanged().drop(1).collect {
+            Store.vault.map { listOf(it.routing, it.appRoutes) }.distinctUntilChanged().drop(1).collect {
                 gaveUp.clear()
                 sync()
             }
         }
         scope.launch(one) {
-            Store.vault.map { listOf(it.bypassLan, it.ipv6, it.dns.route) }.distinctUntilChanged().drop(1).collect {
+            Store.vault.map { listOf(it.bypassLan, it.ipv6, it.effectiveDns, it.privateInVpn, it.appRoutes) }.distinctUntilChanged().drop(1).collect {
+                DnsResolver.clearCache()
                 if (runners.isNotEmpty()) host.openWayOut()
                 host.refreshVpn()
             }
@@ -78,6 +81,9 @@ class Tunnels(private val host: MacHost) {
         sync()
     }
 
+    /** Connects [id] again now, without waiting for its next try. */
+    fun kick(id: String) = act { runners[id]?.kick() }
+
     /** Stops [id] and what goes through it. */
     fun stop(id: String) = act {
         Store.removeFrom(id).forEach { rid ->
@@ -112,13 +118,13 @@ class Tunnels(private val host: MacHost) {
 
     /**
      * Makes the runners match what [Store] says should run: the connection with the Mac's traffic and
-     * those it goes through, the proxies next to it, and what the rules for sites need besides.
+     * those it goes through, the proxies next to it, and what the rules need besides.
      */
     private fun sync(): Unit = synchronized(runners) {
         Store.settle()
         val vault = Store.vault.value
         val running = vault.running
-        val forRules = vault.appConnections(apps = false).filter { id -> Store.profile(id)?.let(::supported) == true }.toSet()
+        val forRules = vault.appConnections(apps = host.wholeMac.value).filter { id -> Store.profile(id)?.let(::supported) == true }.toSet()
         if (forRules.isEmpty()) gaveUp.clear()
         if (running.isNotEmpty() || forRules.isNotEmpty()) host.openWayOut()
         // One that ran for a rule and is started by the user has to start again: it may go another way.
@@ -180,9 +186,12 @@ class Tunnels(private val host: MacHost) {
 
     companion object {
         private const val LOOK_MS = 4_000L
-        const val UNSUPPORTED = "Tunely for the Mac runs V2Ray, SSH and Keyhan connections so far"
+        const val UNSUPPORTED = "This build of Tunely runs only V2Ray, SSH and Keyhan connections"
 
         /** The others carry IP packets, which need a part of Tunely that is not built for the Mac yet. */
-        fun supported(p: Profile): Boolean = p.isXray || p.isSsh || p.isKeyhan
+        fun supported(p: Profile): Boolean = p.isXray || p.isSsh || p.isKeyhan || p.isPacketVpn && hasNetstack
+
+        /** Builds by hand may lack it. See app/build.gradle.kts. */
+        val hasNetstack: Boolean by lazy { File(System.getProperty("tunely.netstack").orEmpty()).isFile }
     }
 }

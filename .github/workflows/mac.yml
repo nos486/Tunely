@@ -34,8 +34,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      TUNELY_NETSTACK: 1
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: recursive
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -48,8 +52,16 @@ jobs:
         if: inputs.version == ''
         run: |
           bash -n mac/build.sh
-          curl -fsSL "$(grep -o 'https://api.adoptium.net[^"]*' mac/build.sh)" -o "$RUNNER_TEMP/jdk.tar.gz"
-          tar -tzf "$RUNNER_TEMP/jdk.tar.gz" | grep -E '^[^/]+/Contents/Home/bin/jpackage$'
+          eval "$(sed -n '/^java_from=(/,/^)/p' mac/build.sh)"
+          good=0
+          for url in "${java_from[@]}"; do
+            if curl -fsSL "$url" -o "$RUNNER_TEMP/jdk.tar.gz" && tar -tzf "$RUNNER_TEMP/jdk.tar.gz" | grep -E '^[^/]+/Contents/Home/bin/jpackage$'; then
+              good=$((good + 1))
+            else
+              echo "::warning::$url does not work now"
+            fi
+          done
+          [ $good -gt 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -69,8 +81,11 @@ jobs:
     env:
       TUNELY_BUILD: ${{ github.run_number }}
       TUNELY_VERSION: ${{ inputs.version }}
+      TUNELY_NETSTACK: 1
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: recursive
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -94,6 +109,7 @@ jobs:
           defaults read "$app/Contents/Info" CFBundleShortVersionString | grep -Fx "${TUNELY_VERSION:-0.0.$TUNELY_BUILD}"
           grep -F -- "-Dtunely.version=${TUNELY_VERSION:-test-$TUNELY_BUILD}" "$app/Contents/app/Tunely.cfg"
           "$(find "$app" -name xray -type f)" version
+          file "$(find "$app" -name libtunely-netstack.dylib)" | grep arm64
           keyhan=$(find "$app" -name keyhan-mac -type f)
           codesign --display --entitlements - "$keyhan" | grep -A2 com.apple.security.virtualization
           # GitHub's Macs can't start virtual machines, but it has to get as far as saying so.

@@ -9,11 +9,16 @@ For Macs with Apple silicon, macOS 13 or newer.
 
 ## What it does so far
 
-- V2Ray and SSH connections, and Keyhan. OpenVPN, WireGuard and the other packet protocols need `jni/netstack` built for the Mac first.
+- The same connections as the Android app: V2Ray, SSH, OpenVPN, WireGuard and AmneziaWG, AnyConnect, IKEv2, L2TP, SSTP and Keyhan.
 - **Connect this Mac** is a VPN for every program. macOS asks for an administrator's password the first time after Tunely opens. In Settings it can be the SOCKS proxy of macOS's network settings instead, which only some programs follow, but needs no password.
 - **Proxy only** changes nothing on the Mac. Point a program at the address shown.
 - Any number of proxies run next to each other and next to the VPN, each connecting directly. If something runs already, Tunely asks whether the next one goes directly or through it, so connections can still be stacked. Keyhan always goes directly.
-- V2Ray subscriptions, and rules for the sites of countries and services.
+- V2Ray subscriptions, and the Android app's rules: IP ranges and sites of your own, countries and services go through the VPN, through a connection of their own or direct. **Everything without a rule** can go direct too.
+- Rules for apps: each through a connection of its own, through the VPN or direct. They need the VPN, not the proxy settings.
+- SSH with keys, port forwards and jump hosts.
+- DNS at the far end, or your own servers over plain DNS, DoH or DoT.
+- The address that sites see, the traffic, and a log for each connection.
+- Tunely can open with the Mac, in the menu bar only.
 
 ## How the VPN works
 
@@ -23,7 +28,13 @@ Apple keeps its VPN interface for apps signed with a paid account. Tunely makes 
 programs → utun (Xray, as root) → DnsFront (rules, DNS) → the connection's proxy → Outside (Xray tied to the network card) → server
 ```
 
-`app/src/main/resources/vpn.sh` is the only part that runs as root. It starts Xray with a config of its own, sets the DNS server, takes a few known words from a pipe, and puts everything back when Tunely ends, also after a crash. The VPN takes Tunely's own traffic too, so its connections leave through `Outside.kt`.
+Xray knows which program each connection comes from. Those of an app with a rule reach `DnsFront` with a login whose name says which rule it is, and `DnsFront` picks the proxy.
+
+`app/src/main/resources/vpn.sh` is the only part that runs as root. It starts Xray with a config of its own, sets the DNS server, takes a few known words and the paths of apps from a pipe, and puts everything back when Tunely ends, also after a crash. The VPN takes Tunely's own traffic too, so its connections leave through `Outside.kt`.
+
+## OpenVPN, WireGuard and the others
+
+These carry IP packets. `app/src/main/jni/netstack`, the same C code as in the Android app, turns them into a SOCKS proxy like those of the other connections. The build makes it into `libtunely-netstack.dylib`, with Apple's compiler and the submodule `hev-socks5-tunnel`. Without those the app is built without these protocols. `kqueue.h` stands in for Linux's epoll there. To try that on Linux, with `libkqueue-dev`: `TUNELY_KQUEUE=1 app/src/main/jni/netstack/build.sh <file>`.
 
 ## How Keyhan works
 
@@ -41,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/nos486/tunely/main/mac/build.sh | b
 
 Its downloads stay in `~/Library/Caches/TunelyBuild`, which can be deleted afterwards.
 
-For development, with a JDK 21:
+For development, with a JDK 21 and `git submodule update --init --recursive`:
 
 ```
 ./gradlew :mac:test          # also on Linux; draws every page into mac/app/build/screens

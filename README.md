@@ -42,7 +42,7 @@ Paths are under `core/src/main/java/app/tunely/` or, marked *app*, under `app/sr
 | VPN engine | *app* `vpn/TunelyVpnService.kt`, `jni/hev-socks5-tunnel` | Opens the Android VPN and turns its packets into SOCKS5 connections |
 | Traffic router | `vpn/DnsFront.kt`, *app* `vpn/AppRouter.kt`, `jni/tunely-flows.c` | Finds the app behind each connection and picks its path |
 | DNS | `vpn/DnsResolver.kt` | Plain DNS, DoH and DoT, with a cache |
-| Rules for sites | `data/SiteRules.kt`, `geo/GeoRules.kt`, `geo/GeoDat.kt` | Decides where a country's or service's sites go; reads and updates the lists |
+| Rules | `data/OwnRule.kt`, `geo/OwnRules.kt`, `data/SiteRules.kt`, `geo/GeoRules.kt`, `geo/GeoDat.kt` | Decides where your own lists of sites and IP ranges, and a country's or service's sites go; reads and updates the lists |
 | Keeping connections up | `service/TunnelRunner.kt`, *app* `service/TunnelService.kt` | Runs the chain, watches each connection and reconnects it |
 | Protocols | `service/Link.kt`, `ssh/`, `xray/`, *app* `keyhan/` | One `Link` for each kind of connection |
 | VPN protocols | `openvpn/`, `wireguard/`, `anyconnect/`, `ikev2/`, `l2tp/`, `sstp/`, with `ipsec/` and `ppp/` | Written in Kotlin. Each one is a `PacketClient` that signs in and carries IP packets |
@@ -136,7 +136,8 @@ For example: SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2R
 | | Default | What it does |
 | --- | --- | --- |
 | **Connection per app** | Off until you choose an app | Chosen apps use a connection of their own, or go direct. Android 10 or newer |
-| **Rules for sites** | Iran goes direct | Sites of a country, or a service such as Google or Instagram, go direct or through a connection of their own |
+| **Rules** | Iran goes direct | IP ranges and sites that you list, sites of a country, or a service such as Google or Instagram, go direct or through a connection of their own |
+| **Everything without a rule** | Uses the VPN | Or goes direct, so that only what you list uses the VPN |
 | **Local network direct** | On | Devices at home are reached directly, never through the chain |
 | **DNS server** | Far end of the chain | Or your own servers, over plain DNS, DoH or DoT |
 | **IPv6** | Off | Servers are reached over IPv4, and apps are told at once to use IPv4 |
@@ -150,18 +151,19 @@ Choose apps in **menu → Connection per app**, or in a connection's settings un
 - These connections run next to the chain, each connecting directly, and start and stop with the VPN.
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.
 - If an app's connection is down, its traffic is refused rather than sent another way.
-- DNS, the rules for sites and "Local network direct" apply to all apps in the VPN alike, except those using Keyhan.
+- DNS, the rules and "Local network direct" apply to all apps in the VPN alike, except those using Keyhan.
 
 </details>
 
 <details>
-<summary><b>Rules for sites</b></summary>
+<summary><b>Rules</b></summary>
 <br>
 
-**Menu → Rules for sites.** Pick a country or a service, then where its sites go while the VPN is on: **direct**, the **VPN connection**, or **a connection of its own**. The one rule there from the start sends Iran direct; change it or remove it like any other.
+**Menu → Rules.** Add a list of your own, with IP addresses, ranges such as `10.20.0.0/16` and sites such as `company.com`, or pick a country or a service. Then choose where it goes while the VPN is on: **direct**, the **VPN connection**, or **a connection of its own**. The one rule there from the start sends Iran direct; change it or remove it like any other.
 
 - A rule's connection starts and stops with the VPN and runs next to the chain, connecting directly. If it is down, its sites are refused rather than sent another way.
-- If two rules match, a service wins over a country, and the narrower service wins (YouTube over Google).
+- If two rules match, your own lists win over the others, and in them the narrowest range or longest name. A service wins over a country, and the narrower service wins (YouTube over Google).
+- A list with IP ranges also holds for sites whose address is in them. A range of a local network, such as `192.168.5.0/24`, can go through a VPN too: that is how to reach a company's network.
 - Iran, China and Russia have lists of their sites. Other countries are known by their domain ending, such as `.tr`, and by address. Addresses are only known when the DNS server is one of your own, so with DNS at the far end, their sites under names like `.com` are missed.
 - Iran's list ships with the app. The others are downloaded when you add the rule. All update weekly by themselves, through the running chain if there is one.
 

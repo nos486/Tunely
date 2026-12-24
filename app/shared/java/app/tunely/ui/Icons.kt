@@ -118,6 +118,36 @@ object TnIcons {
 
     val Check by lazy { icon("check") { poly(5f, 12.5f, 10f, 17.5f, 19f, 7f) } }
 
+    val Home by lazy { icon("home") { poly(4f, 11f, 12f, 4.5f, 20f, 11f); poly(6f, 9.5f, 6f, 19.5f, 18f, 19.5f, 18f, 9.5f) } }
+
+    /** Connections: two servers, one over the other. */
+    val Servers by lazy {
+        icon("servers") {
+            poly(4.5f, 5f, 19.5f, 5f, 19.5f, 11f, 4.5f, 11f, closed = true)
+            poly(4.5f, 13.5f, 19.5f, 13.5f, 19.5f, 19.5f, 4.5f, 19.5f, closed = true)
+            line(8f, 8f, 8.6f, 8f); line(8f, 16.5f, 8.6f, 16.5f)
+        }
+    }
+
+    /** Rules: a way that splits in two. */
+    val Route by lazy {
+        icon("route") {
+            line(4f, 12f, 9f, 12f)
+            poly(18.5f, 6f, 13f, 6f, 9f, 12f, 13f, 18f, 18.5f, 18f)
+            poly(16f, 3.5f, 18.5f, 6f, 16f, 8.5f); poly(16f, 15.5f, 18.5f, 18f, 16f, 20.5f)
+        }
+    }
+
+    val Copy by lazy { icon("copy") { poly(8.5f, 8.5f, 19.5f, 8.5f, 19.5f, 19.5f, 8.5f, 19.5f, closed = true); poly(5.5f, 15f, 4.5f, 15f, 4.5f, 4.5f, 15f, 4.5f, 15f, 5.5f) } }
+
+    /** More: three dots in a row. */
+    val More by lazy { icon("more") { circle(5.5f, 12f, 0.6f); circle(12f, 12f, 0.6f); circle(18.5f, 12f, 0.6f) } }
+
+    val Laptop by lazy { icon("laptop") { poly(5.5f, 5.5f, 18.5f, 5.5f, 18.5f, 15f, 5.5f, 15f, closed = true); line(3f, 18.5f, 21f, 18.5f) } }
+    val ArrowDown by lazy { icon("arrow-down") { line(12f, 5f, 12f, 19f); poly(6.5f, 13.5f, 12f, 19f, 17.5f, 13.5f) } }
+    val ArrowUp by lazy { icon("arrow-up") { line(12f, 5f, 12f, 19f); poly(6.5f, 10.5f, 12f, 5f, 17.5f, 10.5f) } }
+    val Paste by lazy { icon("paste") { poly(8.5f, 5.5f, 5.5f, 5.5f, 5.5f, 20f, 18.5f, 20f, 18.5f, 5.5f, 15.5f, 5.5f); poly(8.5f, 4f, 15.5f, 4f, 15.5f, 7f, 8.5f, 7f, closed = true) } }
+
     val Search by lazy { icon("search") { circle(11f, 11f, 6f); line(15.5f, 15.5f, 19.5f, 19.5f) } }
 
     private fun icon(name: String, block: PathBuilder.() -> Unit): ImageVector =

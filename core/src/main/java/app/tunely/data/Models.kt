@@ -230,6 +230,10 @@ data class Vault(
      * or [SiteRules.VPN]. Null until the user changes a rule; read [rules] instead.
      */
     val siteRules: Map<String, String>? = null,
+    /** Rules for addresses and sites that the user typed in. They come before [rules]. */
+    val ownRules: List<OwnRule> = emptyList(),
+    /** What no rule is about goes direct, so only what a rule sends into the VPN uses it. */
+    val restDirect: Boolean = false,
     /** While the VPN is on, local networks (10.x, 172.16-31.x, 192.168.x, link-local, multicast) stay out of it. */
     val bypassLan: Boolean = true,
     /** V2Ray subscription links. Only the servers picked from them are on the home screen. */
@@ -247,7 +251,31 @@ data class Vault(
     val rules: Map<String, String> get() = siteRules ?: if (bypassIran) SiteRules.DEFAULT else emptyMap()
 
     /** The connections chosen for at least one rule. */
-    val ruleConnections: List<String> get() = rules.values.filter { it != AppRoutes.DIRECT && it != SiteRules.VPN }.distinct()
+    val ruleConnections: List<String>
+        get() = (ownRules.filter { it.on }.map { it.target } + rules.values).filter { it != AppRoutes.DIRECT && it != SiteRules.VPN }.distinct()
+
+    /** Something decides where traffic goes, so all of it has to be looked at. */
+    val hasRules: Boolean get() = rules.isNotEmpty() || ownRules.any { it.on } || restDirect
+
+    /** All that [hasRules] is about, to notice a change in it. */
+    val routing: List<Any> get() = listOf(rules, ownRules, restDirect)
+
+    /**
+     * Private addresses have to go into the VPN, instead of staying on the local network, because some
+     * of them belong to a company behind one of the connections.
+     */
+    val privateInVpn: Boolean
+        get() = keyhanInVpn || ownRules.any { r ->
+            r.on && r.target != AppRoutes.DIRECT && (r.target == SiteRules.VPN || shownProfiles.any { it.id == r.target }) && r.sites.any(SiteText::isPrivate)
+        }
+
+    /** See [Store.effectiveDns]. */
+    val effectiveDns: DnsSettings
+        get() = chain.lastOrNull()?.takeIf { it.vpn }?.let { e -> profiles.firstOrNull { it.id == e.id }?.dns } ?: dns
+
+    /** With [rule] added, or in the place of the one it was made from. */
+    fun withOwnRule(rule: OwnRule): Vault =
+        copy(ownRules = if (ownRules.any { it.id == rule.id }) ownRules.map { if (it.id == rule.id) rule else it } else ownRules + rule)
 
     /** [key]'s traffic goes to [target] from now on; null removes the rule. */
     fun withRule(key: String, target: String?): Vault = copy(siteRules = if (target == null) rules - key else rules + (key to target))
@@ -337,7 +365,8 @@ data class Vault(
      */
     fun appConnections(apps: Boolean = true): List<String> {
         if (chain.lastOrNull()?.vpn != true) return emptyList()
-        val wanted = (if (apps) appRoutes.connections else emptyList()) + ruleConnections
+        val shown = shownProfiles.map { it.id }.toSet()
+        val wanted = (if (apps) appRoutes.connections else emptyList()) + ruleConnections.filter { it in shown }
         return wanted.distinct().filter { id -> id !in paused && id !in running && profiles.any { it.id == id } }
     }
 
@@ -356,13 +385,16 @@ data class Vault(
 /** Which connection each app uses while the VPN is on. */
 @Serializable
 data class AppRoutes(
-    /** Package name → the id of its connection, or [DIRECT]. Apps not listed use the VPN's connection. */
+    /**
+     * Package name, or on a Mac the app's path → the id of its connection, or [DIRECT]. Apps not listed use
+     * the VPN's connection. On a Mac, [SiteRules.VPN] does that too when all without a rule goes direct.
+     */
     val apps: Map<String, String> = emptyMap(),
     /** Apps not listed stay out of the VPN. Only counts once some app has a connection; see [onlyListed]. */
     val othersDirect: Boolean = false,
 ) {
     /** The connections chosen for at least one app. */
-    val connections: List<String> get() = apps.values.filter { it != DIRECT }.distinct()
+    val connections: List<String> get() = apps.values.filter { it != DIRECT && it != SiteRules.VPN }.distinct()
 
     /** True when only apps with a connection use the VPN. With none, that would leave nothing in it. */
     val onlyListed: Boolean get() = othersDirect && connections.isNotEmpty()

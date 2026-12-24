@@ -48,6 +48,7 @@ import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
 import app.tunely.data.ShareLinks
 import app.tunely.data.Store
+import app.tunely.data.Vault
 import app.tunely.keyhan.KeyhanSupport
 import app.tunely.service.TunnelService
 import app.tunely.update.UpdateController
@@ -127,7 +128,7 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit, onRules: () -> Unit, o
                 ) { Store.setIpv6(it) }
             }
 
-            RoutingSection(lan = dns.bypassLan, rules = dns.rules, onRules = onRules)
+            RoutingSection(dns, onRules = onRules)
 
             if (KeyhanSupport.built) KeyhanSection(dns.keyhanOn, onKeyhan)
 
@@ -215,16 +216,16 @@ private fun KeyhanSection(on: Boolean, onOpen: () -> Unit) {
 
 /** What stays out of the VPN, and the way to the rules for countries and services. */
 @Composable
-private fun RoutingSection(lan: Boolean, rules: Map<String, String>, onRules: () -> Unit) {
+private fun RoutingSection(vault: Vault, onRules: () -> Unit) {
     SectionCard("Routing") {
-        ActionRow("Rules for sites", rulesSummary(rules), "Open", onRules)
+        ActionRow("Rules", rulesSummary(vault), "Open", onRules)
         SwitchRow(
             "Local network goes direct",
             "While the VPN is on, 10.x, 172.16–31.x, 192.168.x, link-local and multicast addresses stay off it: " +
                 "printers, routers and other devices at home are reached directly and never through the chain. " +
                 "Wireless display, casting and sending files over Wi-Fi stay off it too. " +
                 "For that, an app that asks Android for the Wi-Fi or mobile network itself can go around the VPN.",
-            lan,
+            vault.bypassLan,
         ) {
             Store.setBypassLan(it)
             VpnBridge.reloadDns()

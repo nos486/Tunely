@@ -45,11 +45,12 @@ class Vpn(private val files: File, private val program: File, private val admin:
     /**
      * Makes the tunnel, or a new one. [names]: programs get stand-in addresses, and the proxy the
      * names; otherwise the proxy gets the questions for DNS. [beside] are addresses that stay outside.
+     * What the programs in [apps] send comes to the proxy with a login, whose name is their key there.
      */
     @Synchronized
-    fun up(names: Boolean, range: Range, beside: List<String> = emptyList()) {
+    fun up(names: Boolean, range: Range, beside: List<String> = emptyList(), apps: Map<Int, List<String>> = emptyMap()) {
         if (answer() == null) install()
-        val a = tell("up", listOf(if (names) "names" else "servers", "${range.ordinal + 1}") + beside)
+        val a = tell("up", listOf(if (names) "names" else "servers", "${range.ordinal + 1}") + beside + words(apps))
         if (a.getOrNull(1) != "up") throw IOException("The VPN did not start: ${a.getOrElse(2) { "no reason given" }}")
     }
 
@@ -107,6 +108,11 @@ class Vpn(private val files: File, private val program: File, private val admin:
          */
         private const val ZERO_V4 = "0.0.0.0/8"
         private const val ZERO_V6 = "::/8"
+
+        /** [apps] in the words that vpn.sh takes: one for each program, without spaces. */
+        fun words(apps: Map<Int, List<String>>): List<String> = apps.flatMap { (n, programs) ->
+            programs.filter { p -> p.none { it == '"' || it == '\\' || it.isISOControl() } }.map { "app=$n:" + it.replace("%", "%25").replace(" ", "%20") }
+        }
 
         /** The routes of [range], as a part of Xray's config. Xray leaves the zero addresses out of the last by itself. */
         fun routes(range: Range): String = when (range) {

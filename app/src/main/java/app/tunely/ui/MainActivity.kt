@@ -63,6 +63,8 @@ sealed interface Screen {
     data object AddRule : Screen
     /** Where the sites of [key] go (see SiteRules). */
     data class Rule(val key: String) : Screen
+    /** A rule for addresses and sites the user types in; a new one when [id] is null. */
+    data class OwnRule(val id: String?) : Screen
     data class Subscription(val id: String) : Screen
     /** Keyhan Enterprise VPN: its licence file, password and connection. */
     data object Keyhan : Screen
@@ -106,9 +108,10 @@ fun AppRoot() {
         Screen.Dns -> DnsScreen(onBack = back)
         Screen.Apps -> AppsScreen(onBack = back, onPick = { go(Screen.PickApps(it)) })
         is Screen.PickApps -> PickAppsScreen(target = s.target, onBack = back)
-        Screen.Rules -> RulesScreen(onBack = back, onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) })
+        Screen.Rules -> RulesScreen(onBack = back, onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) }, onOwn = { go(Screen.OwnRule(it)) })
         // Its place is taken by the rule's own page, so "back" from there leads to the list.
-        Screen.AddRule -> AddRuleScreen(onBack = back, onPick = { stack[stack.lastIndex] = Screen.Rule(it) })
+        Screen.AddRule -> AddRuleScreen(onBack = back, onPick = { stack[stack.lastIndex] = Screen.Rule(it) }, onOwn = { stack[stack.lastIndex] = Screen.OwnRule(null) })
+        is Screen.OwnRule -> OwnRuleScreen(id = s.id, onBack = back)
         is Screen.Rule -> RuleScreen(key = s.key, onBack = back, onDns = { go(Screen.Dns) })
         is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
         Screen.Keyhan -> KeyhanScreen(onBack = back, onDetails = { go(Screen.Detail(it)) }, onApps = { go(Screen.PickApps(it)) })

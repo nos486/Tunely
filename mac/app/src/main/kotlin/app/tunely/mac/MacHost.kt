@@ -203,9 +203,9 @@ class MacHost(
         dropRoute()
         GeoRules.sync()
         val whole = wholeMac.value
-        val f = DnsFront(socksPort, listenPort = if (whole) vpn.port else 0).start()
+        val f = DnsFront(socksPort, listenPort = if (whole) vpn.port else 0, appTarget = { appTargets.getOrNull(it.toInt() - 1) }).start()
         try {
-            if (whole) vpn.up(answersNames(profile), range(profile), beside) else systemProxy.set(f.port)
+            if (whole) vpn.up(answersNames(profile), range(profile), beside, apps()) else systemProxy.set(f.port)
         } catch (e: Exception) {
             f.close()
             LogBus.w(profile, "${e.message}")
@@ -221,9 +221,20 @@ class MacHost(
     /** Names are looked up at the other end, unless the user chose DNS servers. Keyhan always has its own. */
     private fun answersNames(p: Profile) = p.isKeyhan || Store.effectiveDns().route == DnsRoute.REMOTE
 
+    /** Where apps with a rule of their own go. Their traffic comes from the VPN with a place in this list, counted from 1. */
+    @Volatile private var appTargets: List<String> = emptyList()
+
+    /** The programs with a rule of their own, by their target's place in [appTargets]. */
+    private fun apps(): Map<Int, List<String>> {
+        val all = Store.vault.value.appRoutes.apps
+        val targets = all.values.distinct().sorted().take(MAX_TARGETS)
+        appTargets = targets
+        return targets.withIndex().associate { (i, t) -> i + 1 to all.filterValues { it == t }.keys.sorted().flatMap(MacApps::programs).distinct() }
+    }
+
     private fun range(p: Profile) = when {
         !Store.vault.value.bypassLan -> Vpn.Range.ALL
-        p.isKeyhan -> Vpn.Range.COMPANY
+        p.isKeyhan || Store.vault.value.privateInVpn -> Vpn.Range.COMPANY
         else -> Vpn.Range.INTERNET
     }
 
@@ -231,7 +242,7 @@ class MacHost(
     @Synchronized
     fun refreshVpn() {
         val p = _route.value.ownerId?.let(Store::profile) ?: return
-        if (wholeMac.value) runCatching { vpn.up(answersNames(p), range(p), beside) }.onFailure { lost(p, "${it.message}") }
+        if (wholeMac.value) runCatching { vpn.up(answersNames(p), range(p), beside, apps()) }.onFailure { lost(p, "${it.message}") }
     }
 
     /** Looks whether the tunnel is still there. */
@@ -278,5 +289,7 @@ class MacHost(
     private companion object {
         const val WHOLE_MAC = "wholeMac"
         const val ANSWER_MINUTES = 5L
+        /** What vpn.sh takes. */
+        const val MAX_TARGETS = 99
     }
 }

@@ -1,23 +1,15 @@
 package app.tunely.mac.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tunely.data.KeyhanLogin
 import app.tunely.data.Kind
@@ -29,8 +21,6 @@ import app.tunely.vpn.Socks5Client
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.awt.FileDialog
-import java.awt.Frame
 
 /** Larger than any licence file. */
 private const val MAX_FILE = 1 shl 20
@@ -40,10 +30,7 @@ private const val MAX_FILE = 1 shl 20
  * Mac's and not the file's stay. Null if none was picked, or it could not be read.
  */
 suspend fun chooseLicence(saved: Profile?, actions: Actions): Profile? {
-    // Shows macOS's own dialog and waits for it, while the window goes on.
-    val dialog = FileDialog(null as Frame?, "Choose your Keyhan licence file", FileDialog.LOAD)
-    dialog.isVisible = true
-    val file = dialog.files.firstOrNull() ?: return null
+    val file = pickFile("Choose your Keyhan licence file") ?: return null
     return try {
         val read = withContext(Dispatchers.IO) {
             if (file.length() > MAX_FILE) throw KeyhanException("This is not a Keyhan licence file")
@@ -101,52 +88,37 @@ fun KeyhanEditor(saved: Profile, actions: Actions, onClose: () -> Unit) {
         )
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Heading("Keyhan connection")
+    PageFrame(if (Store.profile(saved.id) == null) "New Keyhan connection" else saved.displayName, "Your company's licence", onBack = onClose, actions = {
+        Action("Cancel", onClick = onClose)
+        Action("Save", strong = true) {
+            val done = checked() ?: return@Action
+            actions.save {
+                Store.setKeyhanOn(true)
+                saveConnection(done, actions, onClose)
+            }
+        }
+    }) {
+        if (problem.isNotEmpty()) Banner(problem, Status.Bad)
         Panel {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(login.fileName.ifBlank { "Licence" }, fontWeight = FontWeight.Medium)
-                    Note(if (login.servers.size == 1) "1 server" else "${login.servers.size} servers")
-                }
+            Setting(login.fileName.ifBlank { "Licence" }, if (login.servers.size == 1) "1 server" else "${login.servers.size} servers") {
                 Action("Another file") { scope.launch { chooseLicence(p, actions)?.let { p = it } } }
             }
-            Field("Licence password", p.password, { p = p.copy(password = it) }, secret = true)
-            Field("Name", p.name, { p = p.copy(name = it) }, hint = "Keyhan VPN")
+            Field("Licence password", p.password, { p = p.copy(password = it) }, Modifier.fillMaxWidth(), secret = true)
+            Field("Name", p.name, { p = p.copy(name = it) }, Modifier.fillMaxWidth(), hint = "Keyhan VPN")
         }
         Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Advanced", fontWeight = FontWeight.Medium)
-                    Note("What the licence file and the server set by themselves")
-                }
-                Action(if (more) "Hide" else "Show") { more = !more }
-            }
+            Setting("Advanced", "What the licence file and the server set by themselves") { Action(if (more) "Hide" else "Show") { more = !more } }
             if (more) {
-                Field("Device ID", device, { device = it })
+                Field("Device ID", device, { device = it }, Modifier.fillMaxWidth())
                 Note("Tells the server one device from another. To use one that is registered already, such as your phone's, copy it from Tunely there.")
-                Field("DNS servers", dns, { dns = it }, hint = "From the server")
-                Field("Address in the tunnel", address, { address = it }, hint = "From the server")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field("DNS servers", dns, { dns = it }, Modifier.fillMaxWidth(), hint = "From the server")
+                Field("Address in the tunnel", address, { address = it }, Modifier.fillMaxWidth(), hint = "From the server")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Field("User ID", user, { user = it }, Modifier.weight(1f))
                     Field("Client port", clientPort, { clientPort = it }, Modifier.weight(1f))
                     Field("Client version", version, { version = it }, Modifier.weight(1f))
                 }
             }
-        }
-        if (problem.isNotEmpty()) Note(problem, MaterialTheme.colorScheme.error)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Action("Save", strong = true) {
-                val done = checked() ?: return@Action
-                actions.save {
-                    Store.setKeyhanOn(true)
-                    Store.upsert(done)
-                    // Running already: with the new settings from now on.
-                    if (done.id in Store.vault.value.running) actions.tunnels.restart(done.id)
-                    onClose()
-                }
-            }
-            Action("Cancel", onClick = onClose)
         }
     }
 }

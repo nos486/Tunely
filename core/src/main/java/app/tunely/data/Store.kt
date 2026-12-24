@@ -236,6 +236,8 @@ object Store {
             lastProxies = v.copy(chain = v.lastChain, proxies = v.lastProxies).without(id).proxies,
             appRoutes = v.appRoutes.assign(id, emptyList()),
             siteRules = v.siteRules?.filterValues { it != id },
+            // What the user typed stays, switched off until it has somewhere to go.
+            ownRules = v.ownRules.map { if (it.target == id) it.copy(target = SiteRules.VPN, on = false) else it },
             exitIps = v.exitIps - id,
             paused = v.paused - id,
         ))
@@ -275,11 +277,7 @@ object Store {
      * The DNS settings for the VPN right now: those of the connection that holds the VPN (the top of
      * the chain, when it runs as VPN) if it has its own, else the global ones.
      */
-    fun effectiveDns(): DnsSettings {
-        val v = _vault.value
-        val top = v.chain.lastOrNull()?.takeIf { it.vpn }
-        return top?.let { e -> v.profiles.firstOrNull { it.id == e.id }?.dns } ?: v.dns
-    }
+    fun effectiveDns(): DnsSettings = _vault.value.effectiveDns
 
     @Synchronized
     fun setBypassLan(on: Boolean) {
@@ -293,6 +291,23 @@ object Store {
     }
 
     @Synchronized
+    fun putOwnRule(rule: OwnRule) {
+        save(_vault.value.withOwnRule(rule))
+    }
+
+    @Synchronized
+    fun deleteOwnRule(id: String) {
+        val v = _vault.value
+        save(v.copy(ownRules = v.ownRules.filterNot { it.id == id }))
+    }
+
+    @Synchronized
+    fun setRestDirect(on: Boolean) {
+        val v = _vault.value
+        save(v.copy(restDirect = on))
+    }
+
+    @Synchronized
     fun setIpv6(on: Boolean) {
         val v = _vault.value
         save(v.copy(ipv6 = on))
@@ -303,6 +318,13 @@ object Store {
     fun setApps(target: String, pkgs: Collection<String>) {
         val v = _vault.value
         save(v.copy(appRoutes = v.appRoutes.assign(target, pkgs)))
+    }
+
+    /** Sends the traffic of one app to [target]; null removes its rule. */
+    @Synchronized
+    fun setApp(app: String, target: String?) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.copy(apps = if (target == null) v.appRoutes.apps - app else v.appRoutes.apps + (app to target))))
     }
 
     @Synchronized
