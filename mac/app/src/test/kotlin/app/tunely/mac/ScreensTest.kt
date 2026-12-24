@@ -86,6 +86,9 @@ class ScreensTest {
         val overs = mapOf(
             "details" to Over.Details(list[1].id), "details-ssh" to Over.Details(list[0].id),
             "edit-ssh" to Over.Edit(list[0]), "edit-v2ray" to Over.Edit(list[1]), "list" to Over.OwnList(own),
+            "edit-openvpn" to Over.Edit(Profile(kind = Kind.OPENVPN, vpnConfig = "client\nremote vpn.example.com 1194 udp\nauth-user-pass\nca ca.crt\n")),
+            "edit-ikev2" to Over.Edit(Profile(kind = Kind.IKEV2)),
+            "edit-anyconnect" to Over.Edit(Profile(kind = Kind.ANYCONNECT, name = "Work", host = "vpn.example.com", port = 443, username = "sam", serverPin = "ab".repeat(32))),
         )
         for ((name, over) in overs) draw(File(out, "$name.png")) { App(host, tunnels, over = over) }
         // As on a Mac where a newer version was found.

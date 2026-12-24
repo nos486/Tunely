@@ -48,7 +48,10 @@ fun main(args: Array<String>) {
 
     JschSetup.init()
     val key = KeychainKey(File(files, "vault.bin"))
-    val host = MacHost(files, File(System.getProperty("compose.application.resources.dir").orEmpty(), "xray"), { key.bytes })
+    val parts = File(System.getProperty("compose.application.resources.dir").orEmpty())
+    // Read by the core's Netstack.
+    System.setProperty("tunely.netstack", File(parts, "libtunely-netstack.dylib").path)
+    val host = MacHost(files, File(parts, "xray"), { key.bytes })
     Host.current = host
     host.recover()
     val problem = runCatching { key.bytes }.exceptionOrNull()?.message

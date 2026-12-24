@@ -54,7 +54,7 @@ fun DetailsPage(id: String, host: MacHost, actions: Actions) {
 
     PageFrame(p.displayName, "${kindName(p)}  ·  ${p.address.substringAfter(" · ")}", onBack = actions::back, actions = {
         when {
-            !runnable(p, host) -> Tag(if (Tunnels.supported(p)) "Not in this build" else "Not on the Mac yet")
+            !runnable(p, host) -> Tag("Not in this build")
             runs -> {
                 if (!hasMac) Action("Use for this Mac", strong = true) { actions.start(p, system = true) }
                 Action("Stop", color = Status.Bad) { actions.tunnels.stop(id) }

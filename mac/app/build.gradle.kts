@@ -48,6 +48,33 @@ val xray by tasks.registering {
     }
 }
 
+// jni/netstack, which gives the VPN protocols that carry packets a proxy. The Android app has it too.
+// It needs a C compiler and lwIP, from a submodule. Without them the app is built without those protocols.
+val netstackLib = if (mac) "libtunely-netstack.dylib" else "libtunely-netstack.so"
+val netstack by tasks.registering {
+    val sources = file("../../app/src/main/jni/netstack")
+    val lwip = file("../../app/src/main/jni/hev-socks5-tunnel/third-part/lwip/src/core/tcp.c")
+    val out = resourcesDir.map { it.file((if (mac) "macos-arm64/" else "linux-x64/") + netstackLib) }
+    val java = System.getProperty("java.home")
+    // Where it has to work, a build without it is a failed one.
+    val required = System.getenv("TUNELY_NETSTACK") != null
+    inputs.dir(sources)
+    inputs.files(lwip)
+    outputs.files(out)
+    outputs.upToDateWhen { out.get().asFile.exists() }
+    doLast {
+        val said = if (!lwip.exists()) "app/src/main/jni/hev-socks5-tunnel is empty. Get it with: git submodule update --init --recursive"
+        else {
+            val p = ProcessBuilder("/bin/bash", "$sources/build.sh", out.get().asFile.path).redirectErrorStream(true).apply { environment()["JAVA_HOME"] = java }.start()
+            val text = p.inputStream.readBytes().decodeToString()
+            if (p.waitFor() == 0) return@doLast
+            text
+        }
+        if (required) throw GradleException(said)
+        logger.warn("Building without OpenVPN, WireGuard, AnyConnect, IKEv2, L2TP and SSTP. $said")
+    }
+}
+
 sourceSets.main {
     // The Iran lists are the ones in the Android app.
     resources.srcDir("../../app/src/main/assets")
@@ -77,10 +104,11 @@ dependencies {
 }
 
 tasks.test {
-    dependsOn(xray)
+    dependsOn(xray, netstack)
     // The saved data is one for a whole program, so each test class gets its own.
     forkEvery = 1
     systemProperty("tunely.xray", resourcesDir.get().file(if (mac) "macos-arm64/xray" else "linux-x64/xray").asFile.path)
+    systemProperty("tunely.netstack", resourcesDir.get().file((if (mac) "macos-arm64/" else "linux-x64/") + netstackLib).asFile.path)
     systemProperty("tunely.screens", layout.buildDirectory.dir("screens").get().asFile.path)
     systemProperty("java.awt.headless", "true")
     testLogging {
@@ -115,12 +143,13 @@ val keyhan by tasks.registering(Sync::class) {
     into(resourcesDir.map { it.dir("macos-arm64/keyhan") })
 }
 
-tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(xray, keyhan) }
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(xray, keyhan, netstack) }
 
 // The packager drops the permission to run from the files it copies.
 tasks.matching { it.name == "createDistributable" }.configureEach {
     val app = layout.buildDirectory.dir("compose/binaries/main/app/Tunely.app")
     val entitlements = file("../keyhan/host/keyhan-mac.entitlements")
+    val netstackName = netstackLib
     // macOS takes numbers only.
     val number = release.ifEmpty { "0.0.$testBuild" }
     inputs.property("number", number)
@@ -134,7 +163,7 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
         for (key in listOf("CFBundleShortVersionString", "CFBundleVersion")) {
             tell("/usr/bin/plutil", "-replace", key, "-string", number, "${app.get().asFile}/Contents/Info.plist")
         }
-        val programs = app.get().asFile.walk().filter { it.isFile && it.name in listOf("xray", "keyhan-mac") }.toList()
+        val programs = app.get().asFile.walk().filter { it.isFile && it.name in listOf("xray", "keyhan-mac", netstackName) }.toList()
         if (programs.none { it.name == "xray" }) throw GradleException("Xray is not in the app")
         programs.forEach { it.setExecutable(true, false) }
         // The packager also signs them again, without what lets Keyhan's start its small Linux.

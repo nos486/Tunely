@@ -365,8 +365,9 @@ data class Vault(
      */
     fun appConnections(apps: Boolean = true): List<String> {
         if (chain.lastOrNull()?.vpn != true) return emptyList()
-        val wanted = (if (apps) appRoutes.connections else emptyList()) + ruleConnections
-        return wanted.distinct().filter { id -> id !in paused && id !in running && shownProfiles.any { it.id == id } }
+        val shown = shownProfiles.map { it.id }.toSet()
+        val wanted = (if (apps) appRoutes.connections else emptyList()) + ruleConnections.filter { it in shown }
+        return wanted.distinct().filter { id -> id !in paused && id !in running && profiles.any { it.id == id } }
     }
 
     /**

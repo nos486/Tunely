@@ -9,7 +9,7 @@ For Macs with Apple silicon, macOS 13 or newer.
 
 ## What it does so far
 
-- V2Ray and SSH connections, and Keyhan. OpenVPN, WireGuard and the other packet protocols need `jni/netstack` built for the Mac first.
+- The same connections as the Android app: V2Ray, SSH, OpenVPN, WireGuard and AmneziaWG, AnyConnect, IKEv2, L2TP, SSTP and Keyhan.
 - **Connect this Mac** is a VPN for every program. macOS asks for an administrator's password the first time after Tunely opens. In Settings it can be the SOCKS proxy of macOS's network settings instead, which only some programs follow, but needs no password.
 - **Proxy only** changes nothing on the Mac. Point a program at the address shown.
 - Any number of proxies run next to each other and next to the VPN, each connecting directly. If something runs already, Tunely asks whether the next one goes directly or through it, so connections can still be stacked. Keyhan always goes directly.
@@ -29,6 +29,10 @@ programs → utun (Xray, as root) → DnsFront (rules, DNS) → the connection's
 
 `app/src/main/resources/vpn.sh` is the only part that runs as root. It starts Xray with a config of its own, sets the DNS server, takes a few known words from a pipe, and puts everything back when Tunely ends, also after a crash. The VPN takes Tunely's own traffic too, so its connections leave through `Outside.kt`.
 
+## OpenVPN, WireGuard and the others
+
+These carry IP packets. `app/src/main/jni/netstack`, the same C code as in the Android app, turns them into a SOCKS proxy like those of the other connections. The build makes it into `libtunely-netstack.dylib`, with Apple's compiler and the submodule `hev-socks5-tunnel`. Without those the app is built without these protocols. `kqueue.h` stands in for Linux's epoll there. To try that on Linux, with `libkqueue-dev`: `TUNELY_KQUEUE=1 app/src/main/jni/netstack/build.sh <file>`.
+
 ## How Keyhan works
 
 Its library exists for Android only, so the app runs it in the small Linux of [`keyhan/`](keyhan). That takes a Linux to build, so the app from the **Mac app** workflow has it, and one made by `build.sh` only when it is given the artifact `keyhan-mac` of the **Mac Keyhan sample** workflow.
@@ -45,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/nos486/tunely/main/mac/build.sh | b
 
 Its downloads stay in `~/Library/Caches/TunelyBuild`, which can be deleted afterwards.
 
-For development, with a JDK 21:
+For development, with a JDK 21 and `git submodule update --init --recursive`:
 
 ```
 ./gradlew :mac:test          # also on Linux; draws every page into mac/app/build/screens

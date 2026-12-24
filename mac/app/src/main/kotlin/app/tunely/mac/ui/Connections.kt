@@ -85,7 +85,10 @@ fun ConnectionsPage(host: MacHost, actions: Actions) {
     }
 }
 
-fun pasteLinks(actions: Actions) = add(clipboard(), "The clipboard is empty", actions)
+fun pasteLinks(actions: Actions) {
+    val text = clipboard()
+    vpnFile(text, "")?.let(actions::edit) ?: add(text, "The clipboard is empty", actions)
+}
 
 private fun add(text: String, empty: String, actions: Actions) = actions.save {
     val (added, bad) = if (text.isBlank()) 0 to 0 else Store.importText(text)
@@ -102,17 +105,20 @@ private fun add(text: String, empty: String, actions: Actions) = actions.save {
 fun importFile(actions: Actions) {
     val file = pickFile("Choose a file with connections") ?: return
     val text = runCatching { if (file.length() > MAX_IMPORT) "" else file.readText() }.getOrDefault("")
-    add(text, "The file could not be read", actions)
+    vpnFile(text, file.name)?.let(actions::edit) ?: add(text, "The file could not be read", actions)
 }
 
 private const val MAX_IMPORT = 8L shl 20
 
 /** macOS's own dialog. It waits for the user, while the window goes on. */
-fun pickFile(title: String, save: String? = null): File? {
+fun pickFile(title: String, save: String? = null): File? = pickFiles(title, save, several = false).firstOrNull()
+
+fun pickFiles(title: String, save: String? = null, several: Boolean = true): List<File> {
     val d = FileDialog(null as Frame?, title, if (save == null) FileDialog.LOAD else FileDialog.SAVE)
     if (save != null) d.file = save
+    d.isMultipleMode = several
     d.isVisible = true
-    return d.files.firstOrNull()
+    return d.files.toList()
 }
 
 @Composable
@@ -120,11 +126,19 @@ private fun AddMenu(host: MacHost, actions: Actions, strong: Boolean) {
     val scope = rememberCoroutineScope()
     MenuOf({
         listOfNotNull(
-            MenuChoice("Paste links", "V2Ray and Tunely links from the clipboard", TnIcons.Paste) { pasteLinks(actions) },
-            MenuChoice("Open a file", "An export from Tunely, or V2Ray links", TnIcons.Export) { importFile(actions) },
+            MenuChoice("Paste links", "From the clipboard: V2Ray, WireGuard, Tunely", TnIcons.Paste) { pasteLinks(actions) },
+            MenuChoice("Open a file", "An .ovpn or .conf file, or an export from Tunely", TnIcons.Export) { importFile(actions) },
         ) + null + listOfNotNull(
             MenuChoice("V2Ray", "VLESS, VMess, Trojan, Shadowsocks") { actions.edit(Profile(kind = Kind.XRAY, xrayLink = clipboard().trim().takeIf(app.tunely.xray.XrayLinks::looksLikeLink).orEmpty())) },
             MenuChoice("SSH", "With a password or a key") { actions.edit(Profile(kind = Kind.SSH)) },
+        ) + (if (!Tunnels.hasNetstack) emptyList() else listOf(
+            MenuChoice("OpenVPN", "With an .ovpn file") { actions.edit(Profile(kind = Kind.OPENVPN)) },
+            MenuChoice("WireGuard", "Or AmneziaWG, with a .conf file") { actions.edit(Profile(kind = Kind.WIREGUARD)) },
+            MenuChoice("AnyConnect", "Cisco AnyConnect and OpenConnect") { actions.edit(Profile(kind = Kind.ANYCONNECT)) },
+            MenuChoice("IKEv2") { actions.edit(Profile(kind = Kind.IKEV2)) },
+            MenuChoice("L2TP") { actions.edit(Profile(kind = Kind.L2TP)) },
+            MenuChoice("SSTP") { actions.edit(Profile(kind = Kind.SSTP)) },
+        )) + listOfNotNull(
             if (host.hasKeyhan && Store.keyhan == null) MenuChoice("Keyhan", "With your company's licence file") { scope.launch { chooseLicence(null, actions)?.let(actions::edit) } } else null,
         )
     }) { open -> Action("Add", strong = strong, icon = TnIcons.Plus, onClick = open) }
@@ -165,8 +179,7 @@ private fun ConnectionRow(p: Profile, host: MacHost, actions: Actions) {
                 null -> if (p.id in checking) Note("Checking…")
             }
             when {
-                !Tunnels.supported(p) -> Tag("Not on the Mac yet")
-                p.isKeyhan && !host.hasKeyhan -> Tag("Not in this build")
+                !runnable(p, host) -> Tag("Not in this build")
                 runs -> Action("Stop", color = Status.Bad) { actions.tunnels.stop(p.id) }
                 else -> Action("Connect", color = accent) {
                     actions.chosen = p.id

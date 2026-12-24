@@ -9,6 +9,9 @@
 #include <unistd.h>
 
 #include "tunely-netstack.h"
+#ifdef TUNELY_KQUEUE
+#include "kqueue.h"
+#endif
 
 #define EXPORT(ret, name) \
     JNIEXPORT ret JNICALL Java_app_tunely_tunnel_Netstack_##name
@@ -24,10 +27,17 @@ EXPORT (jlongArray, pair) (JNIEnv *env, jclass cls)
     struct stat st;
 
     (void)cls;
+    int size = 1 << 20;
+#ifdef TUNELY_KQUEUE
+    if (socketpair (AF_UNIX, SOCK_DGRAM, 0, fds))
+        return NULL;
+    /* On a Mac packets wait at the receiving end, which has room for two or three by itself. */
+    for (int i = 0; i < 2; i++)
+        setsockopt (quiet_socket (fds[i]), SOL_SOCKET, SO_RCVBUF, &size, sizeof (size));
+#else
     if (socketpair (AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, fds))
         return NULL;
-
-    int size = 1 << 20;
+#endif
     for (int i = 0; i < 2; i++)
         setsockopt (fds[i], SOL_SOCKET, SO_SNDBUF, &size, sizeof (size));
 

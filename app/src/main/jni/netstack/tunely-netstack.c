@@ -22,11 +22,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifdef TUNELY_KQUEUE
+#include "kqueue.h"
+#else
+#include <sys/epoll.h>
+#endif
 
 #include <lwip/init.h>
 #include <lwip/ip4_frag.h>
@@ -165,7 +169,7 @@ typedef struct Datagram
 
 static pthread_mutex_t control = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t stopped = PTHREAD_COND_INITIALIZER;
-static int epoll_fd = -1, wake_fd = -1; /* set once the loop runs, which is then for good */
+static int epoll_fd = -1, wake_fds[2] = { -1, -1 }; /* set once the loop runs, which is then for good */
 static Tunnel *tunnels;
 static Client *clients;
 static Query *queries;
@@ -200,12 +204,30 @@ lwip_port_rand (void)
     return v;
 }
 
+/* An IPv4 socket that never blocks. */
+static int
+open_socket (int type)
+{
+#ifdef TUNELY_KQUEUE
+    return quiet_socket (socket (AF_INET, type, 0));
+#else
+    return socket (AF_INET, type | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+#endif
+}
+
 static void
 watch (int fd, Source *source, uint32_t events, int op)
 {
     struct epoll_event ev = { .events = events, .data.ptr = source };
 
     epoll_ctl (epoll_fd, op, fd, &ev);
+}
+
+static void
+close_watched (int fd)
+{
+    epoll_ctl (epoll_fd, EPOLL_CTL_DEL, fd, NULL);
+    close (fd);
 }
 
 /* ---- The tunnel ---- */
@@ -487,7 +509,7 @@ query_start (Tunnel *t, const char *name, ResolveDone done, void *arg)
     q->done = done;
     q->arg = arg;
     if (use_direct_dns (t)) {
-        q->fd = socket (AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        q->fd = open_socket (SOCK_DGRAM);
         if (q->fd >= 0)
             watch (q->fd, &q->source, EPOLLIN, EPOLL_CTL_ADD);
     } else {
@@ -560,13 +582,13 @@ client_close (Client *c)
             d->client = NULL;
     }
     if (c->udp_fd >= 0)
-        close (c->udp_fd);
+        close_watched (c->udp_fd);
     if (c->remote_reset) {
         struct linger l = { .l_onoff = 1, .l_linger = 0 };
 
         setsockopt (c->fd, SOL_SOCKET, SO_LINGER, &l, sizeof (l));
     }
-    close (c->fd);
+    close_watched (c->fd);
     c->fd = c->udp_fd = -1;
 }
 
@@ -897,7 +919,7 @@ client_associate (Client *c)
     socklen_t len = sizeof (local);
 
     local.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
-    c->udp_fd = socket (AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    c->udp_fd = open_socket (SOCK_DGRAM);
     c->udp = udp_new ();
     /* Before udp_bind: this lwIP lets only one socket without an interface be bound at a time. */
     if (c->udp)
@@ -1040,7 +1062,11 @@ client_accept (Tunnel *t)
 {
     for (;;) {
         int one = 1;
+#ifdef TUNELY_KQUEUE
+        int fd = quiet_socket (accept (t->listen_fd, NULL, NULL));
+#else
         int fd = accept4 (t->listen_fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+#endif
         Client *c;
 
         if (fd < 0)
@@ -1142,7 +1168,7 @@ housekeeping (int64_t now)
             if (i->pcb)
                 udp_remove (i->pcb);
             if (i->fd >= 0)
-                close (i->fd);
+                close_watched (i->fd);
             free (i);
         } else {
             q = &i->next;
@@ -1190,7 +1216,7 @@ tunnel_free (Tunnel *t)
     ip_addr_set_zero_ip4 (&t->netif.ip_addr);
     netif_remove (&t->netif);
     epoll_ctl (epoll_fd, EPOLL_CTL_DEL, t->cfg.tun_fd, NULL);
-    close (t->listen_fd);
+    close_watched (t->listen_fd);
     while (*at != t)
         at = &(*at)->next;
     *at = t->next;
@@ -1231,9 +1257,9 @@ run (void *arg)
                 client_accept (s->owner);
                 break;
             case SRC_WAKE: {
-                uint64_t count;
+                uint8_t bytes[64];
 
-                if (read (wake_fd, &count, sizeof (count)) < 0) {
+                if (read (wake_fds[0], bytes, sizeof (bytes)) < 0) {
                     /* Woken already. */
                 }
                 break;
@@ -1290,12 +1316,15 @@ start_loop (void)
     if (epoll_fd >= 0)
         return 0;
     epoll_fd = epoll_create1 (EPOLL_CLOEXEC);
-    wake_fd = eventfd (0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (epoll_fd < 0 || wake_fd < 0) {
+    if (epoll_fd < 0 || pipe (wake_fds)) {
         err = errno;
     } else {
+        for (int i = 0; i < 2; i++) {
+            fcntl (wake_fds[i], F_SETFL, O_NONBLOCK);
+            fcntl (wake_fds[i], F_SETFD, FD_CLOEXEC);
+        }
         lwip_init ();
-        watch (wake_fd, &wake_source, EPOLLIN, EPOLL_CTL_ADD);
+        watch (wake_fds[0], &wake_source, EPOLLIN, EPOLL_CTL_ADD);
         err = pthread_create (&thread, NULL, run, NULL);
     }
     if (!err) {
@@ -1304,19 +1333,22 @@ start_loop (void)
     }
     if (epoll_fd >= 0)
         close (epoll_fd);
-    if (wake_fd >= 0)
-        close (wake_fd);
-    epoll_fd = wake_fd = -1;
+    for (int i = 0; i < 2; i++) {
+        if (wake_fds[i] >= 0)
+            close (wake_fds[i]);
+        wake_fds[i] = -1;
+    }
+    epoll_fd = -1;
     return err;
 }
 
 static void
 wake_loop (void)
 {
-    uint64_t one = 1;
+    uint8_t one = 1;
 
-    if (write (wake_fd, &one, sizeof (one)) < 0) {
-        /* The counter is full, so the loop is waking up anyway. */
+    if (write (wake_fds[1], &one, sizeof (one)) < 0) {
+        /* The pipe is full, so the loop is waking up anyway. */
     }
 }
 
@@ -1346,7 +1378,7 @@ tunely_netstack_start (const NetstackConfig *config, int *id)
     t->listen_source = (Source){ SRC_LISTEN, t };
     local.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
     local.sin_port = htons ((uint16_t)t->cfg.port);
-    t->listen_fd = socket (AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    t->listen_fd = open_socket (SOCK_STREAM);
     if (t->listen_fd < 0) {
         err = errno;
         free (t);

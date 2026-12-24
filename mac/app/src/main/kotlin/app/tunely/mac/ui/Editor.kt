@@ -42,6 +42,7 @@ fun saveConnection(p: Profile, actions: Actions, onDone: () -> Unit) = actions.s
 @Composable
 fun Editor(saved: Profile, actions: Actions, onClose: () -> Unit) {
     if (saved.isKeyhan) return KeyhanEditor(saved, actions, onClose)
+    if (saved.isPacketVpn) return VpnEditor(saved, actions, onClose)
     var p by remember(saved.id) { mutableStateOf(saved) }
     var port by remember(saved.id) { mutableStateOf(saved.port.toString()) }
     var proxyPort by remember(saved.id) { mutableStateOf(if (saved.proxyPort > 0) saved.proxyPort.toString() else "") }

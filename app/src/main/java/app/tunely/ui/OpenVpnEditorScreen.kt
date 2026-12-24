@@ -43,6 +43,7 @@ import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.openvpn.OvpnConfig
 import app.tunely.service.TunnelService
+import app.tunely.service.testVpn
 import app.tunely.tunnel.VpnConfigException
 import app.tunely.tunnel.at
 import app.tunely.vpn.AppRouter

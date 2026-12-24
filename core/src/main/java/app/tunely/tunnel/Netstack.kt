@@ -8,7 +8,9 @@ package app.tunely.tunnel
  */
 object Netstack {
     init {
-        System.loadLibrary("tunely-netstack")
+        // A Mac app has no folder for libraries that the system knows of, so it says where the file is.
+        val file = System.getProperty("tunely.netstack")
+        if (file != null) System.load(file) else System.loadLibrary("tunely-netstack")
     }
 
     /** Two connected packet sockets: { the tunnel's end, ours, inode of the tunnel's end }. */

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.io.File
 import java.net.NetworkInterface
 
 /** Runs the connections, as TunnelService does on Android. Everything here happens in order, on [one]. */
@@ -185,9 +186,12 @@ class Tunnels(private val host: MacHost) {
 
     companion object {
         private const val LOOK_MS = 4_000L
-        const val UNSUPPORTED = "Tunely for the Mac runs V2Ray, SSH and Keyhan connections so far"
+        const val UNSUPPORTED = "This build of Tunely runs only V2Ray, SSH and Keyhan connections"
 
         /** The others carry IP packets, which need a part of Tunely that is not built for the Mac yet. */
-        fun supported(p: Profile): Boolean = p.isXray || p.isSsh || p.isKeyhan
+        fun supported(p: Profile): Boolean = p.isXray || p.isSsh || p.isKeyhan || p.isPacketVpn && hasNetstack
+
+        /** Builds by hand may lack it. See app/build.gradle.kts. */
+        val hasNetstack: Boolean by lazy { File(System.getProperty("tunely.netstack").orEmpty()).isFile }
     }
 }
