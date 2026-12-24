@@ -44,6 +44,8 @@ jobs:
       # As mac/build.sh does it: without Android's tools.
       - run: env -u ANDROID_HOME -u ANDROID_SDK_ROOT ./gradlew --configure-on-demand :mac:test
       - name: Check what mac/build.sh needs
+        # Not for a release, which doesn't use it: a download site that is down would hold it up.
+        if: inputs.version == ''
         run: |
           bash -n mac/build.sh
           curl -fsSL "$(grep -o 'https://api.adoptium.net[^"]*' mac/build.sh)" -o "$RUNNER_TEMP/jdk.tar.gz"
