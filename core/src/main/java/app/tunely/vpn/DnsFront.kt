@@ -52,13 +52,13 @@ class DnsFront(
     private val upstreamPort: Int,
     /** The port to listen on, or 0 for any free one. */
     listenPort: Int = 0,
-    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it. */
-    private val route: ((clientPort: Int) -> Int)? = null,
     /**
      * For a VPN engine that signs in with a name for some apps' traffic, as the Mac's does: what that
      * name stands for, a rule's target. All other traffic comes without a name.
      */
     private val appTarget: ((name: String) -> String?)? = null,
+    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it. */
+    private val route: ((clientPort: Int) -> Int)? = null,
 ) {
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
     private val loopback: InetAddress = Socks5Client.LOCALHOST
