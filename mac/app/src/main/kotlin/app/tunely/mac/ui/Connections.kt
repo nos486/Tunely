@@ -2,6 +2,8 @@ package app.tunely.mac.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,11 +31,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tunely.data.AuthType
-import app.tunely.data.ChainEntry
 import app.tunely.data.Kind
 import app.tunely.data.Profile
 import app.tunely.data.ShareLinks
 import app.tunely.data.Store
+import app.tunely.data.Vault
 import app.tunely.mac.MacHost
 import app.tunely.mac.Tunnels
 import app.tunely.service.ConnectionTests
@@ -88,8 +90,8 @@ fun Connections(host: MacHost, actions: Actions) {
                 Spacer(Modifier.weight(1f))
                 val testable = shown.filter { Tunnels.supported(it) && !it.isKeyhan }
                 if (testable.isNotEmpty()) Action(if (testing) "Testing…" else "Test all", enabled = !testing) { ConnectionTests.runFor(testable) }
-                if (vault.chain.isNotEmpty()) Action("Stop all", color = Status.Bad) { actions.tunnels.stopAll() }
-                else if (vault.lastChain.isNotEmpty()) Action("Connect again", strong = true) { actions.tunnels.resume() }
+                if (vault.running.isNotEmpty()) Action("Stop all", color = Status.Bad) { actions.tunnels.stopAll() }
+                else if (vault.hasLast) Action("Connect again", strong = true) { actions.tunnels.resume() }
             }
         }
         if (shown.isEmpty()) item {
@@ -98,20 +100,21 @@ fun Connections(host: MacHost, actions: Actions) {
                 Note("Copy links on your phone or from your provider, and choose Paste links. In Tunely on Android, Share gives you a link for any connection.")
             }
         }
-        if (vault.chain.size > 1) item {
-            Note(vault.chain.mapNotNull { e -> shown.firstOrNull { it.id == e.id }?.displayName }.joinToString(" → ", prefix = "This Mac → "))
+        vault.chain.lastOrNull()?.takeIf { it.vpn }?.let { top ->
+            item { Note((listOf("This Mac") + vault.pathOf(top.id).mapNotNull { Store.profile(it)?.displayName } + "Internet").joinToString(" → ")) }
         }
         items(shown, key = { it.id }) { p ->
-            Connection(p, vault.chain, !p.isKeyhan || host.hasKeyhan, statuses[p.id], tests[p.id], route.ownerId == p.id, route.problems[p.id], now, actions)
+            Connection(p, vault, !p.isKeyhan || host.hasKeyhan, statuses[p.id], tests[p.id], route.ownerId == p.id, route.problems[p.id], now, actions)
         }
         item { Spacer(Modifier.size(12.dp)) }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Connection(
     p: Profile,
-    chain: List<ChainEntry>,
+    vault: Vault,
     included: Boolean,
     status: TunnelStatus?,
     test: TestResult?,
@@ -120,9 +123,17 @@ private fun Connection(
     now: Long,
     actions: Actions,
 ) {
-    val runs = chain.any { it.id == p.id }
-    val closed = chain.lastOrNull()?.vpn == true
+    val runs = p.id in vault.running
+    val taken = vault.chain.isNotEmpty()
+    val via = vault.pathOf(p.id).dropLast(1).lastOrNull()?.let(Store::profile)
     var sure by remember { mutableStateOf(false) }
+    // The user chose to start it, as a proxy (false) or for this Mac (true), and is asked for the way.
+    var asking by remember { mutableStateOf<Boolean?>(null) }
+    fun ways(system: Boolean) = if (p.isKeyhan) emptyList() else
+        (if (system) vault.proxies.map { it.id } else vault.running).mapNotNull(Store::profile).filterNot { it.isKeyhan }
+    fun go(system: Boolean) {
+        if (ways(system).isEmpty()) actions.tunnels.start(p, system) else asking = system
+    }
     Panel(active = runs) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Dot(
@@ -144,17 +155,33 @@ private fun Connection(
                 null -> {}
             }
             when {
-                runs -> Action("Stop", color = Status.Bad) { actions.tunnels.stop(p.id) }
+                runs -> {
+                    if (!taken) Action("Connect this Mac") { actions.tunnels.start(p, system = true) }
+                    Action("Stop", color = Status.Bad) { actions.tunnels.stop(p.id) }
+                }
                 !Tunnels.supported(p) -> Note("Not on the Mac yet")
                 !included -> Note("This build has no Keyhan")
-                p.isKeyhan && chain.isNotEmpty() -> Note("Stop the other connection to use Keyhan")
-                !closed -> {
-                    Action("Proxy only") { actions.tunnels.start(p, system = false) }
-                    Action("Connect this Mac", strong = true) { actions.tunnels.start(p, system = true) }
+                asking != null -> Action("Cancel", color = muted) { asking = null }
+                else -> {
+                    Action("Proxy only") { go(system = false) }
+                    if (!taken) Action("Connect this Mac", strong = true) { go(system = true) }
                 }
             }
         }
-        if (runs || status?.phase == Phase.ERROR) state(status, now, hasTraffic).let { (text, color) -> Note(text, color) }
+        val system = asking
+        if (system != null && !runs) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Action("Directly", strong = true) {
+                asking = null
+                actions.tunnels.start(p, system)
+            }
+            ways(system).forEach { w ->
+                Action("Through ${w.displayName}") {
+                    asking = null
+                    actions.tunnels.start(p, system, via = w.id)
+                }
+            }
+        }
+        if (runs || status?.phase == Phase.ERROR) state(status, now, hasTraffic, via?.displayName).let { (text, color) -> Note(text, color) }
         if (runs && problem != null) Note(problem, Status.Bad)
         if (test is TestResult.Failed) Note(test.message, Status.Bad)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -176,9 +203,9 @@ private fun Connection(
 }
 
 @Composable
-private fun state(s: TunnelStatus?, now: Long, hasTraffic: Boolean): Pair<String, androidx.compose.ui.graphics.Color> = when (s?.phase) {
+private fun state(s: TunnelStatus?, now: Long, hasTraffic: Boolean, via: String?): Pair<String, androidx.compose.ui.graphics.Color> = when (s?.phase) {
     Phase.CONNECTED -> listOfNotNull(
-        if (hasTraffic) "This Mac is connected" else "Connected as a proxy",
+        (if (hasTraffic) "This Mac is connected" else "Connected as a proxy") + if (via != null) " through $via" else "",
         ((now - s.since) / 1000).coerceAtLeast(0).let { "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) },
         "↑ ${formatBytes(s.sent)}  ↓ ${formatBytes(s.received)}",
         if (s.latencyMs >= 0) "${s.latencyMs} ms" else null,
@@ -249,7 +276,7 @@ fun Editor(saved: Profile, actions: Actions, onClose: () -> Unit) {
                 actions.save {
                     Store.upsert(done)
                     // Running already: with the new settings from now on.
-                    if (Store.chain.any { it.id == done.id }) actions.tunnels.start(done, system = false)
+                    if (done.id in Store.vault.value.running) actions.tunnels.restart(done.id)
                     onClose()
                 }
             }

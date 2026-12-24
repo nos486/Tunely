@@ -42,8 +42,8 @@ class ScreensTest {
         )
         Store.setKeyhanOn(true)
         list.forEach(Store::upsert)
-        Store.push(list[0].id, false)
-        Store.push(list[1].id, true)
+        Store.startNextTo(list[0].id, vpn = false)
+        Store.startNextTo(list[1].id, vpn = true, via = list[0].id)
         TunnelHub.update(list[0].id) { it.copy(phase = Phase.CONNECTED, since = System.currentTimeMillis() - 754_000, sent = 1_200_000, received = 48_000_000, proxyPort = 52011) }
         TunnelHub.update(list[1].id) { it.copy(phase = Phase.CONNECTED, since = System.currentTimeMillis() - 750_000, sent = 1_100_000, received = 47_000_000, latencyMs = 142, proxyPort = 52012) }
         host.vpnUp(list[1], 52012)

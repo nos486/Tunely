@@ -277,7 +277,7 @@ private fun SettingsPage(host: MacHost, actions: Actions, updates: Updates?) {
         Panel {
             Text("Connect this Mac means", fontWeight = FontWeight.Medium)
             Choice(listOf(true to "VPN for every program", false to "Proxy for browsers"), whole) {
-                if (vault.chain.isEmpty()) host.setWholeMac(it) else actions.say("Stop the connections first")
+                if (vault.running.isEmpty()) host.setWholeMac(it) else actions.say("Stop the connections first")
             }
             Note(
                 if (whole) "All of this Mac's traffic goes through the connection. macOS asks for an administrator's password the first time after Tunely opens."

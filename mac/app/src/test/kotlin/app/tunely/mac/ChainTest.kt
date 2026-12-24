@@ -83,7 +83,7 @@ class ChainTest {
         val tunnels = Tunnels(host)
         tunnels.start(a, system = false)
         waitFor("A connects") { TunnelHub.get(a.id)?.phase == Phase.CONNECTED }
-        tunnels.start(b, system = true)
+        tunnels.start(b, system = true, via = a.id)
         waitFor("B connects") { TunnelHub.get(b.id)?.phase == Phase.CONNECTED && host.route.value.ownerId == b.id }
 
         Socks5Client.connect(systemPort, "localhost", web.address.port, 5_000).use { s ->
@@ -98,8 +98,41 @@ class ChainTest {
         assertEquals(4, clients())
         tunnels.stop(a.id)
         waitFor("all stopped") { clients() == 2L }
-        assertEquals(emptyList<Any>(), Store.chain)
+        assertEquals(emptyList<Any>(), Store.vault.value.running)
         assertEquals(0, systemPort)
+
+        // Next to each other: neither goes through the other, and stopping one leaves the other.
+        fun hello(port: Int): Boolean = Socks5Client.connect(port, "localhost", web.address.port, 5_000).use { s ->
+            s.outputStream.write("GET / HTTP/1.0\r\n\r\n".toByteArray())
+            s.inputStream.readBytes().decodeToString().endsWith("hello")
+        }
+        val logs = ports.map { File(dir, "server$it.log") }
+        logs.forEach { it.writeText("") }
+        tunnels.start(a, system = false)
+        waitFor("A connects") { TunnelHub.get(a.id)?.phase == Phase.CONNECTED }
+        tunnels.start(b, system = true)
+        waitFor("B connects") { TunnelHub.get(b.id)?.phase == Phase.CONNECTED && host.route.value.ownerId == b.id }
+        assertTrue(hello(systemPort))
+        assertTrue(":${web.address.port}" in logs[1].readText())
+        assertFalse(logs[0].readText(), ":${ports[1]}" in logs[0].readText() || ":${web.address.port}" in logs[0].readText())
+        val portOfA = TunnelHub.get(a.id)!!.proxyPort
+        assertTrue(hello(portOfA))
+        assertTrue(":${web.address.port}" in logs[0].readText())
+        tunnels.stop(b.id)
+        waitFor("B stopped") { clients() == 3L && systemPort == 0 }
+        assertTrue(hello(portOfA))
+
+        // A proxy that runs can get the Mac's traffic, at the port it has.
+        tunnels.start(a, system = true)
+        waitFor("A has the traffic") { host.route.value.ownerId == a.id && TunnelHub.get(a.id)?.phase == Phase.CONNECTED }
+        assertEquals(portOfA, TunnelHub.get(a.id)?.proxyPort)
+        assertTrue(hello(systemPort))
+        tunnels.stopAll()
+        waitFor("all stopped again") { clients() == 2L && systemPort == 0 }
+        tunnels.resume()
+        waitFor("A is back") { host.route.value.ownerId == a.id }
+        tunnels.stopAll()
+        waitFor("all stopped at last") { clients() == 2L }
 
         val e = assertThrows(XrayConfigException::class.java) {
             host.xray { }.start("""{"inbounds":[{"port":${freePort()},"protocol":"no such thing"}]}""")

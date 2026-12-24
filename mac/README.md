@@ -9,9 +9,10 @@ For Macs with Apple silicon, macOS 13 or newer.
 
 ## What it does so far
 
-- V2Ray and SSH connections, one on top of the other, as on Android, and Keyhan. OpenVPN, WireGuard and the other packet protocols need `jni/netstack` built for the Mac first.
+- V2Ray and SSH connections, and Keyhan. OpenVPN, WireGuard and the other packet protocols need `jni/netstack` built for the Mac first.
 - **Connect this Mac** is a VPN for every program. macOS asks for an administrator's password the first time after Tunely opens. In Settings it can be the SOCKS proxy of macOS's network settings instead, which only some programs follow, but needs no password.
 - **Proxy only** changes nothing on the Mac. Point a program at the address shown.
+- Any number of proxies run next to each other and next to the VPN, each connecting directly. If something runs already, Tunely asks whether the next one goes directly or through it, so connections can still be stacked. Keyhan always goes directly.
 - V2Ray subscriptions, and rules for the sites of countries and services.
 
 ## How the VPN works
