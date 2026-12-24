@@ -35,13 +35,13 @@ class Tunnels(private val host: MacHost) {
     init {
         scope.launch(one) { watchNetwork() }
         scope.launch(one) {
-            Store.vault.map { it.rules }.distinctUntilChanged().drop(1).collect {
+            Store.vault.map { it.routing }.distinctUntilChanged().drop(1).collect {
                 gaveUp.clear()
                 sync()
             }
         }
         scope.launch(one) {
-            Store.vault.map { listOf(it.bypassLan, it.ipv6, it.dns.route) }.distinctUntilChanged().drop(1).collect {
+            Store.vault.map { listOf(it.bypassLan, it.ipv6, it.dns.route, it.privateInVpn) }.distinctUntilChanged().drop(1).collect {
                 if (runners.isNotEmpty()) host.openWayOut()
                 host.refreshVpn()
             }

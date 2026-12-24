@@ -223,7 +223,7 @@ class MacHost(
 
     private fun range(p: Profile) = when {
         !Store.vault.value.bypassLan -> Vpn.Range.ALL
-        p.isKeyhan -> Vpn.Range.COMPANY
+        p.isKeyhan || Store.vault.value.privateInVpn -> Vpn.Range.COMPANY
         else -> Vpn.Range.INTERNET
     }
 

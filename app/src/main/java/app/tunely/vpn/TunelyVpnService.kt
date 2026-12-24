@@ -67,9 +67,9 @@ class TunelyVpnService : VpnService() {
             // it is refused there at once (SOCKS "not allowed" / Xray blackhole), so apps fall back to IPv4.
             // "Local network direct": LAN, link-local and multicast stay out of the VPN entirely.
             val lan = Store.vault.value.bypassLan
-            // With Keyhan in the VPN, private addresses go in as well, since they may be the company's;
-            // DnsFront sends those of other connections' apps to the local network.
-            val skip = if (Store.vault.value.keyhanInVpn) VpnConfig.LOCAL_V4 - VpnConfig.PRIVATE_V4.toSet() else VpnConfig.LOCAL_V4
+            // With a company behind one of the connections, private addresses go in as well;
+            // DnsFront sends the others to the local network.
+            val skip = if (Store.vault.value.privateInVpn) VpnConfig.LOCAL_V4 - VpnConfig.PRIVATE_V4.toSet() else VpnConfig.LOCAL_V4
             if (lan) VpnConfig.routesExcluding(skip).forEach { (a, p) -> b.addRoute(a, p) }
             else b.addRoute("0.0.0.0", 0)
             runCatching {
@@ -105,7 +105,7 @@ class TunelyVpnService : VpnService() {
         // The front answers DNS (own DNS) and sends sites where the rules say.
         // It also sends apps to their own connections, when some were chosen.
         val routing = AppRouter.supported && Store.vault.value.appRoutes.connections.isNotEmpty()
-        val useFront = ownDns || Store.vault.value.rules.isNotEmpty() || routing
+        val useFront = ownDns || Store.vault.value.hasRules || routing
         GeoRules.sync()
         val started = try {
             val route = if (routing) routeByApp(port) else null

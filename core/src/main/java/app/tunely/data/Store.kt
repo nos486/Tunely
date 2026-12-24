@@ -236,6 +236,8 @@ object Store {
             lastProxies = v.copy(chain = v.lastChain, proxies = v.lastProxies).without(id).proxies,
             appRoutes = v.appRoutes.assign(id, emptyList()),
             siteRules = v.siteRules?.filterValues { it != id },
+            // What the user typed stays, switched off until it has somewhere to go.
+            ownRules = v.ownRules.map { if (it.target == id) it.copy(target = SiteRules.VPN, on = false) else it },
             exitIps = v.exitIps - id,
             paused = v.paused - id,
         ))
@@ -290,6 +292,23 @@ object Store {
     @Synchronized
     fun setRule(key: String, target: String?) {
         save(_vault.value.withRule(key, target))
+    }
+
+    @Synchronized
+    fun putOwnRule(rule: OwnRule) {
+        save(_vault.value.withOwnRule(rule))
+    }
+
+    @Synchronized
+    fun deleteOwnRule(id: String) {
+        val v = _vault.value
+        save(v.copy(ownRules = v.ownRules.filterNot { it.id == id }))
+    }
+
+    @Synchronized
+    fun setRestDirect(on: Boolean) {
+        val v = _vault.value
+        save(v.copy(restDirect = on))
     }
 
     @Synchronized

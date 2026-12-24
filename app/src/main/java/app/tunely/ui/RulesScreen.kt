@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -26,13 +28,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
 import app.tunely.data.ExitIp
+import app.tunely.data.OwnRule
 import app.tunely.data.SiteRules
+import app.tunely.data.SiteText
 import app.tunely.data.Store
 import app.tunely.data.Vault
 import app.tunely.geo.GeoRules
@@ -55,14 +62,15 @@ private fun targetName(target: String, vault: Vault): String = when (target) {
 }
 
 /** One line for Settings: "Iran direct", "Iran direct and 2 more" or that there are none. */
-fun rulesSummary(rules: Map<String, String>): String {
-    val (key, target) = rules.entries.firstOrNull() ?: return "None: every site uses the VPN"
-    val first = SiteRules.name(key) + when (target) {
+fun rulesSummary(vault: Vault): String {
+    val all = vault.ownRules.filter { it.on }.map { it.displayName to it.target } + vault.rules.map { (key, target) -> SiteRules.name(key) to target }
+    val (name, target) = all.firstOrNull() ?: return if (vault.restDirect) "Every site goes direct" else "None: every site uses the VPN"
+    val first = name + when (target) {
         AppRoutes.DIRECT -> " goes direct"
         SiteRules.VPN -> " uses the VPN"
         else -> " has its own connection"
     }
-    return if (rules.size == 1) first else "$first, and ${rules.size - 1} more"
+    return if (all.size == 1) first else "$first, and ${all.size - 1} more"
 }
 
 private fun listSummary(st: GeoStatus?): String = when {
@@ -74,9 +82,9 @@ private fun listSummary(st: GeoStatus?): String = when {
     ).joinToString(" · ").ifEmpty { "No list yet" }
 }
 
-/** Every rule: a country or a service, and where its sites go. */
+/** Every rule: the user's own lists, then countries and services, and where each goes. */
 @Composable
-fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit) {
+fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit) {
     val vault by Store.vault.collectAsState()
     val status by GeoRules.status.collectAsState()
     val scope = rememberCoroutineScope()
@@ -87,7 +95,7 @@ fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar("Rules for sites", onBack) { IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true) }
+            BackTopBar("Rules", onBack) { IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true) }
         },
     ) { pad ->
         LazyColumn(
@@ -100,11 +108,38 @@ fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit)
         ) {
             item {
                 Muted(
-                    "While the VPN is on, sites of a country or a service can go direct, or through a connection of their own. " +
-                        "All other sites use the VPN connection. Rules hold for every app in the VPN, except those using Keyhan.",
+                    "While the VPN is on, addresses you list and sites of a country or a service can go direct, or through a connection of " +
+                        "their own. Rules hold for every app in the VPN. Of these, only your own lists hold for apps that use Keyhan.",
                 )
             }
-            if (rules.isEmpty()) item { Muted("No rules: every site uses the VPN.") }
+            item {
+                Panel {
+                    Text("Everything without a rule", fontWeight = FontWeight.Medium, fontSize = Ds.textName)
+                    Segmented(listOf("Uses the VPN", "Goes direct"), if (vault.restDirect) 1 else 0, { Store.setRestDirect(it == 1) })
+                    if (vault.restDirect) Text(
+                        "Only what a rule below sends into the VPN uses it.",
+                        fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (vault.ownRules.isNotEmpty()) item { Caption("IP addresses and sites of your own", Modifier.padding(start = 4.dp, top = 6.dp)) }
+            items(vault.ownRules, key = { "own-${it.id}" }) { r ->
+                Panel(onClick = { onOwn(r.id) }, spacing = 1.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.displayName, fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(ownSummary(r), fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Tag(
+                            if (r.on) targetName(r.target, vault) else "Off",
+                            if (!r.on) Tone.Neutral else if (r.target == AppRoutes.DIRECT) Tone.Good else Tone.Accent,
+                            modifier = Modifier.padding(horizontal = 8.dp).weight(0.6f, fill = false),
+                        )
+                        Toggle(r.on, { Store.putOwnRule(r.copy(on = it)) })
+                    }
+                }
+            }
+            if (rules.isNotEmpty()) item { Caption("Countries and services", Modifier.padding(start = 4.dp, top = 6.dp)) }
             items(rules.keys.toList(), key = { it }) { key ->
                 val target = rules.getValue(key)
                 val st = status[key]
@@ -136,7 +171,8 @@ fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit)
             }
             item {
                 Muted(
-                    "If two rules match, a service wins over a country, and the narrower service wins (YouTube over Google). " +
+                    "If two rules match, your own lists win, then services, then countries. Of two lists of your own, the narrower range or the " +
+                        "longer name wins, and of two services the narrower one (YouTube over Google). " +
                         "Lists on GitHub: bootmortis/iran-hosted-domains, v2fly/domain-list-community and Loyalsoldier/geoip. " +
                         "Updated weekly by themselves, through the running chain if there is one.",
                 )
@@ -153,9 +189,9 @@ private fun Muted(text: String) = Text(
     modifier = Modifier.padding(horizontal = 4.dp),
 )
 
-/** Pick the service or country of a new rule. */
+/** Pick the service or country of a new rule, or go on to type addresses in. */
 @Composable
-fun AddRuleScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
+fun AddRuleScreen(onBack: () -> Unit, onPick: (String) -> Unit, onOwn: () -> Unit) {
     val vault by Store.vault.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -170,6 +206,9 @@ fun AddRuleScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
     ) { pad ->
         Column(Modifier.padding(top = pad.calculateTopPadding()).imePadding()) {
             Column(Modifier.padding(horizontal = Ds.screen, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
+                Panel(onClick = onOwn, color = Fill.active) {
+                    ListRow("IP addresses or sites of your own", "Ranges like 10.20.0.0/16, addresses and names you type in")
+                }
                 Segmented(listOf("Services", "Countries"), tab, { tab = it })
                 Field(
                     value = query,
@@ -265,6 +304,79 @@ fun RuleScreen(key: String, onBack: () -> Unit, onDns: () -> Unit) {
                 Note("The list could not be downloaded: ${st.error}", Tone.Bad, action = {
                     GhostButton(onClick = { GeoRules.sync() }) { Text("Try again") }
                 })
+            }
+        }
+    }
+}
+
+private fun ownSummary(r: OwnRule): String {
+    val ranges = r.sites.count { SiteText.range(it) != null }
+    val names = r.sites.size - ranges
+    return listOfNotNull(
+        "$ranges IP ${if (ranges == 1) "range" else "ranges"}".takeIf { ranges > 0 },
+        "$names ${if (names == 1) "site" else "sites"}".takeIf { names > 0 },
+        r.sites.take(3).joinToString(", ").takeIf { r.name.isNotBlank() },
+    ).joinToString(" · ")
+}
+
+/** Addresses and sites that the user types in, and where they go. */
+@Composable
+fun OwnRuleScreen(id: String?, onBack: () -> Unit) {
+    val vault by Store.vault.collectAsState()
+    val saved = remember { vault.ownRules.firstOrNull { it.id == id } }
+    var name by remember { mutableStateOf(saved?.name.orEmpty()) }
+    var text by remember { mutableStateOf(saved?.sites.orEmpty().joinToString("\n")) }
+    var target by remember { mutableStateOf(saved?.target ?: if (vault.restDirect) SiteRules.VPN else AppRoutes.DIRECT) }
+    val parsed = remember(text) { SiteText.parse(text) }
+
+    fun save() {
+        Store.putOwnRule((saved ?: OwnRule()).copy(name = name.trim(), sites = parsed.sites, target = target))
+        onBack()
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            BackTopBar(if (saved == null) "New list" else saved.displayName, onBack) {
+                if (saved != null) IconAction(TnIcons.Trash, "Delete this list", {
+                    Store.deleteOwnRule(saved.id)
+                    onBack()
+                }, tint = StatusColors.Bad)
+                PrimaryButton(onClick = { save() }, enabled = parsed.sites.isNotEmpty() && parsed.bad.isEmpty()) { Text("Save") }
+            }
+        },
+    ) { pad ->
+        LazyColumn(
+            modifier = Modifier.imePadding(),
+            contentPadding = PaddingValues(
+                start = Ds.screen, end = Ds.screen,
+                top = pad.calculateTopPadding() + 4.dp,
+                bottom = pad.calculateBottomPadding() + 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(Ds.gapM),
+        ) {
+            item { Field(name, { name = it }, label = { Text("Name (optional)") }, placeholder = { Text("Office network") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+            item {
+                Field(
+                    text, { text = it },
+                    label = { Text("IP addresses, ranges and sites") },
+                    placeholder = { Text("10.20.0.0/16\n5.6.7.8-5.6.7.20\nexample.com") },
+                    textStyle = TextStyle(fontFamily = Mono, fontSize = 13.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+                )
+            }
+            if (parsed.bad.isNotEmpty()) item {
+                Note("Not an IPv4 address, a range or a site: " + parsed.bad.take(5).joinToString(", "), Tone.Bad)
+            }
+            item { Muted("Separate them with new lines, spaces or commas. A site stands for everything under it too: example.com is also www.example.com.") }
+            item { Caption("Where they go while the VPN is on", Modifier.padding(start = 4.dp, top = 6.dp)) }
+            item { TargetRow("VPN connection", "The connection started as VPN", target == SiteRules.VPN) { target = SiteRules.VPN } }
+            item { TargetRow("Direct", "Not through the VPN: the phone's own internet", target == AppRoutes.DIRECT) { target = AppRoutes.DIRECT } }
+            if (vault.shownProfiles.isNotEmpty()) item { Caption("A connection of its own", Modifier.padding(start = 4.dp, top = 6.dp)) }
+            items(vault.shownProfiles, key = { it.id }) { p -> TargetRow(p.displayName, p.kindLabel(), target == p.id) { target = p.id } }
+            if (vault.shownProfiles.isNotEmpty()) item {
+                Muted("It starts and stops with the VPN and runs next to it. If it is down, these addresses are blocked rather than sent another way.")
             }
         }
     }

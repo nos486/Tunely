@@ -91,7 +91,7 @@ class TunnelService : Service() {
         scope.launch {
             // Apps or sites were given to other connections: start or stop those, then rebuild the VPN, which
             // also ends the open connections so none stays on the old route.
-            Store.vault.map { it.appRoutes to it.rules }.distinctUntilChanged().drop(1).collect {
+            Store.vault.map { it.appRoutes to it.routing }.distinctUntilChanged().drop(1).collect {
                 main.post {
                     if (runners.isEmpty()) return@post
                     gaveUp.clear()

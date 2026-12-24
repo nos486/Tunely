@@ -7,6 +7,7 @@ import app.tunely.data.Net
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.geo.GeoRules
+import app.tunely.geo.OwnRules
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelStatus
@@ -23,8 +24,13 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.concurrent.thread
 
 /**
@@ -36,11 +42,11 @@ import kotlin.concurrent.thread
  * here, the rest go to the upstream proxy's own UDP relay (Xray has one; Tunely's SSH proxy doesn't,
  * so with SSH other UDP is dropped, as it is without this front).
  *
- * The rules for sites ([GeoRules]) hold for all of it: a connection may go straight out of the phone,
- * or to the proxy of the connection its rule names.
+ * The user's own rules ([OwnRules]) and those for sites ([GeoRules]) hold for all of it: a connection
+ * may go straight out of the phone, or to the proxy of the connection its rule names.
  *
  * With [route], each connection can go to a different upstream proxy (on Android, AppRouter picks it). What goes to
- * a Keyhan connection is passed on as it is, DNS included ([keyhanAt]).
+ * a Keyhan connection is passed on as it is, DNS included ([keyhanAt]), unless one of the user's own rules is about it.
  */
 class DnsFront(
     private val upstreamPort: Int,
@@ -58,12 +64,16 @@ class DnsFront(
     val port: Int get() = server.localPort
 
     private companion object {
+        const val FOUND_MS = 10 * 60_000L
+        const val FAILED_MS = 5_000L
+        const val LOOKUP_MS = 3_000L
+        const val MAX_FOUND = 5_000
         val STAND_IN_DNS: ByteArray = InetAddress.getByName(VpnConfig.DNS_V4).address
 
         /**
          * The Keyhan connection behind the proxy on [port], or null if it is another kind. Keyhan
          * leads to a company network: everything its apps ask for goes there, with its own DNS, and
-         * none of it takes the rules for sites or the shortcuts for the local network or Tunely's DNS server.
+         * only the user's own rules change that, not the rules for sites or the shortcuts for the local network or Tunely's DNS server.
          */
         fun keyhanAt(port: Int): TunnelStatus? =
             Store.keyhan?.let { TunnelHub.get(it.id) }?.takeIf { port > 0 && it.proxyPort == port }
@@ -99,7 +109,7 @@ class DnsFront(
      */
     private fun portOf(target: String?, up: Int): Int {
         if (target == null || target == SiteRules.VPN) return up
-        val profile = Store.profile(target) ?: return up
+        val profile = Store.vault.value.shownProfiles.firstOrNull { it.id == target } ?: return up
         val port = TunnelHub.get(target)?.takeIf { it.phase != Phase.ERROR }?.proxyPort ?: 0
         if (port > 0) warned -= target
         else if (warned.add(target)) LogBus.w(profile, "Sites with a rule for this connection are blocked: it is not running")
@@ -111,6 +121,67 @@ class DnsFront(
         Store.vault.value.bypassLan && Socks5Client.isIpLiteral(host) && !Net.isIpv6Literal(host) &&
             VpnConfig.isPrivate(InetAddress.getByName(host).address)
 
+    /** Where something goes: a rule's target, or null for the usual way. [address]: what its name was found to be, if that decided. */
+    private class Way(val target: String?, val address: String? = null)
+
+    /**
+     * Where [host], a name or an address, goes. [up] is the port of its usual proxy, and [keyhan] is set
+     * when that is a Keyhan connection.
+     */
+    private fun wayOf(host: String, up: Int, keyhan: TunnelStatus?): Way {
+        val literal = Socks5Client.isIpLiteral(host)
+        val own = OwnRules.now
+        if (!own.isEmpty) {
+            if (literal) own.ofAddress(InetAddress.getByName(host).address)?.let { return Way(it) }
+            else {
+                own.ofName(host)?.let { return Way(it) }
+                if (own.hasRanges) addressOf(host, up, keyhan)?.let { ip ->
+                    own.ofAddress(InetAddress.getByName(ip).address)?.let { return Way(it, ip) }
+                }
+            }
+        }
+        if (keyhan == null) {
+            if (up != 0 && isLocal(host)) return Way(AppRoutes.DIRECT)
+            GeoRules.targetOf(host)?.let { return Way(it) }
+        }
+        // An app with a connection of its own was given that for everything.
+        return Way(if (up == upstreamPort && Store.vault.value.restDirect) AppRoutes.DIRECT else null)
+    }
+
+    private class Found(val answer: Future<String?>, val until: Long)
+
+    /** Names looked up for [addressOf], by the proxy they were asked through. */
+    private val found = ConcurrentHashMap<Pair<String, Int>, Found>()
+
+    /**
+     * An address of the site [name], for a rule about addresses: while names are looked up at the far
+     * end, nothing else says what they are. Asked through the proxy on [up], so nobody outside sees it.
+     * Null when there is no answer in time, and then only rules for names hold.
+     */
+    private fun addressOf(name: String, up: Int, keyhan: TunnelStatus?): String? {
+        if (up == 0) return null
+        val now = System.currentTimeMillis()
+        if (found.size > MAX_FOUND) found.values.removeIf { it.until < now }
+        val f = found.compute(name to up) { _, old ->
+            old?.takeIf { it.until > now } ?: Found(
+                dnsPool.submit(Callable {
+                    if (keyhan == null) DnsResolver.lookupThrough(name, up).first
+                    else keyhan.dns.firstNotNullOfOrNull { DnsResolver.lookupAt("tcp://$it", name, up) }
+                }),
+                now + FOUND_MS,
+            )
+        }!!
+        return try {
+            f.answer.get(LOOKUP_MS, TimeUnit.MILLISECONDS)?.takeIf { ':' !in it }
+        } catch (_: TimeoutException) {
+            null
+        } catch (_: ExecutionException) {
+            // Not kept for long: the connection may just have been starting.
+            found.replace(name to up, f, Found(f.answer, minOf(f.until, now + FAILED_MS)))
+            null
+        }
+    }
+
     /** [req] with the VPN's stand-in DNS server replaced by Keyhan's own. */
     private fun toKeyhanDns(req: Request, dns: String): Request {
         val a = InetAddress.getByName(dns).address
@@ -118,9 +189,9 @@ class DnsFront(
     }
 
     /** Connects to the target from the device itself, beside the VPN, and joins the streams. */
-    private fun direct(client: Socket, req: Request, out: OutputStream) {
+    private fun direct(client: Socket, req: Request, host: String, out: OutputStream) {
         val s = try {
-            Net.connect(req.host, req.port, 10_000)
+            Net.connect(host, req.port, 10_000)
         } catch (e: Exception) {
             runCatching { Socks5.reply(out, 5) }
             runCatching { client.close() }
@@ -158,16 +229,13 @@ class DnsFront(
                 req.cmd == 1 && keyhan != null -> {
                     val dns = keyhan.dns.firstOrNull()
                     when {
-                        req.port != 53 || req.host != VpnConfig.DNS_V4 -> passThrough(client, req, up)
+                        req.port != 53 || req.host != VpnConfig.DNS_V4 -> follow(client, req, out, up, keyhan)
                         dns != null -> passThrough(client, toKeyhanDns(req, dns), up)
                         else -> tcpDns(client, input, out)
                     }
                 }
                 req.cmd == 1 && req.port == 53 && ownDns -> tcpDns(client, input, out)
-                req.cmd == 1 -> {
-                    val target = if (up != 0 && isLocal(req.host)) AppRoutes.DIRECT else GeoRules.targetOf(req.host)
-                    if (target == AppRoutes.DIRECT) direct(client, req, out) else passThrough(client, req, portOf(target, up))
-                }
+                req.cmd == 1 -> follow(client, req, out, up, null)
                 req.cmd == 3 -> if (up == 0) refuse(client, out) else UdpRelay(client, input, out, up, keyhan).run()
                 else -> {
                     Socks5.reply(out, 7)
@@ -177,6 +245,13 @@ class DnsFront(
         } catch (_: Exception) {
             runCatching { client.close() }
         }
+    }
+
+    /** Sends a connection where the rules say. */
+    private fun follow(client: Socket, req: Request, out: OutputStream, up: Int, keyhan: TunnelStatus?) {
+        val way = wayOf(req.host, up, keyhan)
+        if (way.target == AppRoutes.DIRECT) direct(client, req, way.address ?: req.host, out)
+        else passThrough(client, req, portOf(way.target, up))
     }
 
     private fun refuse(client: Socket, out: OutputStream) {
@@ -304,7 +379,6 @@ class DnsFront(
                     if (n <= headerLen) continue
                     val dstPort = ((buf[headerLen - 2].toInt() and 0xFF) shl 8) or (buf[headerLen - 1].toInt() and 0xFF)
                     val dns = dstPort == 53 && ownDns
-                    val target = if (keyhan == null && !dns) targetOf(buf) else null
                     val toStandIn = dstPort == 53 && buf[3].toInt() == 1 && buf.copyOfRange(4, 8).contentEquals(STAND_IN_DNS)
                     if (keyhanDns != null && toStandIn) {
                         keyhanDns.copyInto(buf, 4)
@@ -317,12 +391,14 @@ class DnsFront(
                             val answer = DnsResolver.answer(query)
                             if (answer.isNotEmpty()) send(header + answer, to)
                         }
-                    } else if (target == AppRoutes.DIRECT && Net.outside > 0) {
-                        forward(buf.copyOf(n), Net.outside)
-                    } else if (target == AppRoutes.DIRECT) {
-                        directAddress(buf, dstPort)?.let { sendDirect(it, buf.copyOfRange(headerLen, n)) }
                     } else {
-                        forward(buf.copyOf(n), portOf(target, upstreamPort))
+                        val host = nameIn(buf) ?: InetAddress.getByAddress(addressIn(buf)).hostAddress ?: continue
+                        val way = wayOf(host, upstreamPort, keyhan)
+                        when {
+                            way.target != AppRoutes.DIRECT -> forward(buf.copyOf(n), portOf(way.target, upstreamPort))
+                            Net.outside > 0 -> forward(buf.copyOf(n), Net.outside)
+                            else -> directAddress(way.address ?: host, dstPort)?.let { sendDirect(it, buf.copyOfRange(headerLen, n)) }
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -336,17 +412,9 @@ class DnsFront(
 
         private fun addressIn(buf: ByteArray): ByteArray = buf.copyOfRange(4, if (buf[3].toInt() == 1) 8 else 20)
 
-        /** Where the rules send this datagram (see [GeoRules.targetOf]); the local network is always direct. */
-        private fun targetOf(buf: ByteArray): String? {
-            nameIn(buf)?.let { return GeoRules.targetOf(it) }
-            val ip = addressIn(buf)
-            if (ip.size == 4 && VpnConfig.isPrivate(ip) && Store.vault.value.bypassLan) return AppRoutes.DIRECT
-            return GeoRules.targetOf(ip)
-        }
-
         /** The address of a datagram that goes directly; null drops it, when its name can't be found. */
-        private fun directAddress(buf: ByteArray, port: Int): InetSocketAddress? = runCatching {
-            InetSocketAddress(nameIn(buf)?.let { Net.resolve(it) } ?: InetAddress.getByAddress(addressIn(buf)), port)
+        private fun directAddress(host: String, port: Int): InetSocketAddress? = runCatching {
+            InetSocketAddress(if (Socks5Client.isIpLiteral(host)) InetAddress.getByName(host) else Net.resolve(host), port)
         }.getOrNull()
 
         private var directUdp: DatagramSocket? = null
