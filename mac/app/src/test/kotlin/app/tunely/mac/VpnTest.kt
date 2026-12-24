@@ -1,6 +1,7 @@
 package app.tunely.mac
 
 import app.tunely.Host
+import app.tunely.data.AppRoutes
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.Net
@@ -96,6 +97,16 @@ class VpnTest {
             // Its interface ends by itself, and comes back.
             run("/usr/bin/sudo", "-n", "/usr/bin/pkill", "-f", "^/var/run/tunely.*/xray ")
             waitFor("the VPN comes back") { page("https://www.wikipedia.org") in listOf("200", "301") && "wikipedia.org" in seen.readText() }
+
+            // A program with a rule of its own goes around it, and back.
+            Store.setApp("/usr/bin/curl", AppRoutes.DIRECT)
+            waitFor("curl goes around the VPN") {
+                seen.writeText("")
+                page("https://example.net") == "200" && "example.net" !in seen.readText()
+            }
+            assertEquals(p.id, host.route.value.ownerId)
+            Store.setApp("/usr/bin/curl", null)
+            waitFor("curl goes through the VPN again") { page("https://example.net") == "200" && "example.net" in seen.readText() }
 
             tunnels.stop(p.id)
             waitFor("the VPN is off") { host.route.value.ownerId == null }

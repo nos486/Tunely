@@ -186,7 +186,7 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
                             Page.HOME -> HomePage(host, actions) { go(Page.CONNECTIONS) }
                             Page.CONNECTIONS -> ConnectionsPage(host, actions)
                             Page.SUBSCRIPTIONS -> SubscriptionsPage(actions)
-                            Page.RULES -> RulesPage(actions)
+                            Page.RULES -> RulesPage(host, actions)
                             Page.DNS -> DnsPage(actions)
                             Page.LOG -> LogPage(actions)
                             Page.SETTINGS -> SettingsPage(host, actions, updates, login)

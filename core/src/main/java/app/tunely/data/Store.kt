@@ -320,6 +320,13 @@ object Store {
         save(v.copy(appRoutes = v.appRoutes.assign(target, pkgs)))
     }
 
+    /** Sends the traffic of one app to [target]; null removes its rule. */
+    @Synchronized
+    fun setApp(app: String, target: String?) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.copy(apps = if (target == null) v.appRoutes.apps - app else v.appRoutes.apps + (app to target))))
+    }
+
     @Synchronized
     fun setOthersDirect(on: Boolean) {
         val v = _vault.value

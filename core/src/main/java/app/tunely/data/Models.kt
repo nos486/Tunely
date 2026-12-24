@@ -385,13 +385,16 @@ data class Vault(
 /** Which connection each app uses while the VPN is on. */
 @Serializable
 data class AppRoutes(
-    /** Package name → the id of its connection, or [DIRECT]. Apps not listed use the VPN's connection. */
+    /**
+     * Package name, or on a Mac the app's path → the id of its connection, or [DIRECT]. Apps not listed use
+     * the VPN's connection. On a Mac, [SiteRules.VPN] does that too when all without a rule goes direct.
+     */
     val apps: Map<String, String> = emptyMap(),
     /** Apps not listed stay out of the VPN. Only counts once some app has a connection; see [onlyListed]. */
     val othersDirect: Boolean = false,
 ) {
     /** The connections chosen for at least one app. */
-    val connections: List<String> get() = apps.values.filter { it != DIRECT }.distinct()
+    val connections: List<String> get() = apps.values.filter { it != DIRECT && it != SiteRules.VPN }.distinct()
 
     /** True when only apps with a connection use the VPN. With none, that would leave nothing in it. */
     val onlyListed: Boolean get() = othersDirect && connections.isNotEmpty()

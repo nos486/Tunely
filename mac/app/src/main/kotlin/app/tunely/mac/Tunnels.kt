@@ -28,7 +28,7 @@ class Tunnels(private val host: MacHost) {
     /** Each running connection's proxy port, kept while it stays in the chain. */
     private val ports = HashMap<String, Int>()
 
-    /** Running only for the sites that a rule gives them. */
+    /** Running only for the sites and apps that a rule gives them. */
     private var extras = emptySet<String>()
 
     /** Of those, the ones that hit an error only the user can fix. Not started again until something changes. */
@@ -37,13 +37,13 @@ class Tunnels(private val host: MacHost) {
     init {
         scope.launch(one) { watchNetwork() }
         scope.launch(one) {
-            Store.vault.map { it.routing }.distinctUntilChanged().drop(1).collect {
+            Store.vault.map { listOf(it.routing, it.appRoutes) }.distinctUntilChanged().drop(1).collect {
                 gaveUp.clear()
                 sync()
             }
         }
         scope.launch(one) {
-            Store.vault.map { listOf(it.bypassLan, it.ipv6, it.effectiveDns, it.privateInVpn) }.distinctUntilChanged().drop(1).collect {
+            Store.vault.map { listOf(it.bypassLan, it.ipv6, it.effectiveDns, it.privateInVpn, it.appRoutes) }.distinctUntilChanged().drop(1).collect {
                 DnsResolver.clearCache()
                 if (runners.isNotEmpty()) host.openWayOut()
                 host.refreshVpn()
@@ -118,13 +118,13 @@ class Tunnels(private val host: MacHost) {
 
     /**
      * Makes the runners match what [Store] says should run: the connection with the Mac's traffic and
-     * those it goes through, the proxies next to it, and what the rules for sites need besides.
+     * those it goes through, the proxies next to it, and what the rules need besides.
      */
     private fun sync(): Unit = synchronized(runners) {
         Store.settle()
         val vault = Store.vault.value
         val running = vault.running
-        val forRules = vault.appConnections(apps = false).filter { id -> Store.profile(id)?.let(::supported) == true }.toSet()
+        val forRules = vault.appConnections(apps = host.wholeMac.value).filter { id -> Store.profile(id)?.let(::supported) == true }.toSet()
         if (forRules.isEmpty()) gaveUp.clear()
         if (running.isNotEmpty() || forRules.isNotEmpty()) host.openWayOut()
         // One that ran for a rule and is started by the user has to start again: it may go another way.

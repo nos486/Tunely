@@ -15,13 +15,19 @@ work="$HOME/Library/Caches/TunelyBuild"
 say() { printf '\n==> %s\n' "$*"; }
 fail() { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
+# The second one is for when the first refuses, which it does now and then.
+java_from=(
+    "https://api.adoptium.net/v3/binary/latest/21/ga/mac/aarch64/jdk/hotspot/normal/eclipse"
+    "https://corretto.aws/downloads/latest/amazon-corretto-21-aarch64-macos-jdk.tar.gz"
+)
+
 get_java() {
     if [ ! -x "$work/jdk/Contents/Home/bin/jpackage" ]; then
         say "Downloading Java 21 (about 200 MB)"
         rm -rf "$work/jdk" "$work/jdk.new"
         mkdir "$work/jdk.new"
-        curl -fL --retry 3 --progress-bar -o "$work/jdk.tar.gz" \
-            "https://api.adoptium.net/v3/binary/latest/21/ga/mac/aarch64/jdk/hotspot/normal/eclipse"
+        curl -fL --retry 3 --progress-bar -o "$work/jdk.tar.gz" "${java_from[0]}" ||
+            curl -fL --retry 3 --progress-bar -o "$work/jdk.tar.gz" "${java_from[1]}"
         tar -xzf "$work/jdk.tar.gz" -C "$work/jdk.new" --strip-components 1
         mv "$work/jdk.new" "$work/jdk"
         rm "$work/jdk.tar.gz"

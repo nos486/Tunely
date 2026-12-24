@@ -27,6 +27,16 @@ class LoginItemTest {
         assertFalse(LoginItem(null, dir).supported)
     }
 
+    @Test fun programsOfAnApp() {
+        val home = Files.createTempDirectory("home").toFile()
+        val app = File(home, "Applications/Games/My Game.app").apply { mkdirs() }
+        assertEquals(listOf("My Game"), MacApps.installed(home).map(MacApps::name).filter { "Game" in it })
+        assertEquals("${app.path}/", MacApps.programs(app.path).first())
+        assertEquals("/bin/sh", MacApps.programs("/bin/sh").first())
+        assertTrue("com.apple.WebKit.Networking" in MacApps.programs("/Applications/Safari.app"))
+        assertEquals(listOf("app=2:/A%20b%2520.app/", "app=2:x"), Vpn.words(mapOf(2 to listOf("/A b%20.app/", "x", "/a\"b", "/a\nb"))))
+    }
+
     @Test fun speedIsWhatWasAddedInASecond() {
         fun at(ms: Long, since: Long, sent: Long, received: Long) = Traffic.sample(mapOf("a" to TunnelStatus(since = since, sent = sent, received = received, proxyPort = 1)), now = ms)
         at(1_000, 5, 100, 1_000)

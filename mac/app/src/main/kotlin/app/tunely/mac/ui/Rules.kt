@@ -1,25 +1,33 @@
 package app.tunely.mac.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,10 +42,16 @@ import app.tunely.data.Store
 import app.tunely.data.Vault
 import app.tunely.geo.GeoRules
 import app.tunely.geo.GeoStatus
+import app.tunely.mac.MacApps
+import app.tunely.mac.MacHost
 import app.tunely.mac.Tunnels
 import app.tunely.ui.TnIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.swing.filechooser.FileSystemView
 
 private fun title(key: String): String = if (SiteRules.isCountry(key)) "${ExitIp("", key.uppercase()).flag}  ${SiteRules.name(key)}" else SiteRules.name(key)
 
@@ -58,11 +72,13 @@ private fun targetChoices(vault: Vault, own: Boolean, chosen: String?, onChoose:
 
 /** Where addresses, sites, countries and services go while a connection has this Mac's traffic. */
 @Composable
-fun RulesPage(actions: Actions) {
+fun RulesPage(host: MacHost, actions: Actions) {
     val vault by Store.vault.collectAsState()
     val status by GeoRules.status.collectAsState()
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
+    var addingApp by remember { mutableStateOf(false) }
+    val whole by host.wholeMac.collectAsState()
     LaunchedEffect(vault.rules.keys) { GeoRules.sync(onlyMissing = true) }
     val busy = vault.rules.keys.any { status[it]?.updating == true }
 
@@ -71,6 +87,7 @@ fun RulesPage(actions: Actions) {
             listOf(
                 MenuChoice("IP addresses or sites", "Ranges and names that you type in", TnIcons.Edit) { actions.open(Over.OwnList(null)) },
                 MenuChoice("A service or a country", "Such as YouTube, or sites in Iran", TnIcons.Globe) { adding = true },
+                MenuChoice("An app", "Such as Telegram, through a connection of its own", TnIcons.Laptop) { addingApp = true },
             )
         }) { open -> Action("Add a rule", strong = true, icon = TnIcons.Plus, onClick = open) }
     }) {
@@ -98,6 +115,24 @@ fun RulesPage(actions: Actions) {
             }
         }.toTypedArray())
 
+        Caption("Apps")
+        val apps = vault.appRoutes.apps.toList().sortedBy { MacApps.name(it.first).lowercase() }
+        if (apps.isEmpty()) Panel(onClick = { addingApp = true }) {
+            Text("Add an app", fontWeight = FontWeight.Medium, color = accent)
+            Note("For example, your browser through one connection, your mail through another, and games around the VPN.")
+        } else Rows(*apps.map { (app, target) ->
+            @Composable {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppIcon(app)
+                    Text(MacApps.name(app), Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Target(vault, own = true, target) { actions.save { Store.setApp(app, it) } }
+                    IconAction(TnIcons.Trash, "Remove") { actions.save { Store.setApp(app, null) } }
+                }
+            }
+        }.toTypedArray())
+        if (apps.isNotEmpty() && !whole) Note("Rules for apps only work while this Mac's traffic goes through the VPN. Choose that in Settings.", Status.Warn)
+        if (apps.any { MacApps.name(it.first) == "Safari" }) Note("macOS loads Safari's pages together with those that other apps show, so this rule holds for some of them too.")
+
         Caption("Services and countries")
         if (vault.rules.isEmpty()) Note("None")
         else Rows(*vault.rules.toList().map { (key, target) ->
@@ -120,8 +155,9 @@ fun RulesPage(actions: Actions) {
         if (vault.effectiveDns.route == DnsRoute.REMOTE && vault.rules.keys.any { SiteRules.isCountry(it) && it != SiteRules.IRAN }) {
             Note("With DNS at the other end, sites of a country under names like .com are missed. Choose DNS servers of your own on the DNS page to catch them.")
         }
-        Note("If two rules match, your own lists win, then services, then countries. Of two lists, the narrower range or the longer name wins. A connection chosen for a rule runs next to the VPN, and if it is down, its traffic is blocked rather than sent another way.")
+        Note("If two rules match, your own lists win, then the app's, then services, then countries. An app that goes direct does so for everything. Of two lists, the narrower range or the longer name wins. A connection chosen for a rule runs next to the VPN, and if it is down, its traffic is blocked rather than sent another way.")
     }
+    if (addingApp) AppSheet(vault, actions) { addingApp = false }
     if (adding) AddSheet(vault, { adding = false }) { key, target ->
         adding = false
         actions.save { Store.setRule(key, target) }
@@ -148,6 +184,49 @@ private fun AddSheet(vault: Vault, onClose: () -> Unit, onAdd: (String, String) 
                 }
             }
         }
+    }
+}
+
+/** The apps on this Mac without a rule, and where to send the one that is picked. */
+@Composable
+private fun AppSheet(vault: Vault, actions: Actions, onClose: () -> Unit) {
+    var search by remember { mutableStateOf("") }
+    val all by produceState<List<String>?>(null) { value = withContext(Dispatchers.IO) { runCatching { MacApps.installed() }.getOrDefault(emptyList()) } }
+    val found = all.orEmpty().filter { it !in vault.appRoutes.apps && MacApps.name(it).contains(search.trim(), ignoreCase = true) }
+    fun add(app: String, target: String) {
+        onClose()
+        actions.save { Store.setApp(app, target) }
+    }
+    Sheet("A rule for an app", onClose, { Action("Cancel", onClick = onClose) }) {
+        Field("", search, { search = it }, Modifier.fillMaxWidth(), hint = "Search", icon = TnIcons.Search)
+        LazyColumn(Modifier.fillMaxWidth().height(300.dp)) {
+            if (found.isEmpty()) item { Note(if (all == null) "Looking for apps…" else "Nothing found") }
+            items(found, key = { it }) { app ->
+                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppIcon(app)
+                    Text(MacApps.name(app), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    MenuOf({ targetChoices(vault, own = true, chosen = null) { add(app, it) } }) { open -> Action("Send it…", onClick = open) }
+                }
+            }
+        }
+    }
+}
+
+/** The app's own icon, as Finder shows it. */
+@Composable
+private fun AppIcon(app: String) {
+    val image by produceState<ImageBitmap?>(null, app) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val icon = FileSystemView.getFileSystemView().getSystemIcon(File(app), 32, 32) ?: return@runCatching null
+                BufferedImage(icon.iconWidth, icon.iconHeight, BufferedImage.TYPE_INT_ARGB).also { b ->
+                    b.createGraphics().apply { icon.paintIcon(null, this, 0, 0) }.dispose()
+                }.toComposeImageBitmap()
+            }.getOrNull()
+        }
+    }
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        image?.let { Image(it, null, Modifier.size(24.dp)) } ?: Icon(TnIcons.Laptop, null, Modifier.size(18.dp), tint = muted)
     }
 }
 

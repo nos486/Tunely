@@ -14,6 +14,7 @@ For Macs with Apple silicon, macOS 13 or newer.
 - **Proxy only** changes nothing on the Mac. Point a program at the address shown.
 - Any number of proxies run next to each other and next to the VPN, each connecting directly. If something runs already, Tunely asks whether the next one goes directly or through it, so connections can still be stacked. Keyhan always goes directly.
 - V2Ray subscriptions, and the Android app's rules: IP ranges and sites of your own, countries and services go through the VPN, through a connection of their own or direct. **Everything without a rule** can go direct too.
+- Rules for apps: each through a connection of its own, through the VPN or direct. They need the VPN, not the proxy settings.
 - SSH with keys, port forwards and jump hosts.
 - DNS at the far end, or your own servers over plain DNS, DoH or DoT.
 - The address that sites see, the traffic, and a log for each connection.
@@ -27,7 +28,9 @@ Apple keeps its VPN interface for apps signed with a paid account. Tunely makes 
 programs → utun (Xray, as root) → DnsFront (rules, DNS) → the connection's proxy → Outside (Xray tied to the network card) → server
 ```
 
-`app/src/main/resources/vpn.sh` is the only part that runs as root. It starts Xray with a config of its own, sets the DNS server, takes a few known words from a pipe, and puts everything back when Tunely ends, also after a crash. The VPN takes Tunely's own traffic too, so its connections leave through `Outside.kt`.
+Xray knows which program each connection comes from. Those of an app with a rule reach `DnsFront` with a login whose name says which rule it is, and `DnsFront` picks the proxy.
+
+`app/src/main/resources/vpn.sh` is the only part that runs as root. It starts Xray with a config of its own, sets the DNS server, takes a few known words and the paths of apps from a pipe, and puts everything back when Tunely ends, also after a crash. The VPN takes Tunely's own traffic too, so its connections leave through `Outside.kt`.
 
 ## OpenVPN, WireGuard and the others
 

@@ -147,6 +147,34 @@ class OwnRulesTest {
         }
     }
 
+    /** On a Mac, the VPN engine tells whose traffic it is by a login. */
+    @Test
+    fun appsWithARuleOfTheirOwn() {
+        val here = server("here", socks = false)
+        val main = server("main")
+        val office = server("office")
+        TunnelHub.update("a") { TunnelStatus(phase = Phase.CONNECTED, proxyPort = office.localPort) }
+        TunnelHub.update("b") { TunnelStatus() }
+        val vault = Vault(profiles = listOf(Profile(id = "a"), Profile(id = "b")), siteRules = emptyMap(), ownRules = listOf(OwnRule(sites = listOf("5.0.0.0/8"), target = "a")))
+        setVault(vault)
+        val targets = mapOf("1" to "a", "2" to AppRoutes.DIRECT, "3" to SiteRules.VPN, "4" to "b")
+        val front = DnsFront(main.localPort, appTarget = targets::get).start()
+        try {
+            assertEquals("main", ask(front, "7.7.7.7"))
+            assertEquals("office", ask(front, "7.7.7.7", app = "1"))
+            assertEquals("here", ask(front, "127.0.0.1", here.localPort, app = "2"))
+            assertEquals("office", ask(front, "5.5.5.5", app = "3"))
+            // Its connection is not running: blocked, not sent another way.
+            assertEquals("refused", ask(front, "7.7.7.7", app = "4"))
+            assertEquals("main", ask(front, "7.7.7.7", app = "9"))
+            setVault(vault.copy(restDirect = true))
+            assertEquals("here", ask(front, "127.0.0.1", here.localPort))
+            assertEquals("main", ask(front, "7.7.7.7", app = "3"))
+        } finally {
+            front.close()
+        }
+    }
+
     /** The company's network goes through Keyhan and all else around it, also when only a name is known. */
     @Test
     fun aRangeHoldsForANameInIt() {
@@ -175,11 +203,15 @@ class OwnRulesTest {
         (f.get(Store) as MutableStateFlow<Vault>).value = v
     }
 
-    private fun ask(front: DnsFront, host: String, port: Int = 443): String = Socket(loopback, front.port).use { s ->
+    private fun ask(front: DnsFront, host: String, port: Int = 443, app: String? = null): String = Socket(loopback, front.port).use { s ->
         s.soTimeout = 10_000
         val input = DataInputStream(s.getInputStream())
-        s.getOutputStream().write(byteArrayOf(5, 1, 0))
+        s.getOutputStream().write(byteArrayOf(5, 1, if (app == null) 0 else 2))
         input.readFully(ByteArray(2))
+        if (app != null) {
+            s.getOutputStream().write(byteArrayOf(1, app.length.toByte()) + app.toByteArray() + byteArrayOf(1, '-'.code.toByte()))
+            input.readFully(ByteArray(2))
+        }
         val to = SiteText.range(host)?.let { byteArrayOf(1) + InetAddress.getByName(host).address }
             ?: (byteArrayOf(3, host.length.toByte()) + host.toByteArray())
         s.getOutputStream().write(byteArrayOf(5, 1, 0) + to + byteArrayOf((port shr 8).toByte(), port.toByte()))

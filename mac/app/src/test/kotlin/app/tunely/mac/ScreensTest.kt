@@ -68,6 +68,8 @@ class ScreensTest {
         Store.setRule("s-youtube", list[0].id)
         Store.putOwnRule(OwnRule(name = "Office network", sites = listOf("10.20.0.0/16", "company.com"), target = list[0].id))
         Store.putOwnRule(OwnRule(sites = listOf("bank.example"), target = AppRoutes.DIRECT))
+        Store.setApp("/Applications/Google Chrome.app", list[0].id)
+        Store.setApp("/Applications/Steam.app", AppRoutes.DIRECT)
         for (i in 0..59) Traffic.sample(
             TunnelHub.status.value.mapValues { (_, s) -> s.copy(sent = s.sent + i * i * 900L, received = s.received + (i * 80_000L) + (i % 9) * (i % 7) * 60_000L) },
             now = System.currentTimeMillis() - (60 - i) * 1000,

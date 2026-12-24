@@ -50,8 +50,16 @@ jobs:
       - name: Check what mac/build.sh needs
         run: |
           bash -n mac/build.sh
-          curl -fsSL "$(grep -o 'https://api.adoptium.net[^"]*' mac/build.sh)" -o "$RUNNER_TEMP/jdk.tar.gz"
-          tar -tzf "$RUNNER_TEMP/jdk.tar.gz" | grep -E '^[^/]+/Contents/Home/bin/jpackage$'
+          eval "$(sed -n '/^java_from=(/,/^)/p' mac/build.sh)"
+          good=0
+          for url in "${java_from[@]}"; do
+            if curl -fsSL "$url" -o "$RUNNER_TEMP/jdk.tar.gz" && tar -tzf "$RUNNER_TEMP/jdk.tar.gz" | grep -E '^[^/]+/Contents/Home/bin/jpackage$'; then
+              good=$((good + 1))
+            else
+              echo "::warning::$url does not work now"
+            fi
+          done
+          [ $good -gt 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
         with:
