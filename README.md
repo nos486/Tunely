@@ -11,7 +11,7 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 ![Android 8.0 or newer](https://img.shields.io/badge/Android-8.0%2B-0E7490?logo=android&logoColor=white)
 ![Kotlin and Jetpack Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-0E7490?logo=kotlin&logoColor=white)
 
-**[Download the APK](https://github.com/nos486/tunely/releases/download/debug/tunely-debug.apk)** · **[Download for the Mac](https://github.com/nos486/tunely/releases/download/debug/tunely-mac.dmg)** · [All releases](https://github.com/nos486/tunely/releases) · [Get started](#get-started) · [Features](#features) · [Architecture](#architecture) · [Build](#build-it-yourself)
+**[Download the APK](https://github.com/nos486/tunely/releases/download/debug/tunely-debug.apk)** · **[Download for the Mac](https://github.com/nos486/tunely/releases/download/debug/tunely-mac.dmg)** · [All releases](https://github.com/nos486/tunely/releases) · [Screenshots](#screenshots) · [Get started](#get-started) · [Features](#features) · [Architecture](#architecture) · [Build](#build-it-yourself)
 
 </div>
 
@@ -24,6 +24,20 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 - **Iranian sites skip the VPN.** Traffic to Iranian addresses and domains goes out directly, and so do the devices at home. Other countries, and services such as Google or Instagram, can go direct or through a connection of their own.
 - **It stays connected.** Tunely reconnects as soon as the network changes, and comes back after a reboot.
 - **Your secrets stay yours.** Passwords and keys are encrypted on the phone and left out of its backups.
+
+## Screenshots
+
+<div align="center">
+
+**Android**
+
+<img src="docs/screens/android-home.png" width="32%" alt="Tunely's home screen on Android: a V2Ray connection running through an SSH server, and a WireGuard connection that only YouTube and Chrome use."> <img src="docs/screens/android-apps.png" width="32%" alt="Connection per app on Android: YouTube and Chrome use Amsterdam, Maps goes direct."> <img src="docs/screens/android-light.png" width="32%" alt="The same home screen in the light theme.">
+
+**Mac**
+
+<img src="docs/screens/mac-home.png" width="49%" alt="Tunely on the Mac, connected to Frankfurt through an SSH server, with the exit address and the traffic."> <img src="docs/screens/mac-connections.png" width="49%" alt="The list of connections on the Mac, in the light theme.">
+
+</div>
 
 ## Architecture
 
