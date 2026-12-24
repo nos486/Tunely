@@ -48,8 +48,16 @@ For development, with a JDK 21:
 ./gradlew :mac:dmg           # on a Mac only
 ```
 
-The **Mac app** workflow does the same and keeps the dmg on the run's page; the last number of its version is the run's. It isn't signed with an Apple developer account, so after copying Tunely to Applications, allow it once:
+The **Mac app** workflow does the same and keeps the dmg on the run's page. Such a test build is called `test-31`, after the run. Releases come from the **Android CI** workflow, which puts the dmg next to the APK, with the same version ([how](../README.md#build-it-yourself)).
+
+The app isn't signed with an Apple developer account, so after copying Tunely to Applications, allow it once:
 
 ```
 xattr -cr /Applications/Tunely.app
 ```
+
+## Updates
+
+The app looks at `mac.json` in the **debug** release a minute after it opens and every 12 hours, says when a newer version is out, and installs it from **Settings → Updates**. It downloads the dmg, checks its SHA-256, and puts the new app next to the old one. `app/src/main/resources/update.sh` swaps the two after Tunely has ended and opens the new one. What Tunely downloads itself needs no `xattr`.
+
+A test build doesn't announce releases, but Settings offers the newest one.

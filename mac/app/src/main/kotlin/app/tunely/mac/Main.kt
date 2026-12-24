@@ -29,8 +29,8 @@ import java.nio.channels.FileLock
 import javax.swing.JOptionPane
 import kotlin.system.exitProcess
 
-/** From the packager; missing when Gradle runs the program. */
-private val version = System.getProperty("jpackage.app-version").orEmpty()
+/** From the build (mac/app/build.gradle.kts): 0.11.0 for a release, test-31 for others. */
+private val version = System.getProperty("tunely.version").orEmpty()
 
 /** Held until the program ends. */
 private var only: FileLock? = null
@@ -66,6 +66,8 @@ fun main() {
         val vault by Store.vault.collectAsState()
         val status by TunnelHub.status.collectAsState()
         val tray = rememberTrayState()
+        val updates = remember { Updates(files, version, Updates.runningApp(), quit = ::exitApplication) }
+        LaunchedEffect(Unit) { updates.watch { host.alert(2, "Tunely ${it.version} is out", "Open Tunely to update") } }
         LaunchedEffect(Unit) { host.alerts.collect { tray.sendNotification(Notification(it.title, it.text, Notification.Type.Warning)) } }
         // A click on the Dock icon brings the window back.
         LaunchedEffect(Unit) {
@@ -97,7 +99,7 @@ fun main() {
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(620, 420) }
             LaunchedEffect(open) { if (open) window.toFront() }
-            App(host, tunnels, problem)
+            App(host, tunnels, problem, updates = updates)
         }
     }
 }

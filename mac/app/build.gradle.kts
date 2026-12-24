@@ -15,8 +15,11 @@ plugins {
 
 val mac = System.getProperty("os.name").startsWith("Mac")
 
-// The last number is that of the workflow's run, so that two downloads can be told apart. 0 is a build by hand.
-val appVersion = "1.1.${System.getenv("TUNELY_BUILD") ?: "0"}"
+// A release has the number of the Android app's. Others are named after the workflow's run, so that
+// two downloads can be told apart; 0 is a build by hand.
+val release = System.getenv("TUNELY_VERSION").orEmpty()
+val testBuild = System.getenv("TUNELY_BUILD") ?: "0"
+val appVersion = release.ifEmpty { "test-$testBuild" }
 
 // Xray-core's own program, the version that the Android app has as a library (app/build.gradle.kts).
 // Bump the version and the hashes together; Xray publishes them next to each file (.dgst).
@@ -87,9 +90,11 @@ tasks.test {
 
 compose.desktop.application {
     mainClass = "app.tunely.mac.MainKt"
+    jvmArgs("-Dtunely.version=$appVersion")
     nativeDistributions {
         packageName = "Tunely"
-        packageVersion = appVersion
+        // The packager refuses 0.x for a Mac. The real one is put in below.
+        packageVersion = "1.0.0"
         appResourcesRootDir.set(resourcesDir)
         // What the code reaches by name, which the packager can't see: elliptic curves for TLS, and names.
         modules("jdk.crypto.ec", "java.naming", "jdk.unsupported")
@@ -114,11 +119,18 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(xr
 tasks.matching { it.name == "createDistributable" }.configureEach {
     val app = layout.buildDirectory.dir("compose/binaries/main/app/Tunely.app")
     val entitlements = file("../keyhan/host/keyhan-mac.entitlements")
+    // macOS takes numbers only.
+    val number = release.ifEmpty { "0.0.$testBuild" }
+    inputs.property("number", number)
     doLast {
-        fun codesign(vararg args: String) {
-            val p = ProcessBuilder("/usr/bin/codesign", "--force", "--sign", "-", *args).redirectErrorStream(true).start()
+        fun tell(vararg command: String) {
+            val p = ProcessBuilder(*command).redirectErrorStream(true).start()
             val said = p.inputStream.readBytes().decodeToString()
-            if (p.waitFor() != 0) throw GradleException("codesign: $said")
+            if (p.waitFor() != 0) throw GradleException("${command[0]}: $said")
+        }
+        fun codesign(vararg args: String) = tell("/usr/bin/codesign", "--force", "--sign", "-", *args)
+        for (key in listOf("CFBundleShortVersionString", "CFBundleVersion")) {
+            tell("/usr/bin/plutil", "-replace", key, "-string", number, "${app.get().asFile}/Contents/Info.plist")
         }
         val programs = app.get().asFile.walk().filter { it.isFile && it.name in listOf("xray", "keyhan-mac") }.toList()
         if (programs.none { it.name == "xray" }) throw GradleException("Xray is not in the app")
@@ -126,8 +138,8 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
         // The packager also signs them again, without what lets Keyhan's start its small Linux.
         programs.filter { it.name == "keyhan-mac" }.forEach {
             codesign("--entitlements", entitlements.path, it.path)
-            codesign("--preserve-metadata=entitlements,flags,runtime", app.get().asFile.path)
         }
+        codesign("--preserve-metadata=entitlements,flags,runtime", app.get().asFile.path)
     }
 }
 
@@ -135,7 +147,7 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
 val dmg by tasks.registering {
     dependsOn("createDistributable")
     val app = layout.buildDirectory.dir("compose/binaries/main/app/Tunely.app")
-    val image = layout.buildDirectory.file("dmg/Tunely-$appVersion.dmg")
+    val image = layout.buildDirectory.file(if (release.isEmpty()) "dmg/Tunely-$appVersion.dmg" else "dmg/tunely-v$release-mac.dmg")
     val parts = temporaryDir.toPath()
     inputs.dir(app)
     outputs.file(image)
