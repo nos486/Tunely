@@ -59,7 +59,7 @@ fun main() {
         tunnels.close()
         host.close()
     })
-    if (Store.chain.isNotEmpty()) tunnels.resume()
+    if (Store.vault.value.running.isNotEmpty()) tunnels.resume()
 
     application(exitProcessOnExit = true) {
         var open by remember { mutableStateOf(true) }
@@ -74,17 +74,17 @@ fun main() {
             }) }
         }
 
-        val up = vault.chain.count { status[it.id]?.phase == Phase.CONNECTED }
+        val up = vault.running.count { status[it]?.phase == Phase.CONNECTED }
         Tray(
             icon = TunnelIcon.painter(),
             state = tray,
             tooltip = "Tunely",
             menu = {
-                Item(if (vault.chain.isEmpty()) "Not connected" else "$up of ${vault.chain.size} connected", enabled = false) {}
+                Item(if (vault.running.isEmpty()) "Not connected" else "$up of ${vault.running.size} connected", enabled = false) {}
                 Separator()
                 Item("Open Tunely") { open = true }
-                if (vault.chain.isNotEmpty()) Item("Stop all") { tunnels.stopAll() }
-                else if (vault.lastChain.isNotEmpty()) Item("Connect again") { tunnels.resume() }
+                if (vault.running.isNotEmpty()) Item("Stop all") { tunnels.stopAll() }
+                else if (vault.hasLast) Item("Connect again") { tunnels.resume() }
                 Item("Quit Tunely", onClick = ::exitApplication)
             },
         )

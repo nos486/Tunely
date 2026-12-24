@@ -84,7 +84,7 @@ data class Profile(
     val compression: Boolean = false,
     /** The mode last used to start this connection (true: VPN, false: proxy). Only a default for the UI. */
     val vpn: Boolean = false,
-    /** True while this connection is in the running chain ([Vault.chain]). */
+    /** True while this connection is one of [Vault.running]. */
     val active: Boolean = false,
     /** Port of this connection's SOCKS5 proxy on 127.0.0.1 while it runs; 0 picks a free one. */
     val proxyPort: Int = 0,
@@ -196,6 +196,13 @@ data class ChainEntry(
     val vpn: Boolean = false,
 )
 
+/** A connection that runs as a proxy of its own, next to the chain: directly, or through the running one [via]. */
+@Serializable
+data class ProxyEntry(
+    val id: String,
+    val via: String = "",
+)
+
 @Serializable
 data class Vault(
     val profiles: List<Profile> = emptyList(),
@@ -203,6 +210,13 @@ data class Vault(
     val chain: List<ChainEntry> = emptyList(),
     /** The chain as it was before "Stop all", so the Quick Settings tile can bring it back. */
     val lastChain: List<ChainEntry> = emptyList(),
+    /**
+     * On the Mac, connections run next to each other, and [chain] is only the way of the one that has
+     * the Mac's traffic. These are all the others, each after the one it goes through. Empty on Android.
+     */
+    val proxies: List<ProxyEntry> = emptyList(),
+    /** The same for [proxies] as [lastChain] is for [chain]. */
+    val lastProxies: List<ProxyEntry> = emptyList(),
     /** "host:port|key-type" -> base64 host key blob */
     val knownHosts: Map<String, String> = emptyMap(),
     /** The global DNS server used while a connection runs as VPN. */
@@ -238,6 +252,61 @@ data class Vault(
     /** [key]'s traffic goes to [target] from now on; null removes the rule. */
     fun withRule(key: String, target: String?): Vault = copy(siteRules = if (target == null) rules - key else rules + (key to target))
 
+    /** Every connection that the user started, each after the one it goes through. */
+    val running: List<String> get() = chain.map { it.id } + proxies.map { it.id }
+
+    /** There is something for [Store.runLast] to bring back. */
+    val hasLast: Boolean get() = lastChain.isNotEmpty() || lastProxies.isNotEmpty()
+
+    /** The way to the running [id]: the connections it goes through, the direct one first, and itself. */
+    fun pathOf(id: String): List<String> {
+        val i = chain.indexOfFirst { it.id == id }
+        if (i >= 0) return chain.take(i + 1).map { it.id }
+        val e = proxies.firstOrNull { it.id == id } ?: return emptyList()
+        return (if (e.via.isEmpty()) emptyList() else pathOf(e.via)) + id
+    }
+
+    /** [id] and everything that goes through it, that last one first. Empty if it does not run. */
+    fun above(id: String): List<String> {
+        if (id !in running) return emptyList()
+        val i = chain.indexOfFirst { it.id == id }
+        val all = if (i >= 0) chain.drop(i).map { it.id }.toMutableList() else mutableListOf(id)
+        proxies.forEach { if (it.via in all && it.id !in all) all += it.id }
+        return all.asReversed()
+    }
+
+    /** Without [id] and everything that goes through it. */
+    fun without(id: String): Vault {
+        val gone = above(id).toSet()
+        return copy(chain = chain.filter { it.id !in gone }, proxies = proxies.filter { it.id !in gone })
+    }
+
+    /** With [id] as a proxy of its own, through the running [via] if that isn't empty. Null if that can't be. */
+    fun withProxy(id: String, via: String): Vault? {
+        if (id in running || (via.isNotEmpty() && via !in running)) return null
+        return copy(proxies = proxies + ProxyEntry(id, via))
+    }
+
+    /**
+     * With [id] holding the device's traffic, through the running proxy [via] if that isn't empty. A
+     * proxy that already runs keeps its own way. Null while another connection has the traffic.
+     */
+    fun withVpn(id: String, via: String): Vault? {
+        if (chain.isNotEmpty()) return null
+        val below = if (id in running) pathOf(id) - id else if (via.isEmpty()) emptyList() else pathOf(via).ifEmpty { return null }
+        return copy(
+            chain = below.map { ChainEntry(it) } + ChainEntry(id, vpn = true),
+            proxies = proxies.filter { it.id != id && it.id !in below },
+        )
+    }
+
+    /** When nothing in the chain has the device's traffic any more, what is left of it are proxies. */
+    fun settled(): Vault {
+        if (chain.isEmpty() || chain.last().vpn) return this
+        val left = chain.mapIndexed { i, e -> ProxyEntry(e.id, if (i == 0) "" else chain[i - 1].id) }
+        return copy(chain = emptyList(), proxies = left + proxies)
+    }
+
     /** The connections to list: all of them, less the saved Keyhan one while Keyhan is off. */
     val shownProfiles: List<Profile> get() = if (keyhanOn) profiles else profiles.filterNot { it.isKeyhan }
 
@@ -249,11 +318,13 @@ data class Vault(
         if (on) return copy(keyhanOn = true)
         val ids = profiles.filter { it.isKeyhan }.map { it.id }.toSet()
         val chain = chain.takeWhile { it.id !in ids }
-        val stopped = this.chain.drop(chain.size).map { it.id }.toSet()
+        val stopped = ids.flatMap(::above).toSet()
         return copy(
             keyhanOn = false,
             chain = chain,
             lastChain = lastChain.takeWhile { it.id !in ids },
+            proxies = ids.fold(this) { v, id -> v.without(id) }.proxies,
+            lastProxies = lastProxies.filter { it.id !in ids },
             profiles = profiles.map { if (it.active && it.id in stopped) it.copy(active = false) else it },
             appRoutes = ids.fold(appRoutes) { r, id -> r.assign(id, emptyList()) },
             paused = paused - ids,
@@ -267,7 +338,7 @@ data class Vault(
     fun appConnections(apps: Boolean = true): List<String> {
         if (chain.lastOrNull()?.vpn != true) return emptyList()
         val wanted = (if (apps) appRoutes.connections else emptyList()) + ruleConnections
-        return wanted.distinct().filter { id -> id !in paused && chain.none { it.id == id } && profiles.any { it.id == id } }
+        return wanted.distinct().filter { id -> id !in paused && id !in running && profiles.any { it.id == id } }
     }
 
     /**

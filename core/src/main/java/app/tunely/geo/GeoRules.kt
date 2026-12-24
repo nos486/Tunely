@@ -311,7 +311,7 @@ object GeoRules {
     }
 
     private fun fetch(urls: List<String>): ByteArray {
-        val top = Store.chain.lastOrNull()?.let { TunnelHub.get(it.id)?.proxyPort } ?: 0
+        val top = Store.vault.value.let { it.chain.lastOrNull()?.id ?: it.proxies.firstOrNull()?.id }?.let { TunnelHub.get(it)?.proxyPort } ?: 0
         val ports = listOfNotNull(top.takeIf { it > 0 }, 0)
         var last: Exception? = null
         for (port in ports) for (url in urls) {

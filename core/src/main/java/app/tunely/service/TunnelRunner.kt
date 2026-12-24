@@ -107,7 +107,7 @@ class TunnelRunner(
                 srv.start()
                 sshProxy = srv
             } catch (e: Exception) {
-                fail(first, "Port $proxyPort on this phone is in use, so the proxy can't start. Pick another port in Advanced settings")
+                fail(first, "Port $proxyPort is in use, so the proxy can't start. Pick another port in this connection's settings")
                 return
             }
         }

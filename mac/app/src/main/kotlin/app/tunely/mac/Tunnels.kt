@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.net.NetworkInterface
 
-/** Runs the chain, as TunnelService does on Android. Everything here happens in order, on [one]. */
+/** Runs the connections, as TunnelService does on Android. Everything here happens in order, on [one]. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class Tunnels(private val host: MacHost) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -26,7 +26,7 @@ class Tunnels(private val host: MacHost) {
     /** Each running connection's proxy port, kept while it stays in the chain. */
     private val ports = HashMap<String, Int>()
 
-    /** Running next to the chain, only for the sites that a rule gives them. */
+    /** Running only for the sites that a rule gives them. */
     private var extras = emptySet<String>()
 
     /** Of those, the ones that hit an error only the user can fix. Not started again until something changes. */
@@ -48,22 +48,37 @@ class Tunnels(private val host: MacHost) {
         }
     }
 
-    /** Starts [p] on top of the chain; [system] sends the Mac's apps through it. Starts it again if it runs. */
-    fun start(p: Profile, system: Boolean) = act {
+    /**
+     * Starts [p] next to what runs already: with [system] it gets the Mac's traffic, otherwise it is a
+     * proxy of its own. It connects directly, or through the running connection [via]. A proxy that
+     * runs already can get the Mac's traffic too, and stays on the way it has.
+     */
+    fun start(p: Profile, system: Boolean, via: String = "") = act {
         when {
-            Store.chain.any { it.id == p.id } -> runners.remove(p.id)?.stop()
-            p.id in extras && Store.chainClosed -> {
+            !supported(p) -> LogBus.w(p, UNSUPPORTED)
+            p.isKeyhan && via.isNotEmpty() -> LogBus.w(p, "Not started: Keyhan connects directly")
+            Store.startNextTo(p.id, system, via) -> {
                 gaveUp -= p.id
+                // It runs as something else already: as a proxy, or for a rule.
                 runners.remove(p.id)?.stop()
             }
-            !supported(p) -> LogBus.w(p, UNSUPPORTED)
-            p.isKeyhan && Store.chain.isNotEmpty() -> LogBus.w(p, "Not started: Keyhan connects directly. Stop the other connection first")
-            !Store.push(p.id, system) -> LogBus.w(p, "Not started: the last connection has this Mac's traffic. Stop it first")
+            else -> LogBus.w(p, if (system) "Not started: another connection has this Mac's traffic. Stop it first" else "Not started: it runs already, or what it should go through does not")
         }
         sync()
     }
 
-    /** Stops [id] and what runs on top of it. */
+    /** Connects [id] again with its settings as they are now, if it runs. */
+    fun restart(id: String) = act {
+        val p = Store.profile(id) ?: return@act
+        val newPort = p.proxyPort in 1..65535 && p.proxyPort != ports[id]
+        gaveUp -= id
+        // What goes through it finds it at the same port, unless that is what changed.
+        for (one in if (newPort) Store.vault.value.above(id).ifEmpty { listOf(id) } else listOf(id)) runners.remove(one)?.stop()
+        if (newPort) ports.remove(id)
+        sync()
+    }
+
+    /** Stops [id] and what goes through it. */
     fun stop(id: String) = act {
         Store.removeFrom(id).forEach { rid ->
             runners.remove(rid)?.stop()
@@ -79,9 +94,9 @@ class Tunnels(private val host: MacHost) {
         LogBus.i(null, "All connections stopped")
     }
 
-    /** Brings back the chain of the last time, up to the first connection that can't run here. */
+    /** Brings back what ran the last time, as far as it can run here. */
     fun resume() = act {
-        Store.setChain(Store.chain.ifEmpty { Store.tileChain() }.takeWhile { e -> Store.profile(e.id)?.let(::supported) == true })
+        Store.runLast(::supported)
         sync()
     }
 
@@ -96,30 +111,28 @@ class Tunnels(private val host: MacHost) {
     }
 
     /**
-     * Makes the runners match [Store.chain], from the bottom up: each connects through the one below.
-     * While the chain has the Mac's traffic, the connections of rules run next to it, each directly.
+     * Makes the runners match what [Store] says should run: the connection with the Mac's traffic and
+     * those it goes through, the proxies next to it, and what the rules for sites need besides.
      */
     private fun sync(): Unit = synchronized(runners) {
-        val chain = Store.chain
-        val forRules = Store.vault.value.appConnections(apps = false).filter { id -> Store.profile(id)?.let(::supported) == true }.toSet()
+        Store.settle()
+        val vault = Store.vault.value
+        val running = vault.running
+        val forRules = vault.appConnections(apps = false).filter { id -> Store.profile(id)?.let(::supported) == true }.toSet()
         if (forRules.isEmpty()) gaveUp.clear()
-        if (chain.isNotEmpty() || forRules.isNotEmpty()) host.openWayOut()
-        // One that moves into the chain has to start again, to go through the connection below it.
-        runners.keys.filter { id -> (chain.none { it.id == id } && id !in forRules - gaveUp) || (id in extras && id !in forRules) }.forEach { id ->
+        if (running.isNotEmpty() || forRules.isNotEmpty()) host.openWayOut()
+        // One that ran for a rule and is started by the user has to start again: it may go another way.
+        runners.keys.filter { id -> (id !in running && id !in forRules - gaveUp) || (id in extras && id !in forRules) }.forEach { id ->
             runners.remove(id)?.stop()
             ports.remove(id)
         }
         extras = forRules
-        var below = 0
-        var belowName: String? = null
-        var belowSsh = false
-        for (e in chain) {
-            val p = Store.profile(e.id) ?: break
-            val port = portOf(p)
-            runners.getOrPut(e.id) { TunnelRunner(e.id, scope, port, below, e.vpn, belowName, belowSsh, ::onGaveUp) }.start()
-            below = port
-            belowName = p.displayName
-            belowSsh = p.isSsh
+        // Each after the one it goes through.
+        for (id in running) {
+            val p = Store.profile(id) ?: continue
+            val via = vault.pathOf(id).dropLast(1).lastOrNull()?.let(Store::profile)
+            val vpn = vault.chain.any { it.id == id && it.vpn }
+            runners.getOrPut(id) { TunnelRunner(id, scope, portOf(p), via?.let(::portOf) ?: 0, vpn, via?.displayName, via?.isSsh == true, ::onGaveUp) }.start()
         }
         for (id in forRules - gaveUp) {
             val p = Store.profile(id) ?: continue
@@ -130,7 +143,7 @@ class Tunnels(private val host: MacHost) {
 
     private fun portOf(p: Profile): Int = ports.getOrPut(p.id) { if (p.proxyPort in 1..65535) p.proxyPort else freePort() }
 
-    /** [id] hit an error only the user can fix. It left the chain, and so did everything on top of it. */
+    /** [id] hit an error only the user can fix. It was taken out, and so was everything that goes through it. */
     private fun onGaveUp(id: String) = act {
         synchronized(runners) {
             runners.remove(id)

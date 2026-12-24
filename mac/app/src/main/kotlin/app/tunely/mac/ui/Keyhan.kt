@@ -142,7 +142,7 @@ fun KeyhanEditor(saved: Profile, actions: Actions, onClose: () -> Unit) {
                     Store.setKeyhanOn(true)
                     Store.upsert(done)
                     // Running already: with the new settings from now on.
-                    if (Store.chain.any { it.id == done.id }) actions.tunnels.start(done, system = false)
+                    if (done.id in Store.vault.value.running) actions.tunnels.restart(done.id)
                     onClose()
                 }
             }
