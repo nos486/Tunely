@@ -15,6 +15,9 @@ plugins {
 
 val mac = System.getProperty("os.name").startsWith("Mac")
 
+// The last number is that of the workflow's run, so that two downloads can be told apart. 0 is a build by hand.
+val appVersion = "1.1.${System.getenv("TUNELY_BUILD") ?: "0"}"
+
 // Xray-core's own program, the version that the Android app has as a library (app/build.gradle.kts).
 // Bump the version and the hashes together; Xray publishes them next to each file (.dgst).
 val xrayVersion = "v26.11.9"
@@ -86,7 +89,7 @@ compose.desktop.application {
     mainClass = "app.tunely.mac.MainKt"
     nativeDistributions {
         packageName = "Tunely"
-        packageVersion = "1.0.0"
+        packageVersion = appVersion
         appResourcesRootDir.set(resourcesDir)
         // What the code reaches by name, which the packager can't see: elliptic curves for TLS, and names.
         modules("jdk.crypto.ec", "java.naming", "jdk.unsupported")
@@ -132,7 +135,7 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
 val dmg by tasks.registering {
     dependsOn("createDistributable")
     val app = layout.buildDirectory.dir("compose/binaries/main/app/Tunely.app")
-    val image = layout.buildDirectory.file("dmg/Tunely.dmg")
+    val image = layout.buildDirectory.file("dmg/Tunely-$appVersion.dmg")
     val parts = temporaryDir.toPath()
     inputs.dir(app)
     outputs.file(image)

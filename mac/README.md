@@ -48,7 +48,7 @@ For development, with a JDK 21:
 ./gradlew :mac:dmg           # on a Mac only
 ```
 
-The **Mac app** workflow does the same and keeps `Tunely.dmg` on the run's page. It isn't signed with an Apple developer account, so after copying Tunely to Applications, allow it once:
+The **Mac app** workflow does the same and keeps the dmg on the run's page; the last number of its version is the run's. It isn't signed with an Apple developer account, so after copying Tunely to Applications, allow it once:
 
 ```
 xattr -cr /Applications/Tunely.app

@@ -26,7 +26,11 @@ import java.awt.Dimension
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.channels.FileLock
+import javax.swing.JOptionPane
 import kotlin.system.exitProcess
+
+/** From the packager; missing when Gradle runs the program. */
+private val version = System.getProperty("jpackage.app-version").orEmpty()
 
 /** Held until the program ends. */
 private var only: FileLock? = null
@@ -34,7 +38,10 @@ private var only: FileLock? = null
 fun main() {
     val files = File(System.getProperty("user.home"), "Library/Application Support/Tunely").apply { mkdirs() }
     // Two at once would overwrite each other's saved connections.
-    only = RandomAccessFile(File(files, "lock"), "rw").channel.tryLock() ?: exitProcess(0)
+    only = RandomAccessFile(File(files, "lock"), "rw").channel.tryLock() ?: run {
+        JOptionPane.showMessageDialog(null, "Quit the other one from its icon in the menu bar, then open this one again.", "Tunely is already open", JOptionPane.INFORMATION_MESSAGE)
+        exitProcess(0)
+    }
 
     JschSetup.init()
     val key = KeychainKey(File(files, "vault.bin"))
@@ -85,7 +92,7 @@ fun main() {
         Window(
             onCloseRequest = { open = false },
             visible = open,
-            title = "Tunely",
+            title = "Tunely $version".trim(),
             state = rememberWindowState(width = 880.dp, height = 640.dp),
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(620, 420) }
