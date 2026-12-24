@@ -1,7 +1,10 @@
 package app.tunely.data
 
+import app.tunely.vpn.Socks5Client
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.UnknownHostException
 
 /**
@@ -11,6 +14,33 @@ import java.net.UnknownHostException
  */
 object Net {
     val ipv6: Boolean get() = Store.vault.value.ipv6
+
+    /**
+     * A SOCKS5 proxy on 127.0.0.1 that leads out beside the VPN, or 0 where Tunely's own sockets
+     * already do, as on Android. The Mac needs it: there, the VPN takes Tunely's traffic as well.
+     */
+    @Volatile var outside = 0
+
+    /** A connection to [host] from the device itself, not through the VPN. */
+    fun connect(host: String, port: Int, timeoutMs: Int): Socket {
+        val via = outside
+        val s = if (via > 0) {
+            if (blocked(host)) throw UnknownHostException("$host is an IPv6 address, and IPv6 is off in Settings")
+            Socks5Client.connect(via, host, port, timeoutMs).apply { soTimeout = 0 }
+        } else {
+            val to = InetSocketAddress(resolve(host), port)
+            Socket().also { s ->
+                try {
+                    s.connect(to, timeoutMs)
+                } catch (e: Exception) {
+                    runCatching { s.close() }
+                    throw e
+                }
+            }
+        }
+        s.tcpNoDelay = true
+        return s
+    }
 
     /** The address to dial for [host]: IPv4 only while IPv6 is off. */
     fun resolve(host: String): InetAddress {

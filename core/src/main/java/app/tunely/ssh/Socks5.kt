@@ -231,10 +231,8 @@ class ReverseSocksDaemon : ForwardedTCPIPDaemon {
         var sock: Socket? = null
         try {
             val req = Socks5.handshake(ins, out) ?: return
-            val s = Socket()
-            sock = s
-            try {
-                s.connect(InetSocketAddress(Net.resolve(req.host), req.port), 10_000)
+            val s = try {
+                Net.connect(req.host, req.port, 10_000).also { sock = it }
             } catch (e: IOException) {
                 Socks5.reply(out, 5)
                 LogBus.w(Store.profile(profileId), "Reverse SOCKS: ${req.host}:${req.port} unreachable")

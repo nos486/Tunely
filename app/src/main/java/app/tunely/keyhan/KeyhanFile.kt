@@ -2,16 +2,7 @@ package app.tunely.keyhan
 
 import android.content.Context
 import app.tunely.BuildConfig
-import app.tunely.data.KeyhanLogin
 import app.tunely.tunnel.Netstack
-
-/** What a licence file holds, as [CredentialReader] understood it. */
-class KeyhanCredential(val login: KeyhanLogin, /** Set when the file carries its own password. */ val password: String = "")
-
-/** Reads a licence file. Throws [KeyhanException] when it isn't one. */
-fun interface CredentialReader {
-    fun read(name: String, bytes: ByteArray): KeyhanCredential
-}
 
 /**
  * Keyhan's libraries and the licence file reader are a separate bundle (app/keyhan, see the

@@ -1,0 +1,104 @@
+name: Mac app
+
+# Tests on Linux, then builds Tunely.dmg on a Mac. It is on the run's page for 14 days.
+on:
+  pull_request:
+    paths:
+      - 'mac/app/**'
+      - 'mac/build.sh'
+      - 'mac/keyhan/**'
+      - 'app/keyhan/**'
+      - 'app/src/main/jni/**'
+      - '.github/workflows/keyhan-linux.yml'
+      - 'core/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - '.github/workflows/mac.yml'
+  workflow_dispatch:
+
+# GitHub has few Macs to give: a newer push takes the place of an older one still waiting for one.
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      # As mac/build.sh does it: without Android's tools.
+      - run: env -u ANDROID_HOME -u ANDROID_SDK_ROOT ./gradlew --configure-on-demand :mac:test
+      - name: Check what mac/build.sh needs
+        run: |
+          bash -n mac/build.sh
+          curl -fsSL "$(grep -o 'https://api.adoptium.net[^"]*' mac/build.sh)" -o "$RUNNER_TEMP/jdk.tar.gz"
+          tar -tzf "$RUNNER_TEMP/jdk.tar.gz" | grep -E '^[^/]+/Contents/Home/bin/jpackage$'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: |
+            mac/app/build/screens/
+            mac/app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  linux:
+    uses: ./.github/workflows/keyhan-linux.yml
+
+  dmg:
+    needs: [test, linux]
+    runs-on: macos-15
+    env:
+      TUNELY_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: keyhan-linux
+          path: mac/keyhan/out/linux
+      - name: Keyhan's command
+        run: mac/keyhan/host/build.sh mac/keyhan/out
+      - run: chmod +x gradlew && ./gradlew :mac:test :mac:dmg
+        env:
+          # The machine is only ours, and sudo asks nothing here: the VPN is tried for real.
+          TUNELY_VPN_TEST: 1
+      - name: Open the app from its dmg
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/tunely mac/app/build/dmg/*.dmg
+          app=/tmp/tunely/Tunely.app
+          codesign --verify --deep --strict "$app"
+          defaults read "$app/Contents/Info" CFBundleShortVersionString | grep -x "1.1.$TUNELY_BUILD"
+          "$(find "$app" -name xray -type f)" version
+          keyhan=$(find "$app" -name keyhan-mac -type f)
+          codesign --display --entitlements - "$keyhan" | grep -A2 com.apple.security.virtualization
+          # GitHub's Macs can't start virtual machines, but it has to get as far as saying so.
+          "$keyhan" --bridge 1085 02:00:00:00:00:01 /tmp/keyhan-console.log < /dev/null | tee /tmp/keyhan.out || true
+          grep -q '^failed' /tmp/keyhan.out && sed 's/^failed . //' /tmp/keyhan.out | base64 -d
+          du -sh "$app" mac/app/build/dmg/*.dmg
+          "$app/Contents/MacOS/Tunely" > /tmp/tunely.log 2>&1 &
+          pid=$!
+          sleep 20
+          cat /tmp/tunely.log
+          ls -la "$HOME/Library/Application Support/Tunely"
+          security find-generic-password -a Tunely -s "Tunely saved connections" > /dev/null && echo "The key is in the keychain"
+          # Fails if the app has ended by itself.
+          kill "$pid"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tunely-mac-${{ github.run_number }}
+          path: mac/app/build/dmg/*.dmg
+          retention-days: 14

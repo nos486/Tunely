@@ -115,21 +115,52 @@ object Store {
         return true
     }
 
+    /**
+     * The Mac's way to start [id]: with [vpn] it gets the Mac's traffic, otherwise it is a proxy of its
+     * own. It goes directly, or through the running connection [via]. False if that can't be.
+     */
+    @Synchronized
+    fun startNextTo(id: String, vpn: Boolean, via: String = ""): Boolean {
+        val v = _vault.value.settled()
+        if (!canRun(id)) return false
+        val next = (if (vpn) v.withVpn(id, via) else v.withProxy(id, via)) ?: return false
+        save(next.copy(
+            lastChain = next.chain,
+            lastProxies = next.proxies,
+            profiles = next.profiles.map { if (it.id == id) it.copy(active = true, vpn = vpn) else it },
+        ))
+        return true
+    }
+
+    /** See [Vault.settled]. */
+    @Synchronized
+    fun settle() {
+        val v = _vault.value
+        if (v.settled() != v) save(v.settled())
+    }
+
+    /** What ran the last time runs again, less what [supported] leaves out and what went through that. */
+    @Synchronized
+    fun runLast(supported: (Profile) -> Boolean) {
+        val v = _vault.value
+        val before = if (v.running.isEmpty()) v.copy(chain = v.lastChain, proxies = v.lastProxies) else v
+        val next = before.running.filterNot { id -> canRun(id) && profile(id)?.let(supported) == true }
+            .fold(before) { left, id -> left.without(id) }.settled()
+        val ids = next.running.toSet()
+        save(next.copy(profiles = v.profiles.map { it.copy(active = it.id in ids) }))
+    }
+
     /** Takes [id] and everything on top of it out of the chain. Returns the ids removed, top first. */
     @Synchronized
     fun removeFrom(id: String): List<String> {
         val v = _vault.value
-        val i = v.chain.indexOfFirst { it.id == id }
-        if (i < 0) {
+        val removed = v.above(id)
+        if (removed.isEmpty()) {
             if (profile(id)?.active == true) setActive(id, false)
             return emptyList()
         }
-        val removed = v.chain.drop(i).map { it.id }
-        save(v.copy(
-            chain = v.chain.take(i),
-            profiles = v.profiles.map { if (it.id in removed) it.copy(active = false) else it },
-        ))
-        return removed.asReversed()
+        save(v.without(id).copy(profiles = v.profiles.map { if (it.id in removed) it.copy(active = false) else it }))
+        return removed
     }
 
     /** Stops everything; remembers the chain for the Quick Settings tile. */
@@ -138,7 +169,9 @@ object Store {
         val v = _vault.value
         save(v.copy(
             chain = emptyList(),
-            lastChain = v.chain.ifEmpty { v.lastChain },
+            proxies = emptyList(),
+            lastChain = if (v.running.isEmpty()) v.lastChain else v.chain,
+            lastProxies = if (v.running.isEmpty()) v.lastProxies else v.proxies,
             profiles = v.profiles.map { it.copy(active = false) },
         ))
     }
@@ -175,7 +208,7 @@ object Store {
         val list = v.profiles.toMutableList()
         val i = list.indexOfFirst { it.id == p.id }
         // Whether it runs is the chain's business, not the editor's: keep the stored value.
-        val fixed = p.copy(active = v.chain.any { it.id == p.id })
+        val fixed = p.copy(active = p.id in v.running)
         val moved = i >= 0 && list[i].exitKey != fixed.exitKey
         if (i >= 0) list[i] = fixed else list.add(fixed)
         save(v.copy(profiles = list, exitIps = if (moved) v.exitIps - p.id else v.exitIps))
@@ -193,13 +226,14 @@ object Store {
     fun delete(id: String) {
         val v = _vault.value
         val list = v.profiles.filterNot { it.id == id }.map { it.copy(jumpIds = it.jumpIds - id) }
-        val i = v.chain.indexOfFirst { it.id == id }
-        val chain = if (i >= 0) v.chain.take(i) else v.chain
-        val keep = chain.map { it.id }.toSet()
+        val left = v.without(id)
+        val keep = left.running.toSet()
         save(v.copy(
             profiles = list.map { if (it.active && it.id !in keep) it.copy(active = false) else it },
-            chain = chain,
+            chain = left.chain,
+            proxies = left.proxies,
             lastChain = v.lastChain.filter { it.id != id },
+            lastProxies = v.copy(chain = v.lastChain, proxies = v.lastProxies).without(id).proxies,
             appRoutes = v.appRoutes.assign(id, emptyList()),
             siteRules = v.siteRules?.filterValues { it != id },
             exitIps = v.exitIps - id,
