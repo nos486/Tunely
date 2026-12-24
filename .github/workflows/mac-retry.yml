@@ -1,0 +1,31 @@
+name: Wait for a Mac
+
+# GitHub gives up after 15 minutes when it has no Mac free. This queues the Mac app again, for about
+# two hours, so that a release gets it without anyone looking. Real failures are left alone.
+on:
+  workflow_run:
+    workflows: [ 'Android CI', 'Mac app' ]
+    types: [ completed ]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  again:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 8
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: repos/${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          job=$(gh api "$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '[.jobs[] | select((.name | endswith("dmg")) and .conclusion == "cancelled")][0].id // empty')
+          [ -n "$job" ] || { echo "It was not the Mac"; exit 0; }
+          if gh api "$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q 'not acquired by Runner'; then
+            gh api -X POST "$REPO/actions/runs/$RUN/rerun-failed-jobs"
+            echo "Queued again"
+          else
+            echo "Someone cancelled it, or a newer push did"
+          fi

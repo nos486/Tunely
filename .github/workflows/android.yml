@@ -1,7 +1,7 @@
 name: Android CI
 
 # Makes the releases, for Android and the Mac. The APK is published first; the Mac app is added to the
-# same release when GitHub has a Mac free. If that fails, run the failed jobs again.
+# same release when GitHub has a Mac free (mac-retry.yml queues it again while there is none).
 # Both are built only for versions, so pushes to main cost nothing. Two ways to make one:
 #  - push a tag like v1.2.3, or create a release with that tag on GitHub
 #  - Actions > Android CI > Run workflow, and type the version (1.2.3); the tag is made for you

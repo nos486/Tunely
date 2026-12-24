@@ -285,7 +285,7 @@ One release has both apps, with the same number. They are built only for version
 - open **Actions → Android CI → Run workflow**, type a version like `0.2.0`, and run it (the tag is created for you), or
 - push a tag: `git tag v0.2.0 && git push origin v0.2.0`
 
-That publishes the APK twice: as its own release (`v0.2.0`), and on the **debug** release, whose link never changes. The Mac app is added to both when it is built, usually 10 to 30 minutes later. If GitHub has no Mac free and that part fails, open the run and choose **Re-run failed jobs**; the APK is out already and stays as it is. Tags must look like `vMAJOR.MINOR.PATCH`; the apps treat a higher number as newer.
+That publishes the APK twice: as its own release (`v0.2.0`), and on the **debug** release, whose link never changes. The Mac app is added to both when it is built, usually 10 to 30 minutes later. If GitHub has no Mac free, that part is queued again by itself for about two hours; after that, open the run and choose **Re-run failed jobs**. The APK is out already and stays as it is. Tags must look like `vMAJOR.MINOR.PATCH`; the apps treat a higher number as newer.
 
 To try a branch without releasing it, run the same workflow on it with the version left empty. The APK is on the run's page for 7 days, under **Artifacts**, and installs over the latest version.
 
