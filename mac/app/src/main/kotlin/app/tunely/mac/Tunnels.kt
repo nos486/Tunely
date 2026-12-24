@@ -4,6 +4,7 @@ import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.TunnelRunner
+import app.tunely.vpn.DnsResolver
 import app.tunely.xray.freePort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,8 @@ class Tunnels(private val host: MacHost) {
             }
         }
         scope.launch(one) {
-            Store.vault.map { listOf(it.bypassLan, it.ipv6, it.dns.route, it.privateInVpn) }.distinctUntilChanged().drop(1).collect {
+            Store.vault.map { listOf(it.bypassLan, it.ipv6, it.effectiveDns, it.privateInVpn) }.distinctUntilChanged().drop(1).collect {
+                DnsResolver.clearCache()
                 if (runners.isNotEmpty()) host.openWayOut()
                 host.refreshVpn()
             }
@@ -77,6 +79,9 @@ class Tunnels(private val host: MacHost) {
         if (newPort) ports.remove(id)
         sync()
     }
+
+    /** Connects [id] again now, without waiting for its next try. */
+    fun kick(id: String) = act { runners[id]?.kick() }
 
     /** Stops [id] and what goes through it. */
     fun stop(id: String) = act {

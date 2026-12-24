@@ -383,7 +383,7 @@ fun OwnRuleScreen(id: String?, onBack: () -> Unit) {
 }
 
 private val Vault.dnsIsRemote: Boolean
-    get() = (chain.lastOrNull()?.takeIf { it.vpn }?.let { e -> profiles.firstOrNull { it.id == e.id }?.dns } ?: dns).route == DnsRoute.REMOTE
+    get() = effectiveDns.route == DnsRoute.REMOTE
 
 @Composable
 private fun TargetRow(title: String, subtitle: String, on: Boolean, onClick: () -> Unit) {

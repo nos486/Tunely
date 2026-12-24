@@ -13,7 +13,11 @@ For Macs with Apple silicon, macOS 13 or newer.
 - **Connect this Mac** is a VPN for every program. macOS asks for an administrator's password the first time after Tunely opens. In Settings it can be the SOCKS proxy of macOS's network settings instead, which only some programs follow, but needs no password.
 - **Proxy only** changes nothing on the Mac. Point a program at the address shown.
 - Any number of proxies run next to each other and next to the VPN, each connecting directly. If something runs already, Tunely asks whether the next one goes directly or through it, so connections can still be stacked. Keyhan always goes directly.
-- V2Ray subscriptions, and rules for the sites of countries and services.
+- V2Ray subscriptions, and the Android app's rules: IP ranges and sites of your own, countries and services go through the VPN, through a connection of their own or direct. **Everything without a rule** can go direct too.
+- SSH with keys, port forwards and jump hosts.
+- DNS at the far end, or your own servers over plain DNS, DoH or DoT.
+- The address that sites see, the traffic, and a log for each connection.
+- Tunely can open with the Mac, in the menu bar only.
 
 ## How the VPN works
 

@@ -277,11 +277,7 @@ object Store {
      * The DNS settings for the VPN right now: those of the connection that holds the VPN (the top of
      * the chain, when it runs as VPN) if it has its own, else the global ones.
      */
-    fun effectiveDns(): DnsSettings {
-        val v = _vault.value
-        val top = v.chain.lastOrNull()?.takeIf { it.vpn }
-        return top?.let { e -> v.profiles.firstOrNull { it.id == e.id }?.dns } ?: v.dns
-    }
+    fun effectiveDns(): DnsSettings = _vault.value.effectiveDns
 
     @Synchronized
     fun setBypassLan(on: Boolean) {

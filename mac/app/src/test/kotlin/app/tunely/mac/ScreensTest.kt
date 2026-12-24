@@ -1,21 +1,37 @@
 package app.tunely.mac
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import app.tunely.Host
+import app.tunely.data.AppRoutes
+import app.tunely.data.ExitIp
 import app.tunely.data.KeyhanLogin
 import app.tunely.data.KeyhanServer
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
+import app.tunely.data.OwnRule
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.geo.GeoRules
+import app.tunely.mac.ui.Action
 import app.tunely.mac.ui.Actions
 import app.tunely.mac.ui.App
+import app.tunely.mac.ui.Field
 import app.tunely.mac.ui.KeyhanEditor
 import app.tunely.mac.ui.Look
+import app.tunely.mac.ui.Option
+import app.tunely.mac.ui.Over
 import app.tunely.mac.ui.Page
+import app.tunely.mac.ui.SheetCard
+import app.tunely.mac.ui.Status
+import app.tunely.mac.ui.Traffic
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import org.jetbrains.skia.EncodedImageFormat
@@ -23,10 +39,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import javax.swing.SwingUtilities
 
 /** Draws each page without a window, into build/screens. */
 class ScreensTest {
-    @OptIn(ExperimentalComposeUiApi::class)
     @Test fun drawsEveryPage() {
         val dir = Files.createTempDirectory("tunely").toFile()
         val host = MacHost(dir, File(dir, "xray"), { ByteArray(32) }, SystemProxy(File(dir, "p.json")) { Finished(0, if (it[0] == "-listallnetworkservices") "note\nWi-Fi" else "Enabled: No") })
@@ -48,20 +64,30 @@ class ScreensTest {
         TunnelHub.update(list[1].id) { it.copy(phase = Phase.CONNECTED, since = System.currentTimeMillis() - 750_000, sent = 1_100_000, received = 47_000_000, latencyMs = 142, proxyPort = 52012) }
         host.vpnUp(list[1], 52012)
         LogBus.ok(list[1], "Tunnel up, 0 of 0 forwards ready")
+        Store.putExitIp(list[1], ExitIp("198.51.100.24", "DE", System.currentTimeMillis()))
+        Store.setRule("s-youtube", list[0].id)
+        Store.putOwnRule(OwnRule(name = "Office network", sites = listOf("10.20.0.0/16", "company.com"), target = list[0].id))
+        Store.putOwnRule(OwnRule(sites = listOf("bank.example"), target = AppRoutes.DIRECT))
+        for (i in 0..59) Traffic.sample(
+            TunnelHub.status.value.mapValues { (_, s) -> s.copy(sent = s.sent + i * i * 900L, received = s.received + (i * 80_000L) + (i % 9) * (i % 7) * 60_000L) },
+            now = System.currentTimeMillis() - (60 - i) * 1000,
+        )
 
         val out = File(System.getProperty("tunely.screens")).apply { mkdirs() }
         val tunnels = Tunnels(host)
         for (mode in 1..2) {
             Store.setTheme(mode)
             for (page in Page.entries) {
-                val scene = ImageComposeScene(880, 560, Density(1f)) { App(host, tunnels, first = page) }
-                scene.render(0)
-                val png = scene.render(500_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes
-                scene.close()
-                File(out, "${page.name.lowercase()}-${if (mode == 1) "light" else "dark"}.png").writeBytes(png)
+                val png = draw(File(out, "${page.name.lowercase()}-${if (mode == 1) "light" else "dark"}.png")) { App(host, tunnels, first = page) }
                 assertTrue(png.size > 5_000)
             }
         }
+        val own = Store.vault.value.ownRules[0].id
+        val overs = mapOf(
+            "details" to Over.Details(list[1].id), "details-ssh" to Over.Details(list[0].id),
+            "edit-ssh" to Over.Edit(list[0]), "edit-v2ray" to Over.Edit(list[1]), "list" to Over.OwnList(own),
+        )
+        for ((name, over) in overs) draw(File(out, "$name.png")) { App(host, tunnels, over = over) }
         // As on a Mac where a newer version was found.
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { x ->
@@ -74,15 +100,39 @@ class ScreensTest {
         val updates = Updates(dir, "0.11.0", File(dir, "Tunely.app"), "http://127.0.0.1:${server.address.port}") {}
         updates.look(quiet = false)
         server.stop(0)
-        for (page in listOf(Page.CONNECTIONS, Page.SETTINGS)) {
-            val scene = ImageComposeScene(880, 560, Density(1f)) { App(host, tunnels, first = page, updates = updates) }
+        for (page in listOf(Page.HOME, Page.SETTINGS)) {
+            draw(File(out, "update-${page.name.lowercase()}.png")) { App(host, tunnels, first = page, updates = updates, login = LoginItem(File(dir, "Tunely.app"), dir)) }
+        }
+        draw(File(out, "keyhan-light.png")) { Look(1) { KeyhanEditor(list[3], Actions(tunnels)) {} } }
+        draw(File(out, "question.png")) {
+            Look(2) {
+                Box(Modifier.fillMaxSize(), Alignment.Center) {
+                    SheetCard("Delete Frankfurt?", { Action("Cancel") {}; Action("Delete", color = Status.Bad) {} }) {
+                        Text("This cannot be undone.")
+                        Field("Code", "1234", {})
+                        Option("Everything", "All of this Mac", true) {}
+                    }
+                }
+            }
+        }
+        host.dropRoute()
+        list.forEach { Store.removeFrom(it.id) }
+        draw(File(out, "home-off.png")) { App(host, tunnels) }
+        list.forEach { Store.delete(it.id) }
+        draw(File(out, "home-empty.png")) { App(host, tunnels) }
+    }
+
+    /** In the thread that also draws the real window: Compose is not made for two. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun draw(to: File, content: @Composable () -> Unit): ByteArray {
+        lateinit var png: ByteArray
+        SwingUtilities.invokeAndWait {
+            val scene = ImageComposeScene(980, 700, Density(1f)) { content() }
             scene.render(0)
-            File(out, "update-${page.name.lowercase()}.png").writeBytes(scene.render(500_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            png = scene.render(2_000_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes
             scene.close()
         }
-        val scene = ImageComposeScene(880, 560, Density(1f)) { Look(1) { KeyhanEditor(list[3], Actions(tunnels, {}, {})) {} } }
-        File(out, "keyhan-light.png").writeBytes(scene.render(500_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
-        scene.close()
-        host.dropRoute()
+        to.writeBytes(png)
+        return png
     }
 }

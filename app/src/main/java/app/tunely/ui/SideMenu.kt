@@ -157,7 +157,7 @@ fun SideMenu(
             Spacer(Modifier.height(10.dp))
             Caption("App", Modifier.padding(start = 4.dp))
             MenuItem(TnIcons.Apps, "Connection per app", onApps)
-            MenuItem(TnIcons.Stack, "Rules for sites", onRules)
+            MenuItem(TnIcons.Stack, "Rules", onRules)
             MenuItem(TnIcons.Globe, "DNS server", onDns)
             MenuItem(TnIcons.Settings, "Settings", onSettings)
             MenuItem(TnIcons.Logs, "Logs", onLogs)

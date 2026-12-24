@@ -269,6 +269,10 @@ data class Vault(
             r.on && r.target != AppRoutes.DIRECT && (r.target == SiteRules.VPN || shownProfiles.any { it.id == r.target }) && r.sites.any(SiteText::isPrivate)
         }
 
+    /** See [Store.effectiveDns]. */
+    val effectiveDns: DnsSettings
+        get() = chain.lastOrNull()?.takeIf { it.vpn }?.let { e -> profiles.firstOrNull { it.id == e.id }?.dns } ?: dns
+
     /** With [rule] added, or in the place of the one it was made from. */
     fun withOwnRule(rule: OwnRule): Vault =
         copy(ownRules = if (ownRules.any { it.id == rule.id }) ownRules.map { if (it.id == rule.id) rule else it } else ownRules + rule)

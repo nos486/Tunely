@@ -24,7 +24,7 @@ import app.tunely.mac.Updates
 fun UpdatePanel(updates: Updates) {
     val state by updates.state.collectAsState()
     LaunchedEffect(Unit) { if (updates.supported && updates.state.value == UpdateState.Idle) updates.check() }
-    Panel { State(updates, state, "Updates") }
+    Panel { State(updates, state, "Tunely for the Mac") }
 }
 
 /** On the other pages: only when there is something to do, or being done. */
@@ -38,7 +38,7 @@ fun UpdateNote(updates: Updates) {
         is UpdateState.Failed -> s.release != null
         else -> false
     }
-    if (show) Box(Modifier.padding(bottom = 8.dp)) { Panel(active = true) { State(updates, s, "Update") } }
+    if (show) Box(Modifier.padding(start = 28.dp, end = 28.dp, top = 30.dp)) { Panel(active = true) { State(updates, s, "Update") } }
 }
 
 @Composable

@@ -53,6 +53,8 @@ sourceSets.main {
     resources.srcDir("../../app/src/main/assets")
     // So is what reads Keyhan's licence files.
     kotlin.srcDir("../../app/keyhan/java")
+    // And the icons.
+    kotlin.srcDir("../../app/shared/java")
 }
 
 java {

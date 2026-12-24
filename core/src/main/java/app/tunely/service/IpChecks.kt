@@ -49,9 +49,13 @@ object IpChecks {
 
     fun runAll() {
         // Keyhan is not signed in to just for this: that may need a code from the user.
-        val list = Store.profiles.filter { !it.isKeyhan || TunnelHub.get(it.id)?.phase == Phase.CONNECTED }
+        runFor(Store.profiles.filter { !it.isKeyhan || TunnelHub.get(it.id)?.phase == Phase.CONNECTED })
+    }
+
+    /** Checks the saved connections in [list]. Skipped while others are being checked. */
+    fun runFor(list: List<Profile>) {
         if (list.isEmpty() || !_checking.compareAndSet(emptySet(), list.map { it.id }.toSet())) return
-        _errors.value = emptyMap()
+        _errors.update { it - list.map { p -> p.id }.toSet() }
         val gate = Semaphore(PARALLEL)
         list.forEach { p ->
             scope.launch {
