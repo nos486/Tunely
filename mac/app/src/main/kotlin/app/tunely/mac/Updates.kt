@@ -234,7 +234,7 @@ class Updates(
 
     /** Tries [get] through the running connection, if there is one, and then without it. */
     private fun <T> through(get: (port: Int) -> T): T {
-        val top = Store.chain.lastOrNull()?.let { TunnelHub.get(it.id)?.proxyPort } ?: 0
+        val top = Store.vault.value.let { it.chain.lastOrNull()?.id ?: it.proxies.firstOrNull()?.id }?.let { TunnelHub.get(it)?.proxyPort } ?: 0
         if (top > 0) {
             try {
                 return get(top)
