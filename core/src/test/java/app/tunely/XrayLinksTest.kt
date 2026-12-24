@@ -217,4 +217,17 @@ class XrayLinksTest {
         assertEquals("", plain.sni)
         assertEquals("", plain.hostHeader)
     }
+
+    @Test
+    fun programsShareConnectionsOnlyWhereTheServerCan() {
+        val ws = XrayLinks.parse("vless://b831381d-6324-4d53-ad4f-8cda48b30811@a.example:443?type=ws&security=tls#A")
+        assertTrue(ws.canShare)
+        assertFalse(ws.copy(network = "tcp", flow = "xtls-rprx-vision").canShare)
+        assertFalse(ws.copy(network = "xhttp").canShare)
+        assertFalse(ws.copy(network = "grpc").canShare)
+        // In a chain only the last server gets the programs' traffic.
+        val config = XrayLinks.config(listOf(ws, ws), 1080, 0, share = true)
+        assertEquals(1, Regex("\"mux\"").findAll(config).count())
+        assertFalse("\"mux\"" in XrayLinks.config(listOf(ws), 1080, 0))
+    }
 }

@@ -60,6 +60,14 @@ data class XrayNode(
     }
 
     /**
+     * Whether many programs' traffic can share a connection to the server (Xray's mux). Servers that
+     * run Xray know it without a setting, others may not. The transports left out share by themselves,
+     * and Vision does not allow it.
+     */
+    val canShare: Boolean
+        get() = protocol != "shadowsocks" && network in listOf("tcp", "ws", "httpupgrade") && !(protocol == "vless" && flow.isNotBlank())
+
+    /**
      * The same server dialed at [ip], still presenting its name in TLS (SNI) and in the HTTP Host
      * header, as Xray would have done from the name itself.
      */
@@ -286,7 +294,7 @@ object XrayLinks {
      * The Xray outbound for [n], tagged [tag]. With [dialerProxy], it connects through that outbound.
      * [ipv4Only]: a server given by name is dialed on its IPv4 address (only without [dialerProxy]).
      */
-    fun outbound(n: XrayNode, tag: String = "proxy", dialerProxy: String? = null, ipv4Only: Boolean = false): JsonObject = buildJsonObject {
+    fun outbound(n: XrayNode, tag: String = "proxy", dialerProxy: String? = null, ipv4Only: Boolean = false, share: Boolean = false): JsonObject = buildJsonObject {
         put("tag", tag)
         put("protocol", n.protocol)
         putJsonObject("settings") {
@@ -333,6 +341,12 @@ object XrayLinks {
                     })
                 }
             }
+        }
+        if (share && n.canShare) putJsonObject("mux") {
+            put("enabled", true)
+            put("concurrency", SHARED_BY)
+            // Otherwise it refuses HTTP/3.
+            put("xudpProxyUDP443", "allow")
         }
         val v4 = ipv4Only && dialerProxy == null
         if (n.protocol != "shadowsocks") {
@@ -408,6 +422,9 @@ object XrayLinks {
 
     /** Tag of the SOCKS outbound that reaches the connection below this one in the chain. */
     const val SSH_TAG = "ssh"
+
+    /** How many programs' connections one to the server carries, when they share. */
+    private const val SHARED_BY = 16
     const val BLOCK_TAG = "block"
 
     /**
@@ -422,9 +439,10 @@ object XrayLinks {
      * one before it (Xray's dialerProxy), and the last one carries the traffic. With [viaSocksPort],
      * the first node connects through the SOCKS5 proxy on 127.0.0.1:[viaSocksPort], which is the
      * connection below this one in the running chain (SSH or V2Ray), so V2Ray works over SSH. Only TCP reaches the server that way, which is all VLESS,
-     * VMess and Trojan need: they carry UDP inside their own stream.
+     * VMess and Trojan need: they carry UDP inside their own stream. With [share], programs share a few
+     * connections to the last node, if it can ([XrayNode.canShare]).
      */
-    fun config(route: List<XrayNode>, socksPort: Int, viaSocksPort: Int, logLevel: String = "warning", ipv6: Boolean = true): String {
+    fun config(route: List<XrayNode>, socksPort: Int, viaSocksPort: Int, logLevel: String = "warning", ipv6: Boolean = true, share: Boolean = false): String {
         require(route.isNotEmpty())
         val root = buildJsonObject {
             putJsonObject("log") { put("loglevel", logLevel) }
@@ -453,7 +471,7 @@ object XrayLinks {
                 var previous: String? = if (viaSocksPort > 0) SSH_TAG else null
                 val outs = route.mapIndexed { i, node ->
                     val tag = if (i == route.lastIndex) "proxy" else "hop${i + 1}"
-                    outbound(node, tag, previous, ipv4Only = !ipv6).also { previous = tag }
+                    outbound(node, tag, previous, ipv4Only = !ipv6, share = share && i == route.lastIndex).also { previous = tag }
                 }
                 outs.asReversed().forEach { add(it) }
                 if (viaSocksPort > 0) add(buildJsonObject {

@@ -69,6 +69,14 @@ class Outside(private val program: File, private val network: () -> MacNetwork? 
         }
     }
 
+    /** Opens it again if it ended by itself. */
+    @Synchronized
+    fun check() {
+        if (Net.outside == 0 || xray?.running == true) return
+        if (on != null) LogBus.w(null, "The way out beside the VPN had ended, opening it again")
+        open()
+    }
+
     @Synchronized
     fun close() {
         Net.outside = 0
