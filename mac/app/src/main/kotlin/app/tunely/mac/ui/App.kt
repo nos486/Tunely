@@ -39,6 +39,7 @@ import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.mac.MacHost
 import app.tunely.mac.Tunnels
+import app.tunely.mac.Updates
 import app.tunely.service.SubscriptionUpdater
 import app.tunely.service.TunnelHub
 import kotlinx.coroutines.delay
@@ -67,7 +68,7 @@ class Actions(
 }
 
 @Composable
-fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = Page.CONNECTIONS) {
+fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = Page.CONNECTIONS, updates: Updates? = null) {
     val theme by Store.theme.collectAsState()
     var page by remember { mutableStateOf(first) }
     var editing by remember { mutableStateOf<Profile?>(null) }
@@ -95,6 +96,7 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
                 if (problem != null) Box(Modifier.padding(bottom = 8.dp)) {
                     Note("Saved connections can't be opened, and new ones can't be saved. $problem", MaterialTheme.colorScheme.error)
                 }
+                if (updates != null && page != Page.SETTINGS) UpdateNote(updates)
                 val now = editing
                 when {
                     now != null -> Editor(now, actions) { editing = null }
@@ -102,7 +104,7 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
                     page == Page.SUBSCRIPTIONS -> SubscriptionsPage(actions)
                     page == Page.RULES -> RulesPage(actions)
                     page == Page.LOG -> LogPage(actions)
-                    page == Page.SETTINGS -> SettingsPage(host, actions)
+                    page == Page.SETTINGS -> SettingsPage(host, actions, updates)
                 }
             }
             if (message.isNotEmpty()) Box(
@@ -263,7 +265,7 @@ private fun LogPage(actions: Actions) {
 }
 
 @Composable
-private fun SettingsPage(host: MacHost, actions: Actions) {
+private fun SettingsPage(host: MacHost, actions: Actions, updates: Updates?) {
     val vault by Store.vault.collectAsState()
     val theme by Store.theme.collectAsState()
     val whole by host.wholeMac.collectAsState()
@@ -289,6 +291,7 @@ private fun SettingsPage(host: MacHost, actions: Actions) {
         Panel {
             Toggle("IPv6", "Off, Tunely uses IPv4 only", vault.ipv6) { on -> actions.save { Store.setIpv6(on) } }
         }
+        if (updates != null) UpdatePanel(updates)
         Note("Tunely for the Mac runs V2Ray, SSH and Keyhan connections so far.")
     }
 }

@@ -62,6 +62,24 @@ class ScreensTest {
                 assertTrue(png.size > 5_000)
             }
         }
+        // As on a Mac where a newer version was found.
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { x ->
+                val body = """{"version":"0.12.0","sha256":"","size":99000000}""".toByteArray()
+                x.sendResponseHeaders(200, body.size.toLong())
+                x.responseBody.use { it.write(body) }
+            }
+            start()
+        }
+        val updates = Updates(dir, "0.11.0", File(dir, "Tunely.app"), "http://127.0.0.1:${server.address.port}") {}
+        updates.look(quiet = false)
+        server.stop(0)
+        for (page in listOf(Page.CONNECTIONS, Page.SETTINGS)) {
+            val scene = ImageComposeScene(880, 560, Density(1f)) { App(host, tunnels, first = page, updates = updates) }
+            scene.render(0)
+            File(out, "update-${page.name.lowercase()}.png").writeBytes(scene.render(500_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            scene.close()
+        }
         val scene = ImageComposeScene(880, 560, Density(1f)) { Look(1) { KeyhanEditor(list[3], Actions(tunnels, {}, {})) {} } }
         File(out, "keyhan-light.png").writeBytes(scene.render(500_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         scene.close()

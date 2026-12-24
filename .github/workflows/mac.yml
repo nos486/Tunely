@@ -1,6 +1,7 @@
 name: Mac app
 
-# Tests on Linux, then builds Tunely.dmg on a Mac. It is on the run's page for 14 days.
+# Tests on Linux, then builds Tunely's dmg on a Mac. It is on the run's page for 14 days.
+# "Android CI" calls it with a version, and puts the dmg in the release.
 on:
   pull_request:
     paths:
@@ -15,10 +16,16 @@ on:
       - '*.gradle.kts'
       - '.github/workflows/mac.yml'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: 'The release this is for, like 0.11.0'
+        required: true
+        type: string
 
 # GitHub has few Macs to give: a newer push takes the place of an older one still waiting for one.
 concurrency:
-  group: mac-app-${{ github.ref }}
+  group: mac-app-${{ inputs.version || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -59,6 +66,7 @@ jobs:
     runs-on: macos-15
     env:
       TUNELY_BUILD: ${{ github.run_number }}
+      TUNELY_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -81,7 +89,8 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/tunely mac/app/build/dmg/*.dmg
           app=/tmp/tunely/Tunely.app
           codesign --verify --deep --strict "$app"
-          defaults read "$app/Contents/Info" CFBundleShortVersionString | grep -x "1.1.$TUNELY_BUILD"
+          defaults read "$app/Contents/Info" CFBundleShortVersionString | grep -Fx "${TUNELY_VERSION:-0.0.$TUNELY_BUILD}"
+          grep -F -- "-Dtunely.version=${TUNELY_VERSION:-test-$TUNELY_BUILD}" "$app/Contents/app/Tunely.cfg"
           "$(find "$app" -name xray -type f)" version
           keyhan=$(find "$app" -name keyhan-mac -type f)
           codesign --display --entitlements - "$keyhan" | grep -A2 com.apple.security.virtualization
@@ -99,6 +108,6 @@ jobs:
           kill "$pid"
       - uses: actions/upload-artifact@v4
         with:
-          name: tunely-mac-${{ github.run_number }}
+          name: tunely-mac-${{ inputs.version || format('test-{0}', github.run_number) }}
           path: mac/app/build/dmg/*.dmg
           retention-days: 14

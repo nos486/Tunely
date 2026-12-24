@@ -11,7 +11,7 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 ![Android 8.0 or newer](https://img.shields.io/badge/Android-8.0%2B-0E7490?logo=android&logoColor=white)
 ![Kotlin and Jetpack Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-0E7490?logo=kotlin&logoColor=white)
 
-**[Download the APK](https://github.com/nos486/tunely/releases/download/debug/tunely-debug.apk)** · [All releases](https://github.com/nos486/tunely/releases) · [Get started](#get-started) · [Features](#features) · [Architecture](#architecture) · [Build](#build-it-yourself)
+**[Download the APK](https://github.com/nos486/tunely/releases/download/debug/tunely-debug.apk)** · **[Download for the Mac](https://github.com/nos486/tunely/releases/download/debug/tunely-mac.dmg)** · [All releases](https://github.com/nos486/tunely/releases) · [Get started](#get-started) · [Features](#features) · [Architecture](#architecture) · [Build](#build-it-yourself)
 
 </div>
 
@@ -280,12 +280,12 @@ The first build downloads Xray-core for Android into `app/libs/` and checks its 
 <summary><b>Release a version</b></summary>
 <br>
 
-APKs are built only for versions, so pushes to `main` don't use any CI time. Pull requests get a compile and unit-test check, without publishing anything. To release, either:
+One release has both apps, with the same number. They are built only for versions, so pushes to `main` don't use any CI time. Pull requests get a compile and unit-test check, without publishing anything. To release, either:
 
 - open **Actions → Android CI → Run workflow**, type a version like `0.2.0`, and run it (the tag is created for you), or
 - push a tag: `git tag v0.2.0 && git push origin v0.2.0`
 
-That publishes the APK twice: as its own release (`v0.2.0`), and on the **debug** release, whose link never changes. Tags must look like `vMAJOR.MINOR.PATCH`; the app treats a higher number as newer.
+That publishes the APK twice: as its own release (`v0.2.0`), and on the **debug** release, whose link never changes. The Mac app is added to both when it is built, usually 10 to 30 minutes later. If GitHub has no Mac free, that part is queued again by itself for about two hours; after that, open the run and choose **Re-run failed jobs**. The APK is out already and stays as it is. Tags must look like `vMAJOR.MINOR.PATCH`; the apps treat a higher number as newer.
 
 To try a branch without releasing it, run the same workflow on it with the version left empty. The APK is on the run's page for 7 days, under **Artifacts**, and installs over the latest version.
 

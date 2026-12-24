@@ -1,6 +1,8 @@
 name: Android CI
 
-# APKs are built only for versions, so pushes to main cost nothing. Two ways to make one:
+# Makes the releases, for Android and the Mac. The APK is published first; the Mac app is added to the
+# same release when GitHub has a Mac free (mac-retry.yml queues it again while there is none).
+# Both are built only for versions, so pushes to main cost nothing. Two ways to make one:
 #  - push a tag like v1.2.3, or create a release with that tag on GitHub
 #  - Actions > Android CI > Run workflow, and type the version (1.2.3); the tag is made for you
 # Run workflow without a version makes a test APK of the chosen branch instead, on the run's page.
@@ -22,6 +24,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,6 +47,7 @@ jobs:
           fi
 
       - name: Version from tag or input
+        id: version
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
@@ -68,6 +73,7 @@ jobs:
           echo "TUNELY_VERSION_NAME=$ver" >> "$GITHUB_ENV"
           echo "TUNELY_VERSION_CODE=$code" >> "$GITHUB_ENV"
           echo "TUNELY_TAG=v$ver" >> "$GITHUB_ENV"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
 
       - name: Build debug APK and run unit tests
         run: |
@@ -112,15 +118,22 @@ jobs:
           fi
 
           # The fixed "debug" release: its link never changes and the app checks it for updates.
+          # The last Mac app stays in it until the new one is built.
+          mkdir -p mac-last
+          gh release download debug --pattern tunely-mac.dmg --pattern mac.json --dir mac-last || true
           gh release delete debug --yes --cleanup-tag || true
-          gh release create debug out/tunely-debug.apk out/version.json \
+          gh release create debug out/tunely-debug.apk out/version.json $(find mac-last -type f) \
             --target "$GITHUB_SHA" \
             --prerelease \
             --latest=false \
             --title "Latest build (${TUNELY_TAG})" \
-            --notes "Same APK as [${TUNELY_TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TUNELY_TAG}). This link always points to the newest version.
+            --notes "Same files as [${TUNELY_TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TUNELY_TAG}). These links always point to the newest version. The Mac app follows some minutes after the APK.
 
-          Download **tunely-debug.apk** below and open it on your Android phone (allow installing from unknown sources). Installed copies update themselves from Settings > Updates."
+          **Android:** download **tunely-debug.apk** below and open it on your phone (allow installing from unknown sources).
+
+          **Mac with Apple silicon, macOS 13 or newer:** download **tunely-mac.dmg**, drag Tunely to Applications, and run this once in Terminal: \`xattr -cr /Applications/Tunely.app\`
+
+          Installed copies update themselves from Settings > Updates."
 
       - name: Keep the test APK
         if: github.event_name == 'workflow_dispatch' && env.TUNELY_TAG == ''
@@ -140,3 +153,43 @@ jobs:
             core/build/reports/
           if-no-files-found: ignore
           retention-days: 7
+
+  mac:
+    needs: build
+    if: needs.build.outputs.version != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mac.yml
+    with:
+      version: ${{ needs.build.outputs.version }}
+
+  publish-mac:
+    needs: [build, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tunely-mac-${{ needs.build.outputs.version }}
+      - name: Add the Mac app to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          dmg="tunely-v$VERSION-mac.dmg"
+          # The Mac app reads this to know whether a newer version is out, and checks its download with it.
+          printf '{"version":"%s","sha256":"%s","size":%s}\n' \
+            "$VERSION" "$(sha256sum "$dmg" | cut -d ' ' -f 1)" "$(stat -c %s "$dmg")" > mac.json
+          cat mac.json
+          gh release upload "v$VERSION" "$dmg" mac.json --clobber
+
+          # A newer version may have been released while this one waited for a Mac.
+          newest=$(gh release download debug --pattern version.json --output - | jq -re .versionName)
+          if [ "$newest" != "$VERSION" ]; then
+            echo "::notice::$newest is out already, so the fixed links stay with it"
+            exit 0
+          fi
+          cp "$dmg" tunely-mac.dmg
+          # mac.json is last: installed copies look at it, and download from the versioned release.
+          gh release upload debug tunely-mac.dmg --clobber
+          gh release upload debug mac.json --clobber

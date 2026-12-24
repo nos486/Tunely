@@ -16,7 +16,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.AssumptionViolatedException
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -28,10 +32,23 @@ class ChainTest {
     private val program = File(System.getProperty("tunely.xray").orEmpty())
     private val id = "b831381d-6324-4d53-ad4f-8cda48b30811"
 
+    /** Whatever fails, Tunely's log tells what its connections were doing. */
+    @get:Rule val log = TestRule { test, _ ->
+        object : Statement() {
+            override fun evaluate() = try {
+                test.evaluate()
+            } catch (e: AssumptionViolatedException) {
+                throw e
+            } catch (e: Throwable) {
+                throw AssertionError("$e\nat ${System.currentTimeMillis()}\n" + LogBus.lines.value.joinToString("\n") { "${it.time} ${it.profileName}: ${it.text}" }, e)
+            }
+        }
+    }
+
     private fun waitFor(what: String, sec: Int = 25, ok: () -> Boolean) {
         val end = System.currentTimeMillis() + sec * 1000
         while (!ok()) {
-            if (System.currentTimeMillis() > end) throw AssertionError("$what\n" + LogBus.lines.value.joinToString("\n") { "${it.profileName}: ${it.text}" })
+            if (System.currentTimeMillis() > end) throw AssertionError(what)
             Thread.sleep(50)
         }
     }
