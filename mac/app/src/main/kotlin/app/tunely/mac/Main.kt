@@ -14,6 +14,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
+import app.tunely.Attention
 import app.tunely.Host
 import app.tunely.data.LogBus
 import app.tunely.data.Store
@@ -116,12 +117,14 @@ fun main(args: Array<String>) {
                 Item("Quit Tunely", onClick = ::exitApplication)
             },
         )
+        val frame = rememberWindowState(width = 980.dp, height = 700.dp)
+        LaunchedEffect(open, frame.isMinimized) { Attention.watch(open && !frame.isMinimized) }
         // Closing the window leaves the connections running, as usual on a Mac.
         Window(
             onCloseRequest = { open = false },
             visible = open,
             title = "Tunely $version".trim(),
-            state = rememberWindowState(width = 980.dp, height = 700.dp),
+            state = frame,
         ) {
             LaunchedEffect(Unit) {
                 window.minimumSize = Dimension(820, 560)

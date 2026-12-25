@@ -195,8 +195,9 @@ class SstpClient(
 
     private fun watch() {
         while (!closed && failure == null) {
-            Thread.sleep(500)
             synchronized(lock) {
+                lock.wait(if (pipe == null) 500 else 2000)
+                if (closed) return
                 ppp.tick(now())
                 ppp.failure?.let { fail(it) }
             }
@@ -212,7 +213,7 @@ class SstpClient(
             val buf = ByteArray(at + 2048)
             Ppp.ipHeader(buf, HEAD)
             while (!closed) {
-                val n = pipe.read(buf, at, 1000)
+                val n = pipe.read(buf, at, PacketPipe.LONG_MS)
                 if (n < 0) return@launch
                 if (n == 0) continue
                 head(buf, 0, false, at + n)

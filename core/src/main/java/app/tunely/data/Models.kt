@@ -63,6 +63,9 @@ data class Forward(
     }
 }
 
+/** How often an SSH connection says that it is there, unless the user chose something else. */
+const val KEEP_ALIVE_SEC = 15
+
 @Serializable
 data class Profile(
     val id: String = newId(),
@@ -80,7 +83,7 @@ data class Profile(
     val jumpIds: List<String> = emptyList(),
     val forwards: List<Forward> = emptyList(),
     val autoStart: Boolean = true,
-    val keepAliveSec: Int = 15,
+    val keepAliveSec: Int = KEEP_ALIVE_SEC,
     val compression: Boolean = false,
     /** The mode last used to start this connection (true: VPN, false: proxy). Only a default for the UI. */
     val vpn: Boolean = false,

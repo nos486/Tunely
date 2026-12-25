@@ -1,5 +1,6 @@
 package app.tunely.mac
 
+import app.tunely.Attention
 import app.tunely.Host
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
@@ -109,6 +110,8 @@ class ChainTest {
         }
         assertTrue("B is reached through A", ":${ports[1]}" in File(dir, "server${ports[0]}.log").readText())
         assertTrue(":${web.address.port}" in File(dir, "server${ports[1]}.log").readText())
+        // Only for someone who sees them, and then at once.
+        Attention.watch(true)
         waitFor("bytes are counted") { (TunnelHub.get(b.id)?.received ?: 0) > 5 }
 
         val clients = { ProcessHandle.current().children().filter { it.info().command().orElse("") == program.path }.count() }

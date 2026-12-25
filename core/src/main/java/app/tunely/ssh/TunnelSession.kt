@@ -3,6 +3,7 @@ package app.tunely.ssh
 import app.tunely.data.AuthType
 import app.tunely.data.Forward
 import app.tunely.data.ForwardType
+import app.tunely.data.KEEP_ALIVE_SEC
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.service.ForwardStatus
@@ -82,7 +83,7 @@ class TunnelSession(
                 s.setConfig("compression.s2c", "zlib@openssh.com,zlib,none")
                 s.setConfig("compression.c2s", "zlib@openssh.com,zlib,none")
             }
-            s.setServerAliveInterval(hop.keepAliveSec.coerceIn(5, 300) * 1000)
+            s.setServerAliveInterval(aliveMs(hop, false))
             s.setServerAliveCountMax(3)
             if (closed) throw IllegalStateException("Cancelled")
             s.connect(timeoutMs)
@@ -139,12 +140,28 @@ class TunnelSession(
 
     override fun isAlive(): Boolean = !closed && sessions.isNotEmpty() && sessions.all { it.isConnected }
 
+    private var resting = false
+
+    /** Each sign of life wakes a phone's radio. One that the user chose may be what a network needs, so it stays. */
+    override fun rest(resting: Boolean) {
+        if (closed || resting == this.resting) return
+        this.resting = resting
+        sessions.zip(chain).forEach { (s, hop) -> runCatching { s.setServerAliveInterval(aliveMs(hop, resting)) } }
+    }
+
+    private fun aliveMs(hop: Profile, resting: Boolean): Int =
+        (if (resting && hop.keepAliveSec == KEEP_ALIVE_SEC) RESTING_ALIVE_SEC else hop.keepAliveSec.coerceIn(5, 300)) * 1000
+
     override fun close() {
         closed = true
         socksServers.forEach { runCatching { it.close() } }
         socksServers.clear()
         sessions.asReversed().forEach { runCatching { it.disconnect() } }
         sessions.clear()
+    }
+
+    private companion object {
+        const val RESTING_ALIVE_SEC = 60
     }
 
     /** Answers each password prompt once. A rejected password is not sent again. */

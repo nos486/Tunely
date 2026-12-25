@@ -37,16 +37,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.tunely.service.Phase
 import app.tunely.service.TunnelStatus
 import kotlinx.coroutines.delay
 
 @Composable
 fun rememberNow(): Long {
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(1000)
-            value = System.currentTimeMillis()
+    val life = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(System.currentTimeMillis(), life) {
+        // Behind another app the page is still there, but nobody sees its clock.
+        life.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(1000)
+            }
         }
     }
     return now

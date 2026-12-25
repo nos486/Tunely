@@ -18,6 +18,11 @@ interface PacketPipe {
     /** Waits up to [timeoutMs] for a packet to send. Returns its length, 0 if none came, -1 when closed. */
     fun read(buf: ByteArray, offset: Int, timeoutMs: Int): Int
     fun write(buf: ByteArray, offset: Int, length: Int)
+
+    companion object {
+        /** For who has nothing else to do than to wait for a packet: closing the pipe ends the wait at once. */
+        const val LONG_MS = 60_000
+    }
 }
 
 /** A client for a VPN protocol that carries IP packets. */

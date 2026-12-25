@@ -1,5 +1,6 @@
 package app.tunely.service
 
+import app.tunely.Attention
 import app.tunely.Host
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
@@ -21,11 +22,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.thread
@@ -182,7 +187,7 @@ class TunnelRunner(
 
                 var lastRetry = connectedAt
                 while (true) {
-                    if (withTimeoutOrNull(1_000) { kicks.receive() } != null) {
+                    if (kickedMeanwhile()) {
                         kicked = true
                         LogBus.i(profile, "Reconnecting now")
                         break
@@ -195,10 +200,13 @@ class TunnelRunner(
                         LogBus.w(profile, "Connection lost")
                         break
                     }
-                    val sent = session.sent
-                    val received = session.received
-                    TunnelHub.update(profileId) {
-                        if (it.sent == sent && it.received == received) it else it.copy(sent = sent, received = received)
+                    session.rest(!Attention.screenOn)
+                    if (Attention.watched.value) {
+                        val sent = session.sent
+                        val received = session.received
+                        TunnelHub.update(profileId) {
+                            if (it.sent == sent && it.received == received) it else it.copy(sent = sent, received = received, countedAt = System.currentTimeMillis())
+                        }
                     }
                     val now = System.currentTimeMillis()
                     val retryEvery = if (now - connectedAt < 70_000) 10_000 else 60_000
@@ -243,6 +251,23 @@ class TunnelRunner(
         }
     }
 
+    /**
+     * Waits until the next look at the connection, and returns true if it was told to reconnect before
+     * that. Every second while someone watches the numbers, starting as soon as they do.
+     */
+    private suspend fun kickedMeanwhile(): Boolean {
+        if (Attention.watched.value) return withTimeoutOrNull(LOOK_MS) { kicks.receive() } != null
+        return withTimeoutOrNull(UNSEEN_LOOK_MS) {
+            coroutineScope {
+                val watched = async { Attention.watched.first { it } }
+                select {
+                    kicks.onReceive { true }
+                    watched.onAwait { false }
+                }.also { watched.cancel() }
+            }
+        } ?: false
+    }
+
     /** Stop retrying: mark the tunnel off and wait until the user fixes it and turns it on again. */
     private fun fail(profile: Profile, msg: String) {
         LogBus.e(profile, "$msg. Not retrying until you turn it on again.")
@@ -254,6 +279,9 @@ class TunnelRunner(
     }
 
     companion object {
+        private const val LOOK_MS = 1_000L
+        private const val UNSEEN_LOOK_MS = 5_000L
+
         private val fatalMarkers = listOf(
             "Auth fail",
             "Auth cancel",

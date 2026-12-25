@@ -6,8 +6,10 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -15,9 +17,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.tunely.Attention
 import app.tunely.R
 import app.tunely.TunelyApp
 import app.tunely.data.LogBus
@@ -82,8 +86,11 @@ class TunnelService : Service() {
         running = true
         goForeground()
         registerNetwork()
+        watchScreen()
         scope.launch {
-            TunnelHub.status.debounce(300).collect { updateNotification() }
+            // Only for what it shows. Each time costs work here and in the system, and bytes change all the time.
+            TunnelHub.status.map { all -> all.mapValues { (_, s) -> s.copy(sent = 0, received = 0, countedAt = 0, latencyMs = -1) } }
+                .distinctUntilChanged().debounce(300).collect { updateNotification() }
         }
         scope.launch {
             VpnBridge.state.collect { updateNotification() }
@@ -149,6 +156,8 @@ class TunnelService : Service() {
     override fun onDestroy() {
         running = false
         netCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+        runCatching { unregisterReceiver(screen) }
+        Attention.screenOn = true
         runners.values.forEach { it.stop() }
         runners.clear()
         scope.cancel()
@@ -241,6 +250,19 @@ class TunnelService : Service() {
             }
         }
         runCatching { cm.registerDefaultNetworkCallback(cb); netCallback = cb }
+    }
+
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            Attention.screenOn = intent.action == Intent.ACTION_SCREEN_ON
+        }
+    }
+
+    private fun watchScreen() {
+        // Not to be had from the manifest.
+        val both = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+        ContextCompat.registerReceiver(this, screen, both, ContextCompat.RECEIVER_NOT_EXPORTED)
+        Attention.screenOn = getSystemService(PowerManager::class.java).isInteractive
     }
 
     private fun goForeground() {
