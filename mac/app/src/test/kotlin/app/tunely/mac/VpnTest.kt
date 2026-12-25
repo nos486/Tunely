@@ -98,6 +98,15 @@ class VpnTest {
             run("/usr/bin/sudo", "-n", "/usr/bin/pkill", "-f", "^/var/run/tunely.*/xray ")
             waitFor("the VPN comes back") { page("https://www.wikipedia.org") in listOf("200", "301") && "wikipedia.org" in seen.readText() }
 
+            // Its interface is there but lets nothing through: Tunely sees that by itself.
+            waitFor("a look gets through") { host.arrives() }
+            Thread.sleep(16_000) // for Tunely's own look
+            run("/usr/bin/sudo", "-n", "/usr/bin/pkill", "-STOP", "-f", "^/var/run/tunely.*/xray ")
+            assertFalse(host.arrives())
+            seen.writeText("")
+            waitFor("the VPN is made again", 90) { page("https://example.com") == "200" && "example.com:443" in seen.readText() }
+            assertEquals(p.id, host.route.value.ownerId)
+
             // A program with a rule of its own goes around it, and back.
             Store.setApp("/usr/bin/curl", AppRoutes.DIRECT)
             waitFor("curl goes around the VPN") {

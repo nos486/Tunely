@@ -1,5 +1,6 @@
 package app.tunely.ssh
 
+import app.tunely.Background
 import app.tunely.data.LogBus
 import app.tunely.data.Net
 import app.tunely.data.Profile
@@ -88,7 +89,6 @@ class LocalSocksServer(
     private val sessionFor: () -> Session?,
 ) {
     private var server: ServerSocket? = null
-    @Volatile private var running = true
 
     /** The port actually bound, useful when [port] is 0. */
     val localPort: Int get() = server?.localPort ?: port
@@ -98,12 +98,8 @@ class LocalSocksServer(
         ss.reuseAddress = true
         ss.bind(InetSocketAddress(InetAddress.getByName(bindHost), port))
         server = ss
-        thread(name = "socks-${ss.localPort}", isDaemon = true) {
-            while (running) {
-                val client = try { ss.accept() } catch (_: IOException) { break }
-                thread(isDaemon = true) { handle(client) }
-            }
-        }
+        // Threads of the system: the SSH library holds locks while it waits for the network.
+        Background.serve(ss, "socks-${ss.localPort}", Background::systemThread, ::handle)
     }
 
     private fun handle(client: Socket) {
@@ -153,7 +149,7 @@ class LocalSocksServer(
                 // Never leave the gate shut: JSch writes the target's data from its session thread.
                 gate.countDown()
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             warn("SOCKS connection${if (target.isEmpty()) "" else " to $target"} failed: ${e.message ?: e.javaClass.simpleName}")
             try { client.close() } catch (_: IOException) {}
         }
@@ -182,7 +178,6 @@ class LocalSocksServer(
     }
 
     fun close() {
-        running = false
         try { server?.close() } catch (_: IOException) {}
     }
 }
