@@ -577,7 +577,7 @@ class Ike2Client(
             val at = u.headroom + 24
             val buf = ByteArray(at + 2048 + Esp.TAILROOM)
             while (!closed) {
-                val n = pipe.read(buf, at, 1000)
+                val n = pipe.read(buf, at, PacketPipe.LONG_MS)
                 if (n < 0) return@launch
                 if (n == 0) continue
                 val esp = toServer ?: continue

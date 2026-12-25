@@ -484,7 +484,7 @@ class OvpnClient(
             launch("send") {
                 val buf = ByteArray(DATA_AT + 2048 + 128)
                 while (alive) {
-                    val n = p.read(buf, DATA_AT, 1000)
+                    val n = p.read(buf, DATA_AT, PacketPipe.LONG_MS)
                     if (n < 0) return@launch
                     if (n > 0) sendData(buf, DATA_AT, n)
                 }

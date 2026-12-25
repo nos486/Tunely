@@ -253,7 +253,7 @@ class WgClient(
         sendData(u, b, at, data.size)
     }
 
-    /** About every quarter of a second: everything that happens by the clock. */
+    /** Every quarter of a second at first, every two once connected: everything that happens by the clock. */
     private fun tick(t: Long) {
         val k = keys
         if (handshake != null) {
@@ -278,11 +278,13 @@ class WgClient(
     override fun start(pipe: PacketPipe) {
         this.pipe = pipe
         val u = udp!!
+        // Nothing that is still due by the clock needs it closer.
+        u.timeoutMs = UP_TICK_MS
         launch("send") {
             val at = u.headroom + DATA_HEAD
             val buf = ByteArray(at + 2048 + 32)
             while (!closed) {
-                val n = pipe.read(buf, at, 1000)
+                val n = pipe.read(buf, at, PacketPipe.LONG_MS)
                 if (n < 0) return@launch
                 if (n == 0) continue
                 val k = keys ?: continue
@@ -333,6 +335,7 @@ class WgClient(
         const val TIMEOUT_MS = 15_000
         const val CONNECT_MS = 20_000L
         const val TICK_MS = 250
+        const val UP_TICK_MS = 2000
 
         /** WireGuard's own times: new keys after two minutes, no use of keys after three. */
         const val RENEW_MS = 120_000L

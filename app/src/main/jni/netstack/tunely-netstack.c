@@ -44,6 +44,7 @@
 #define MAX_DATAGRAM 65535
 #define HANDSHAKE_MAX 520 /* the longest greeting or request is 262 bytes */
 #define TCP_TICK_MS 250
+#define TCP_IDLE_TICK_MS 10000 /* while no connection waits for anything */
 #define CONNECT_TIMEOUT_MS 20000
 #define DNS_RETRY_MS 2000
 #define DNS_TRIES 4
@@ -1223,6 +1224,49 @@ tunnel_free (Tunnel *t)
     free (t);
 }
 
+/* Whether lwIP has to look at a connection by the clock: to send again, to acknowledge, to close. */
+static int
+tcp_waiting (void)
+{
+    for (const struct tcp_pcb *p = tcp_active_pcbs; p; p = p->next) {
+        if (p->state != ESTABLISHED && p->state != CLOSE_WAIT && p->state != FIN_WAIT_2)
+            return 1;
+        if (p->unacked || p->unsent || p->ooseq || p->refused_data || p->persist_backoff)
+            return 1;
+        if (p->flags & (TF_ACK_DELAY | TF_ACK_NOW | TF_CLOSEPEND | TF_NAGLEMEMERR | TF_RTO))
+            return 1;
+    }
+    return 0;
+}
+
+/*
+ * How long the loop may sleep, or -1 for until something happens. A phone's processor can't rest while
+ * it is woken all the time, and programs keep connections open for hours without a word.
+ */
+static int
+sleep_ms (int64_t now, int64_t next_tick)
+{
+    int64_t until = INT64_MAX;
+
+    if (tcp_active_pcbs || tcp_tw_pcbs)
+        until = next_tick + (tcp_waiting () ? 0 : TCP_IDLE_TICK_MS);
+    for (const Client *c = clients; c; c = c->next) {
+        if (c->dead)
+            return 0;
+        if (c->deadline && c->deadline < until)
+            until = c->deadline;
+    }
+    for (const Query *q = queries; q; q = q->next) {
+        if (q->dead)
+            return 0;
+        if (q->retry_at < until)
+            until = q->retry_at;
+    }
+    if (until == INT64_MAX)
+        return -1;
+    return until <= now ? 0 : (int)(until - now);
+}
+
 static void *
 run (void *arg)
 {
@@ -1234,13 +1278,27 @@ run (void *arg)
     for (;;) {
         int64_t now;
         int freed = 0;
-        /* Wake up on time only while something is in progress. */
-        int busy = clients || queries || tcp_active_pcbs || tcp_tw_pcbs;
+        int timeout = sleep_ms (now_ms (), next_tick);
         int n;
 
         pthread_mutex_unlock (&control);
-        n = epoll_wait (epoll_fd, events, 64, busy ? 50 : -1);
+        n = epoll_wait (epoll_fd, events, 64, timeout);
         pthread_mutex_lock (&control);
+
+        /* lwIP counts time in ticks. The ones slept through have to be there before anything is handled. */
+        now = now_ms ();
+        if (now >= next_tick + 2 * TCP_TICK_MS) {
+            int64_t slow = (now - next_tick) / (2 * TCP_TICK_MS);
+
+            tcp_ticks += (u32_t)slow;
+            next_tick += slow * 2 * TCP_TICK_MS;
+        }
+        if (now >= next_reassembly) {
+            /* This many drop everything there is. */
+            for (int i = 0; i <= IP_REASS_MAXAGE && next_reassembly <= now; i++, next_reassembly += IP_TMR_INTERVAL)
+                ip_reass_tmr ();
+            next_reassembly = now + IP_TMR_INTERVAL;
+        }
 
         for (int i = 0; i < n; i++) {
             Source *s = events[i].data.ptr;
@@ -1286,10 +1344,6 @@ run (void *arg)
         if (now >= next_tick) {
             tcp_tmr ();
             next_tick = now + TCP_TICK_MS;
-        }
-        if (now >= next_reassembly) {
-            ip_reass_tmr ();
-            next_reassembly = now + IP_TMR_INTERVAL;
         }
         housekeeping (now);
         for (Tunnel *t = tunnels, *next; t; t = next) {

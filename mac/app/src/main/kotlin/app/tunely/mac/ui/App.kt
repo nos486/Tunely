@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tunely.Attention
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.mac.LoginItem
@@ -47,6 +48,7 @@ import app.tunely.mac.Updates
 import app.tunely.service.TunnelHub
 import app.tunely.ui.TnIcons
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
@@ -158,9 +160,12 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
         }
     }
     LaunchedEffect(Unit) {
-        while (true) {
-            Traffic.sample(TunnelHub.status.value)
-            delay(1_000)
+        Attention.watched.collectLatest { seen ->
+            if (seen) Traffic.restart()
+            while (seen) {
+                Traffic.sample(TunnelHub.status.value)
+                delay(1_000)
+            }
         }
     }
     fun go(p: Page) {

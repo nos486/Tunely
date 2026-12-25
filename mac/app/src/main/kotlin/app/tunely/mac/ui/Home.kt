@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tunely.Attention
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.data.Vault
@@ -175,7 +176,8 @@ private fun PowerButton(mood: Mood, color: Color, what: String, onClick: () -> U
     val touch = remember { MutableInteractionSource() }
     val over by touch.collectIsHoveredAsState()
     // Only while there is something to wait for: it draws the page again all the time.
-    val turn = if (mood == Mood.BUSY) rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(1_400, easing = LinearEasing))).value else 0f
+    val seen by Attention.watched.collectAsState()
+    val turn = if (mood == Mood.BUSY && seen) rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(1_400, easing = LinearEasing))).value else 0f
     val ink by animateColorAsState(if (mood == Mood.OFF) (if (over) accent else muted) else color, tween(400))
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val face = MaterialTheme.colorScheme.surfaceContainerHigh

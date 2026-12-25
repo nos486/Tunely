@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tunely.Attention
 import app.tunely.data.ChainEntry
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
@@ -26,6 +27,7 @@ import app.tunely.mac.SystemRoute
 import app.tunely.service.Phase
 import app.tunely.service.TunnelStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /** The connection with this Mac's traffic. */
 val Vault.vpnEntry: ChainEntry? get() = chain.lastOrNull()?.takeIf { it.vpn }
@@ -54,14 +56,17 @@ fun stateOf(p: Profile?, vault: Vault, statuses: Map<String, TunnelStatus>, rout
     }
 }
 
-/** The time, once a second. */
+/** The time, once a second while the window is open. */
 @Composable
 fun rememberNow(): State<Long> {
     val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000)
-            now.longValue = System.currentTimeMillis()
+        // The window keeps its content while it is closed.
+        Attention.watched.collectLatest { seen ->
+            while (seen) {
+                now.longValue = System.currentTimeMillis()
+                delay(1_000)
+            }
         }
     }
     return now

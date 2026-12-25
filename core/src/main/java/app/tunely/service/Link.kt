@@ -1,5 +1,6 @@
 package app.tunely.service
 
+import app.tunely.Attention
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.vpn.VpnUpstream
@@ -16,6 +17,8 @@ interface Link {
     /** Bytes sent and received on this connection so far. */
     val sent: Long
     val received: Long
+    /** Called now and then with whether the device is unused. A link may then say less often that it is there. */
+    fun rest(resting: Boolean) {}
     /** Last measured delay through the connection in ms, or -1. */
     val latencyMs: Long get() = -1
     /** Once [isAlive] is false: why this must not reconnect by itself, or null if it may. */
@@ -34,8 +37,9 @@ interface Link {
  * connection below this one in the chain (an SSH tunnel or another V2Ray), so the V2Ray server only
  * has to be reachable from there.
  *
- * Xray has no session that can drop, so a background probe measures the real delay every 30 s;
- * three failures in a row count as a lost connection and the runner restarts the core.
+ * Xray has no session that can drop, so a background probe measures the real delay; three failures in
+ * a row count as a lost connection and the runner restarts the core. Each probe is a whole HTTPS request,
+ * which keeps a phone's radio on for many seconds, so [ProbeRule] leaves out those that would tell nothing new.
  */
 class XrayLink(
     private val profile: Profile,
@@ -65,9 +69,16 @@ class XrayLink(
                 } catch (_: InterruptedException) {
                     break
                 }
-                if (!closed) probe()
+                if (!closed && due()) probe()
             }
         }
+    }
+
+    private val rule = ProbeRule()
+
+    private fun due(): Boolean {
+        count()
+        return rule.due(System.nanoTime() / 1_000_000, xray.sent, xray.received, failures > 0 || Attention.watched.value, Attention.screenOn)
     }
 
     private fun probe() {
@@ -95,10 +106,14 @@ class XrayLink(
 
     override val sent: Long
         get() {
-            xray.pollTraffic()
+            count()
             return xray.sent
         }
     override val received: Long get() = xray.received
+
+    /** From the probe's thread and the runner's. */
+    @Synchronized
+    private fun count() = xray.pollTraffic()
 
     override fun vpnUpstream(): VpnUpstream = VpnUpstream.Socks(xray.socksPort)
 
