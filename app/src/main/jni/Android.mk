@@ -1,4 +1,5 @@
-# Builds libhev-socks5-tunnel.so, the engine behind VPN mode, from the submodule plus tunely-flows.c.
+# Builds libhev-socks5-tunnel.so, the engine behind VPN mode, from the submodule plus tunely-flows.c
+# and tunely-meter.c.
 # The JNI class it binds to is set in app/build.gradle.kts (PKGNAME/CLSNAME).
 #
 # This follows the shared library part of hev-socks5-tunnel/Android.mk, which has no way to add a
@@ -17,7 +18,7 @@ include $(HEV_PATH)/build.mk
 
 include $(CLEAR_VARS)
 LOCAL_MODULE := hev-socks5-tunnel
-LOCAL_SRC_FILES := $(patsubst $(TUNELY_JNI)/%,%,$(SRCFILES)) tunely-flows.c
+LOCAL_SRC_FILES := $(patsubst $(TUNELY_JNI)/%,%,$(SRCFILES)) tunely-flows.c tunely-meter.c
 LOCAL_C_INCLUDES := \
     $(HEV_PATH)/src \
     $(HEV_PATH)/src/misc \
@@ -33,7 +34,11 @@ LOCAL_CFLAGS += -mfpu=neon
 endif
 LOCAL_STATIC_LIBRARIES := yaml lwip hev-task-system
 LOCAL_LDFLAGS += -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
+# tunely-flows.c
 LOCAL_LDFLAGS += -Wl,--wrap=hev_socks5_session_bind
+# tunely-meter.c
+LOCAL_LDFLAGS += -Wl,--wrap=hev_socks5_session_run -Wl,--wrap=hev_socks5_udp_sendmmsg
+LOCAL_LDFLAGS += -Wl,--wrap=tcp_recved -Wl,--wrap=tcp_write -Wl,--wrap=udp_sendfrom
 include $(BUILD_SHARED_LIBRARY)
 
 # libtunely-netstack.so: the other way round, a SOCKS5 proxy in front of a tunnel that only speaks

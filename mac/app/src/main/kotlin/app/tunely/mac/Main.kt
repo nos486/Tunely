@@ -17,6 +17,7 @@ import androidx.compose.ui.window.rememberWindowState
 import app.tunely.Host
 import app.tunely.data.LogBus
 import app.tunely.data.Store
+import app.tunely.data.Usage
 import app.tunely.mac.ui.App
 import app.tunely.mac.ui.TunnelIcon
 import app.tunely.mac.ui.runnable
@@ -58,6 +59,7 @@ fun main(args: Array<String>) {
     if (problem != null) LogBus.e(null, problem)
     Store.init()
     app.tunely.geo.GeoRules.init()
+    Usage.init()
 
     val tunnels = Tunnels(host)
     // Also when macOS shuts down or logs out.
@@ -131,7 +133,7 @@ fun main(args: Array<String>) {
                 window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
             }
             LaunchedEffect(open) { if (open) window.toFront() }
-            App(host, tunnels, problem, updates = updates, login = login)
+            App(host, tunnels, problem, updates = updates, login = login, visible = open)
         }
     }
 }

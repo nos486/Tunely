@@ -55,6 +55,7 @@ enum class Page(val title: String, val icon: ImageVector) {
     HOME("Home", TnIcons.Home),
     CONNECTIONS("Connections", TnIcons.Servers),
     SUBSCRIPTIONS("Subscriptions", TnIcons.Stack),
+    USAGE("Data usage", TnIcons.Pulse),
     RULES("Rules", TnIcons.Route),
     DNS("DNS", TnIcons.Globe),
     LOG("Log", TnIcons.Logs),
@@ -146,8 +147,9 @@ class Actions(val tunnels: Tunnels, first: Over? = null) {
     }
 }
 
+/** [visible] is false while the window is closed; [span] is what the page of data usage shows first. */
 @Composable
-fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = Page.HOME, updates: Updates? = null, login: LoginItem? = null, over: Over? = null) {
+fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = Page.HOME, updates: Updates? = null, login: LoginItem? = null, over: Over? = null, visible: Boolean = true, span: Span = Span.LIVE) {
     val theme by Store.theme.collectAsState()
     var page by remember { mutableStateOf(first) }
     val actions = remember { Actions(tunnels, over) }
@@ -186,6 +188,7 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
                             Page.HOME -> HomePage(host, actions) { go(Page.CONNECTIONS) }
                             Page.CONNECTIONS -> ConnectionsPage(host, actions)
                             Page.SUBSCRIPTIONS -> SubscriptionsPage(actions)
+                            Page.USAGE -> UsagePage(actions, visible, span)
                             Page.RULES -> RulesPage(host, actions)
                             Page.DNS -> DnsPage(actions)
                             Page.LOG -> LogPage(actions)

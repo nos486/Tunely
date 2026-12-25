@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import app.tunely.data.Level
 import app.tunely.data.LogBus
 import app.tunely.data.Store
+import app.tunely.data.Usage
 import app.tunely.service.WatchdogWorker
 import app.tunely.ssh.JschSetup
 import java.util.concurrent.TimeUnit
@@ -28,6 +29,7 @@ class TunelyApp : Application() {
         }
         Store.init()
         app.tunely.geo.GeoRules.init()
+        Usage.init()
 
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(

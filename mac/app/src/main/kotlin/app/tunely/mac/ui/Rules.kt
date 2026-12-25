@@ -214,7 +214,7 @@ private fun AppSheet(vault: Vault, actions: Actions, onClose: () -> Unit) {
 
 /** The app's own icon, as Finder shows it. */
 @Composable
-private fun AppIcon(app: String) {
+internal fun AppIcon(app: String) {
     val image by produceState<ImageBitmap?>(null, app) {
         value = withContext(Dispatchers.IO) {
             runCatching {
