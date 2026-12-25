@@ -1,5 +1,6 @@
 package app.tunely.mac
 
+import app.tunely.Background
 import app.tunely.Host
 import app.tunely.XrayCore
 import app.tunely.data.DnsRoute
@@ -16,6 +17,7 @@ import app.tunely.vpn.DnsFront
 import app.tunely.vpn.DnsResolver
 import app.tunely.vpn.DnsWire
 import app.tunely.vpn.Socks5Client
+import app.tunely.vpn.VpnConfig
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +28,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
 import java.util.Optional
 import java.util.Properties
 import java.util.concurrent.ArrayBlockingQueue
@@ -85,6 +90,8 @@ class MacHost(
 
     init {
         files.mkdirs()
+        // Each connection of each program takes a few, and macOS stops a program at a few thousand real threads.
+        Background.start = { name, block -> Thread.ofVirtual().name(name).start(block) }
         if (!xrayProgram.canExecute()) xrayProgram.setExecutable(true)
         _wholeMac.value = setting(WHOLE_MAC, 1) == 1
     }
@@ -102,6 +109,10 @@ class MacHost(
     }
 
     fun closeWayOut() = outside.close()
+
+    fun checkWayOut() {
+        runCatching { outside.check() }.onFailure { LogBus.e(null, "${it.message}") }
+    }
 
     /** After a crash: puts back what Tunely had changed on this Mac. */
     fun recover() {
@@ -203,7 +214,7 @@ class MacHost(
         dropRoute()
         GeoRules.sync()
         val whole = wholeMac.value
-        val f = DnsFront(socksPort, listenPort = if (whole) vpn.port else 0, appTarget = { appTargets.getOrNull(it.toInt() - 1) }).start()
+        val f = newFront(socksPort).start()
         try {
             if (whole) vpn.up(answersNames(profile), range(profile), beside, apps()) else systemProxy.set(f.port)
         } catch (e: Exception) {
@@ -214,6 +225,7 @@ class MacHost(
         }
         front = f
         routedTo = socksPort
+        looks.reset()
         _route.update { SystemRoute(profile.id, it.problems - profile.id) }
         LogBus.ok(profile, if (whole) "This Mac now goes through this connection" else "The apps on this Mac that follow its proxy settings now go through this connection")
     }
@@ -251,6 +263,44 @@ class MacHost(
         val p = _route.value.ownerId?.let(Store::profile) ?: return
         if (wholeMac.value) vpn.problem?.let { lost(p, it) }
     }
+
+    private val looks = Looks()
+
+    /**
+     * Sends something through the tunnel, as a program would, and makes the tunnel again when it stops
+     * arriving. The connection's own checks don't use the tunnel, so they see nothing of that.
+     */
+    fun checkTraffic() {
+        val before = synchronized(this) { front }
+        if (before == null || !wholeMac.value) return
+        val arrives = arrives()
+        synchronized(this) {
+            // Something else may have made it again while this was waiting.
+            if (front !== before || !looks.stuck(arrives)) return
+            val p = _route.value.ownerId?.let(Store::profile) ?: return
+            LogBus.w(p, "No traffic gets through the VPN any more, making it again")
+            before.close()
+            front = null
+            try {
+                front = newFront(routedTo).start()
+                vpn.up(answersNames(p), range(p), beside, apps())
+            } catch (e: Exception) {
+                lost(p, "${e.message}")
+            }
+        }
+    }
+
+    /** Whether something sent through the tunnel gets to the proxy behind it. */
+    fun arrives(): Boolean = runCatching {
+        Socket(Proxy.NO_PROXY).use { s ->
+            s.connect(InetSocketAddress(VpnConfig.DNS_V4, DnsFront.CHECK_PORT), CHECK_MS)
+            s.soTimeout = CHECK_MS
+            s.getInputStream().readNBytes(DnsFront.CHECK_ANSWER.size).contentEquals(DnsFront.CHECK_ANSWER)
+        }
+    }.getOrDefault(false)
+
+    private fun newFront(socksPort: Int) =
+        DnsFront(socksPort, listenPort = if (wholeMac.value) vpn.port else 0, appTarget = { appTargets.getOrNull(it.toInt() - 1) })
 
     private fun lost(p: Profile, why: String) {
         LogBus.e(p, "This Mac no longer goes through this connection. $why")
@@ -291,5 +341,42 @@ class MacHost(
         const val ANSWER_MINUTES = 5L
         /** What vpn.sh takes. */
         const val MAX_TARGETS = 99
+        const val CHECK_MS = 5_000
+    }
+}
+
+/** What to think of a series of looks at whether traffic gets through the tunnel. */
+class Looks {
+    private var worked = false
+    private var missed = 0
+    private var again = 0
+
+    /** For a new tunnel. */
+    fun reset() {
+        worked = false
+        missed = 0
+        again = 0
+    }
+
+    /**
+     * Whether to make the tunnel again, after a look that found [arrives]. Not at the first miss, only if
+     * it ever worked, and not without end: something on this Mac may keep just the looks out.
+     */
+    fun stuck(arrives: Boolean): Boolean {
+        if (arrives) {
+            worked = true
+            missed = 0
+            again = 0
+            return false
+        }
+        if (!worked || ++missed < MISSES || again >= TRIES) return false
+        missed = 0
+        again++
+        return true
+    }
+
+    private companion object {
+        const val MISSES = 2
+        const val TRIES = 3
     }
 }

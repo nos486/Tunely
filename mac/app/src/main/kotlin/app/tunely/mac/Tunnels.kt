@@ -36,6 +36,13 @@ class Tunnels(private val host: MacHost) {
 
     init {
         scope.launch(one) { watchNetwork() }
+        // Not on [one]: a look waits a while when nothing gets through.
+        scope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(TRAFFIC_MS)
+                runCatching { host.checkTraffic() }
+            }
+        }
         scope.launch(one) {
             Store.vault.map { listOf(it.routing, it.appRoutes) }.distinctUntilChanged().drop(1).collect {
                 gaveUp.clear()
@@ -169,6 +176,7 @@ class Tunnels(private val host: MacHost) {
             val slept = System.currentTimeMillis() - at > LOOK_MS * 5
             at = System.currentTimeMillis()
             host.checkVpn()
+            host.checkWayOut()
             if (now.isNotEmpty() && (now != before || slept) && runners.isNotEmpty()) {
                 LogBus.i(null, if (slept) "This Mac was asleep, reconnecting" else "Network changed, reconnecting")
                 host.openWayOut()
@@ -186,6 +194,7 @@ class Tunnels(private val host: MacHost) {
 
     companion object {
         private const val LOOK_MS = 4_000L
+        private const val TRAFFIC_MS = 15_000L
         const val UNSUPPORTED = "This build of Tunely runs only V2Ray, SSH and Keyhan connections"
 
         /** The others carry IP packets, which need a part of Tunely that is not built for the Mac yet. */

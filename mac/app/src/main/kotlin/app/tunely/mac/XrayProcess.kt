@@ -61,7 +61,8 @@ class XrayProcess(private val program: File, private val onMessage: (String) -> 
                         said += line
                         if (said.size > 20) said.removeFirst()
                     }
-                    if (WORTH_TELLING.any { it in line }) onMessage(line.substringAfter("] ").take(300))
+                    // Whatever comes of it: once nobody reads on, Xray stands still at its next line.
+                    if (WORTH_TELLING.any { it in line }) runCatching { onMessage(line.substringAfter("] ").take(300)) }
                 }
             }
         }
@@ -87,13 +88,13 @@ class XrayProcess(private val program: File, private val onMessage: (String) -> 
         }
     }
 
-    /** Adds a way to read the byte counters, and nothing else, on a port of 127.0.0.1. */
+    /** Adds a way to read the byte counters, and nothing else, on a port of 127.0.0.1. What it logs stays in here, see [WORTH_TELLING]. */
     private fun withCounters(root: JsonObject): JsonObject = JsonObject(
         root + ("api" to buildJsonObject {
             put("tag", "api")
             put("listen", "127.0.0.1:$apiPort")
             putJsonArray("services") { add("StatsService") }
-        }),
+        }) + ("log" to buildJsonObject { put("loglevel", "info") }),
     )
 
     override fun measure(url: String): Long {
@@ -137,7 +138,9 @@ class XrayProcess(private val program: File, private val onMessage: (String) -> 
             Runtime.getRuntime().addShutdownHook(Thread { all.forEach { it.destroy() } })
         }
 
-        private val WORTH_TELLING = listOf("[Warning]", "[Error]")
+        /** A new connection to the server failed. Xray says so to those who ask for all it does. */
+        private const val NOT_REACHED = "failed to find an available destination"
+        private val WORTH_TELLING = listOf("[Warning]", "[Error]", NOT_REACHED)
 
         /** Reads {"stat":[{"name":"outbound>>>proxy>>>traffic>>>uplink","value":"12"}, …]}. A counter at zero has no value. */
         fun counters(json: String): Pair<Long, Long> {

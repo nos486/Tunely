@@ -37,7 +37,7 @@ if [ "$(shasum -a 256 "$dir/xray" | cut -d' ' -f1)" != "$sum" ]; then
 fi
 chmod 755 "$dir/xray"
 
-pid= name= mode= range= outside=() apps=() router= number=0 wanted= starts=0
+pid= name= mode= range= outside=() apps=() router= number=0 wanted= starts=0 since=0
 
 config() {
     local sniff= more= rules= extra= app n last= end=']}'
@@ -116,6 +116,13 @@ stop() {
     [ -n "$pid" ] || return
     printf 'remove %s/DNS\n' "$key" | scutil > /dev/null
     kill "$pid" 2>/dev/null
+    local i
+    for ((i = 0; i < 20; i++)); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    # One that hangs does not listen.
+    [ "$i" -lt 20 ] || kill -KILL "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     pid=
     let_in
@@ -123,7 +130,7 @@ stop() {
 }
 
 try() {
-    starts=$((starts + 1))
+    starts=$((starts + 1)) since=$SECONDS
     if start; then say "$number up $name"; else say "$number failed $(tail -1 "$dir/log" | cut -c1-300)"; fi
 }
 
@@ -136,9 +143,15 @@ while kill -0 "$app" 2>/dev/null; do
     if ! IFS= read -r -t 2 -u 3 line; then
         [ -n "$wanted" ] || continue
         if ! kill -0 "$pid" 2>/dev/null; then
-            # It ended by itself: again, but not forever.
+            # It ended by itself: again, but not forever if it never stays.
             stop
-            [ $starts -lt 20 ] && try
+            [ $((SECONDS - since)) -ge 60 ] && starts=0
+            if [ $starts -lt 20 ]; then
+                try
+            else
+                wanted=
+                say "$number failed The VPN's interface keeps ending: $(tail -1 "$dir/log" | cut -c1-300)"
+            fi
         else
             keep_outside
         fi

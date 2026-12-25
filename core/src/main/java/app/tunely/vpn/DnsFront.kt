@@ -1,5 +1,6 @@
 package app.tunely.vpn
 
+import app.tunely.Background
 import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
 import app.tunely.data.LogBus
@@ -13,6 +14,7 @@ import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.Socks5
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -24,14 +26,18 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
+import java.net.SocketTimeoutException
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import kotlin.concurrent.thread
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * A SOCKS5 proxy on 127.0.0.1 that sits between the VPN engine and the connection's own proxy on
@@ -63,39 +69,44 @@ class DnsFront(
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
     private val loopback: InetAddress = Socks5Client.LOCALHOST
     private val server = ServerSocket(listenPort, 128, loopback)
-    @Volatile private var running = true
-    private val dnsPool = Executors.newCachedThreadPool { r -> Thread(r, "dns-answer").apply { isDaemon = true } }
+    /** For questions to a DNS server. While it does not answer they pile up, and the newest are dropped: who asked asks again. */
+    private val dnsPool = ThreadPoolExecutor(DNS_THREADS, DNS_THREADS, 30, TimeUnit.SECONDS, LinkedBlockingQueue(DNS_WAITING)) { r ->
+        Thread(r, "dns-answer").apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }
 
     val port: Int get() = server.localPort
 
-    private companion object {
-        const val FOUND_MS = 10 * 60_000L
-        const val FAILED_MS = 5_000L
-        const val LOOKUP_MS = 3_000L
-        const val MAX_FOUND = 5_000
-        val STAND_IN_DNS: ByteArray = InetAddress.getByName(VpnConfig.DNS_V4).address
+    companion object {
+        private const val FOUND_MS = 10 * 60_000L
+        private const val FAILED_MS = 5_000L
+        private const val LOOKUP_MS = 3_000L
+        private const val MAX_FOUND = 5_000
+        private const val DNS_THREADS = 64
+        private const val DNS_WAITING = 512
+        /** With its header. The VPN's interface carries smaller ones, and there may be thousands of these buffers. */
+        private const val MAX_DATAGRAM = 16 * 1024
+        /** An association that only carried DNS ends this long after its last question. */
+        private const val DNS_IDLE_MS = 60_000
+        /** Who connects to this port of the stand-in DNS server gets [CHECK_ANSWER] from here: so the way to here works. */
+        const val CHECK_PORT = 9
+        val CHECK_ANSWER = "Tunely".toByteArray()
+        private val STAND_IN_DNS: ByteArray = InetAddress.getByName(VpnConfig.DNS_V4).address
 
         /**
          * The Keyhan connection behind the proxy on [port], or null if it is another kind. Keyhan
          * leads to a company network: everything its apps ask for goes there, with its own DNS, and
          * only the user's own rules change that, not the rules for sites or the shortcuts for the local network or Tunely's DNS server.
          */
-        fun keyhanAt(port: Int): TunnelStatus? =
+        private fun keyhanAt(port: Int): TunnelStatus? =
             Store.keyhan?.let { TunnelHub.get(it.id) }?.takeIf { port > 0 && it.proxyPort == port }
     }
 
     fun start(): DnsFront {
-        thread(name = "dns-front", isDaemon = true) {
-            while (running) {
-                val client = try { server.accept() } catch (_: IOException) { break }
-                thread(isDaemon = true, name = "dns-front-conn") { handle(client) }
-            }
-        }
+        Background.serve(server, "dns-front", handle = ::handle)
         return this
     }
 
     fun close() {
-        running = false
         runCatching { server.close() }
         dnsPool.shutdownNow()
     }
@@ -168,15 +179,19 @@ class DnsFront(
         if (up == 0) return null
         val now = System.currentTimeMillis()
         if (found.size > MAX_FOUND) found.values.removeIf { it.until < now }
-        val f = found.compute(name to up) { _, old ->
-            old?.takeIf { it.until > now } ?: Found(
-                dnsPool.submit(Callable {
-                    if (keyhan == null) DnsResolver.lookupThrough(name, up).first
-                    else keyhan.dns.firstNotNullOfOrNull { DnsResolver.lookupAt("tcp://$it", name, up) }
-                }),
-                now + FOUND_MS,
-            )
-        }!!
+        val f = try {
+            found.compute(name to up) { _, old ->
+                old?.takeIf { it.until > now } ?: Found(
+                    dnsPool.submit(Callable {
+                        if (keyhan == null) DnsResolver.lookupThrough(name, up).first
+                        else keyhan.dns.firstNotNullOfOrNull { DnsResolver.lookupAt("tcp://$it", name, up) }
+                    }),
+                    now + FOUND_MS,
+                )
+            }!!
+        } catch (_: RejectedExecutionException) {
+            return null
+        }
         return try {
             f.answer.get(LOOKUP_MS, TimeUnit.MILLISECONDS)?.takeIf { ':' !in it }
         } catch (_: TimeoutException) {
@@ -204,13 +219,23 @@ class DnsFront(
             return
         }
         Socks5.replySuccess(out)
-        thread(isDaemon = true, name = "dns-front-direct") {
-            Socks5.pump(s.getInputStream(), out)
-            runCatching { client.shutdownOutput() }
-            runCatching { s.close(); client.close() }
+        closing(s) {
+            Background.start("dns-front-direct") {
+                Socks5.pump(s.getInputStream(), out)
+                runCatching { client.shutdownOutput() }
+                runCatching { s.close(); client.close() }
+            }
         }
         Socks5.pump(client.getInputStream(), s.getOutputStream())
         runCatching { s.shutdownOutput() }
+    }
+
+    /** Runs [act], and closes [what] if that fails. */
+    private fun closing(what: Closeable, act: () -> Unit) = try {
+        act()
+    } catch (e: Throwable) {
+        runCatching { what.close() }
+        throw e
     }
 
     private fun handle(client: Socket) {
@@ -229,6 +254,11 @@ class DnsFront(
             val up = if (app != null && app != AppRoutes.DIRECT) portOf(app, upstreamPort) else route?.invoke(client.port) ?: upstreamPort
             val keyhan = keyhanAt(up)
             when {
+                req.cmd == 1 && req.port == CHECK_PORT && req.host == VpnConfig.DNS_V4 -> {
+                    Socks5.replySuccess(out)
+                    out.write(CHECK_ANSWER)
+                    client.close()
+                }
                 req.cmd == 1 && req.ipv6 && !Net.ipv6 -> {
                     // IPv6 is off: refuse at once, so the app falls back to IPv4.
                     Socks5.reply(out, 2)
@@ -250,7 +280,8 @@ class DnsFront(
                     client.close()
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
+            // Also when the system has no more threads: this connection is lost, not the others.
             runCatching { client.close() }
         }
     }
@@ -306,11 +337,8 @@ class DnsFront(
                 val len = input.readUnsignedShort()
                 val q = ByteArray(len).also { input.readFully(it) }
                 val a = DnsResolver.answer(q)
-                synchronized(out) {
-                    out.write(byteArrayOf((a.size shr 8).toByte(), a.size.toByte()))
-                    out.write(a)
-                    out.flush()
-                }
+                out.write(byteArrayOf((a.size shr 8).toByte(), a.size.toByte()) + a)
+                out.flush()
             }
         } catch (_: IOException) {
         } finally {
@@ -340,10 +368,12 @@ class DnsFront(
         }
         val cin = client.getInputStream()
         val cout = client.getOutputStream()
-        thread(isDaemon = true, name = "dns-front-up") {
-            Socks5.pump(up.getInputStream(), cout)
-            runCatching { client.shutdownOutput() }
-            runCatching { up.close(); client.close() }
+        closing(up) {
+            Background.start("dns-front-up") {
+                Socks5.pump(up.getInputStream(), cout)
+                runCatching { client.shutdownOutput() }
+                runCatching { up.close(); client.close() }
+            }
         }
         Socks5.pump(cin, up.getOutputStream())
         runCatching { up.shutdownOutput() }
@@ -367,11 +397,12 @@ class DnsFront(
         private val keyhanDns: ByteArray? = keyhan?.dns?.firstOrNull()?.let { InetAddress.getByName(it).address }
 
         fun run() {
+            local.soTimeout = DNS_IDLE_MS
             val p = local.localPort
             val a = loopback.address
             out.write(byteArrayOf(5, 0, 0, 1, a[0], a[1], a[2], a[3], (p shr 8).toByte(), p.toByte()))
             out.flush()
-            thread(isDaemon = true, name = "dns-front-udp") { readClient() }
+            closing({ close() }) { Background.start("dns-front-udp") { readClient() } }
             try {
                 // The association ends when hev closes the control connection.
                 while (input.read() >= 0) { /* nothing is sent on it */ }
@@ -381,11 +412,17 @@ class DnsFront(
         }
 
         private fun readClient() {
-            val buf = ByteArray(65_535)
+            val buf = ByteArray(MAX_DATAGRAM)
             try {
                 while (!closed) {
                     val pkt = DatagramPacket(buf, buf.size)
-                    local.receive(pkt)
+                    try {
+                        local.receive(pkt)
+                    } catch (_: SocketTimeoutException) {
+                        // Every DNS question may come with an association of its own, which nobody would end for minutes.
+                        if (directUdp == null && upstreams.values.all { it.failed }) break
+                        continue
+                    }
                     if (clientAddr == null) clientAddr = pkt.socketAddress
                     val n = pkt.length
                     if (n < 10 || buf[2].toInt() != 0) continue // fragments are not supported
@@ -406,9 +443,12 @@ class DnsFront(
                         val header = buf.copyOfRange(0, headerLen)
                         val query = buf.copyOfRange(headerLen, n)
                         val to = pkt.socketAddress
-                        dnsPool.execute {
-                            val answer = DnsResolver.answer(query)
-                            if (answer.isNotEmpty()) send(header + answer, to)
+                        try {
+                            dnsPool.execute {
+                                val answer = DnsResolver.answer(query)
+                                if (answer.isNotEmpty()) send(header + answer, to)
+                            }
+                        } catch (_: RejectedExecutionException) {
                         }
                     } else {
                         val host = nameIn(buf) ?: InetAddress.getByAddress(addressIn(buf)).hostAddress ?: continue
@@ -420,7 +460,7 @@ class DnsFront(
                         }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
             close()
         }
@@ -436,16 +476,16 @@ class DnsFront(
             InetSocketAddress(if (Socks5Client.isIpLiteral(host)) InetAddress.getByName(host) else Net.resolve(host), port)
         }.getOrNull()
 
-        private var directUdp: DatagramSocket? = null
+        @Volatile private var directUdp: DatagramSocket? = null
+        private val lock = ReentrantLock()
 
         /** Sends [payload] from the phone itself; answers come back to the client with their source in the header. */
-        @Synchronized
-        private fun sendDirect(to: InetSocketAddress, payload: ByteArray) {
+        private fun sendDirect(to: InetSocketAddress, payload: ByteArray): Unit = lock.withLock {
             if (closed) return
             val sock = directUdp ?: DatagramSocket().also { s ->
                 directUdp = s
-                thread(isDaemon = true, name = "dns-front-udp-direct") {
-                    val buf = ByteArray(65_535)
+                Background.start("dns-front-udp-direct") {
+                    val buf = ByteArray(MAX_DATAGRAM)
                     try {
                         while (!closed) {
                             val pkt = DatagramPacket(buf, buf.size)
@@ -477,17 +517,19 @@ class DnsFront(
             private var control: Socket? = null
             private var udp: DatagramSocket? = null
             private var relay: SocketAddress? = null
-            private var failed = false
+            @Volatile var failed = false
+                private set
+            private val lock = ReentrantLock()
 
-            @Synchronized
-            fun send(data: ByteArray) {
+            fun send(data: ByteArray): Unit = lock.withLock {
                 if (failed || closed) return
                 if (udp == null) {
                     try {
                         open()
                         if (closed) close()
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         failed = true
+                        close()
                         return
                     }
                 }
@@ -521,8 +563,8 @@ class DnsFront(
                 val u = DatagramSocket(InetSocketAddress(loopback, 0))
                 udp = u
                 relay = InetSocketAddress(host, relayPort)
-                thread(isDaemon = true, name = "dns-front-udp-up") { readBack(u) }
-                thread(isDaemon = true, name = "dns-front-udp-ctl") {
+                Background.start("dns-front-udp-up") { readBack(u) }
+                Background.start("dns-front-udp-ctl") {
                     try {
                         while (s.getInputStream().read() >= 0) { /* upstream holds the association */ }
                     } catch (_: IOException) {
@@ -537,7 +579,7 @@ class DnsFront(
             }
 
             private fun readBack(u: DatagramSocket) {
-                val buf = ByteArray(65_535)
+                val buf = ByteArray(MAX_DATAGRAM)
                 try {
                     while (!closed) {
                         val pkt = DatagramPacket(buf, buf.size)

@@ -163,6 +163,8 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
         for (key in listOf("CFBundleShortVersionString", "CFBundleVersion")) {
             tell("/usr/bin/plutil", "-replace", key, "-string", number, "${app.get().asFile}/Contents/Info.plist")
         }
+        // All traffic passes through it, also while its window is closed and macOS would let it nap.
+        tell("/usr/bin/plutil", "-replace", "LSAppNapIsDisabled", "-bool", "YES", "${app.get().asFile}/Contents/Info.plist")
         val programs = app.get().asFile.walk().filter { it.isFile && it.name in listOf("xray", "keyhan-mac", netstackName) }.toList()
         if (programs.none { it.name == "xray" }) throw GradleException("Xray is not in the app")
         programs.forEach { it.setExecutable(true, false) }
