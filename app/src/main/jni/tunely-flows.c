@@ -27,8 +27,7 @@
 #include "hev-socks5-session-tcp.h"
 #include "hev-socks5-session-udp.h"
 
-/* protocol, address length, app port, target port (big-endian), app address, target address */
-#define FLOW_LEN 38
+#include "tunely-flows.h"
 
 typedef struct
 {
@@ -91,17 +90,37 @@ put_ip (uint8_t *to, const ip_addr_t *ip)
 }
 
 static void
-put_flow (Flow *f, int proto, const ip_addr_t *app, uint16_t app_port,
+put_flow (uint8_t *f, int proto, const ip_addr_t *app, uint16_t app_port,
           const ip_addr_t *target, uint16_t target_port)
 {
-    memset (f, 0, sizeof (*f));
-    f->data[0] = proto;
-    f->data[1] = put_ip (f->data + 6, app);
-    f->data[2] = app_port >> 8;
-    f->data[3] = app_port & 0xff;
-    f->data[4] = target_port >> 8;
-    f->data[5] = target_port & 0xff;
-    put_ip (f->data + 22, target);
+    memset (f, 0, FLOW_LEN);
+    f[0] = proto;
+    f[1] = put_ip (f + 6, app);
+    f[2] = app_port >> 8;
+    f[3] = app_port & 0xff;
+    f[4] = target_port >> 8;
+    f[5] = target_port & 0xff;
+    put_ip (f + 22, target);
+}
+
+int
+tunely_flow_of (HevSocks5 *self, uint8_t out[FLOW_LEN])
+{
+    if (HEV_OBJECT_GET_CLASS (self) == HEV_SOCKS5_SESSION_TCP_TYPE) {
+        struct tcp_pcb *pcb = HEV_SOCKS5_SESSION_TCP (self)->pcb;
+        if (!pcb)
+            return 0;
+        put_flow (out, IPPROTO_TCP, &pcb->remote_ip, pcb->remote_port,
+                  &pcb->local_ip, pcb->local_port);
+    } else {
+        struct udp_pcb *pcb = HEV_SOCKS5_SESSION_UDP (self)->pcb;
+        if (!pcb)
+            return 0;
+        put_flow (out, IPPROTO_UDP, &pcb->remote_ip, pcb->remote_port,
+                  &pcb->local_ip, pcb->local_port);
+    }
+
+    return 1;
 }
 
 /* Binds fd to a free loopback port and returns it, or 0. */
@@ -159,19 +178,8 @@ __wrap_hev_socks5_session_bind (HevSocks5 *self, int fd,
         type != SOCK_STREAM)
         return 0;
 
-    if (HEV_OBJECT_GET_CLASS (self) == HEV_SOCKS5_SESSION_TCP_TYPE) {
-        struct tcp_pcb *pcb = HEV_SOCKS5_SESSION_TCP (self)->pcb;
-        if (!pcb)
-            return 0;
-        put_flow (&f, IPPROTO_TCP, &pcb->remote_ip, pcb->remote_port,
-                  &pcb->local_ip, pcb->local_port);
-    } else {
-        struct udp_pcb *pcb = HEV_SOCKS5_SESSION_UDP (self)->pcb;
-        if (!pcb)
-            return 0;
-        put_flow (&f, IPPROTO_UDP, &pcb->remote_ip, pcb->remote_port,
-                  &pcb->local_ip, pcb->local_port);
-    }
+    if (!tunely_flow_of (self, f.data))
+        return 0;
 
     /* Without a port the front can't identify the app and uses the default connection. */
     port = bind_loopback (fd);

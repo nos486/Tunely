@@ -70,6 +70,8 @@ sealed interface Screen {
     data class PickApps(val target: String) : Screen
     /** Where countries' and services' sites go. */
     data object Rules : Screen
+    /** What each app uses, now and before. */
+    data object Usage : Screen
     /** Choose what a new rule is about. */
     data object AddRule : Screen
     /** Where the sites of [key] go (see SiteRules). */
@@ -109,7 +111,7 @@ fun AppRoot() {
                 else -> EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
             }
         }
-        is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onEdit = {
+        is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onUsage = { go(Screen.Usage) }, onEdit = {
             if (Store.profile(s.id)?.isKeyhan == true) {
                 if (stack.getOrNull(stack.lastIndex - 1) == Screen.Keyhan) back() else go(Screen.Keyhan)
             } else if (stack.getOrNull(stack.lastIndex - 1) == Screen.Edit(s.id)) back() else go(Screen.Edit(s.id))
@@ -117,6 +119,7 @@ fun AppRoot() {
         Screen.Logs -> LogsScreen(onBack = back)
         Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) }, onRules = { go(Screen.Rules) }, onKeyhan = { go(Screen.Keyhan) })
         Screen.Dns -> DnsScreen(onBack = back)
+        Screen.Usage -> UsageScreen(onBack = back)
         Screen.Apps -> AppsScreen(onBack = back, onPick = { go(Screen.PickApps(it)) })
         is Screen.PickApps -> PickAppsScreen(target = s.target, onBack = back)
         Screen.Rules -> RulesScreen(onBack = back, onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) }, onOwn = { go(Screen.OwnRule(it)) })
@@ -156,6 +159,7 @@ private fun HomeWithMenu(go: (Screen) -> Unit) {
                 onDns = { fromMenu { go(Screen.Dns) } },
                 onApps = { fromMenu { go(Screen.Apps) } },
                 onRules = { fromMenu { go(Screen.Rules) } },
+                onUsage = { fromMenu { go(Screen.Usage) } },
                 onKeyhan = { fromMenu { go(Screen.Keyhan) } },
             )
         },

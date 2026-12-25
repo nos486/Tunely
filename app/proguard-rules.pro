@@ -11,9 +11,10 @@
 -dontwarn javax.naming.**
 -dontwarn com.jcraft.jsch.**
 
-# hev-socks5-tunnel finds this class and its native methods by name.
+# hev-socks5-tunnel finds these classes and their native methods by name.
 -keep class app.tunely.vpn.TProxy { *; }
 -keep class app.tunely.vpn.Flows { *; }
+-keep class app.tunely.vpn.Meter { *; }
 
 # Xray-core (gomobile): Go calls back into these by name.
 -keep class go.** { *; }

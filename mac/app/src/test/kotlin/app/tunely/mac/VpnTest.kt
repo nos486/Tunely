@@ -7,9 +7,14 @@ import app.tunely.data.LogBus
 import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.data.Store
+import app.tunely.data.Usage
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import app.tunely.xray.freePort
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -77,6 +82,7 @@ class VpnTest {
         val host = MacHost(dir, program, { ByteArray(32) }, vpn = vpn)
         Host.current = host
         Store.init()
+        Usage.init()
         val p = Profile(
             kind = Kind.XRAY, name = "A", host = "127.0.0.1", port = port,
             xrayLink = "vless://$id@127.0.0.1:$port?type=ws&encryption=none&security=none#A",
@@ -93,6 +99,16 @@ class VpnTest {
             assertEquals(Phase.CONNECTED, TunnelHub.get(p.id)?.phase)
             assertEquals("200", page("https://example.com"))
             assertTrue(seen.readText(), "example.com:443" in seen.readText())
+
+            // macOS says who uses how much, and what Tunely carries is not counted again.
+            val looking = CoroutineScope(Dispatchers.IO).also { it.launch { Usage.watch() } }
+            run("/usr/bin/curl", "-sS", "-m", "30", "--limit-rate", "1M", "-o", "/dev/null", "https://speed.cloudflare.com/__down?bytes=5000000", timeoutSec = 40)
+            fun used() = Usage.history.value.days.values.flatMap { it.entries }.associate { it.key to it.value.down }
+            waitFor("curl's download is counted") { (used()["/usr/bin/curl"] ?: 0) > 4_000_000 }
+            looking.cancel()
+            println("Counted: ${used()}")
+            assertTrue("${used()}", used().getValue("/usr/bin/curl") < 6_000_000)
+            assertTrue("${used()}", used().keys.none { "xray" in it })
 
             // Its interface ends by itself, and comes back.
             run("/usr/bin/sudo", "-n", "/usr/bin/pkill", "-f", "^/var/run/tunely.*/xray ")

@@ -33,6 +33,8 @@ class TunelyVpnService : VpnService() {
     private var tunName = "Tunely"
     /** The SOCKS5 front that answers DNS, when the global DNS server is on. */
     private var front: DnsFront? = null
+    /** Counts what each app uses. */
+    private var meter: AppMeter? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -111,6 +113,8 @@ class TunelyVpnService : VpnService() {
             val route = if (routing) routeByApp(port) else null
             val enginePort = if (useFront) DnsFront(port, route = route).start().also { front = it }.port else port
             conf.writeText(VpnConfig.yaml(enginePort, mapDns = !ownDns))
+            // Not worth staying offline for.
+            if (AppMeter.supported) meter = runCatching { AppMeter(this).takeIf { it.start() } }.getOrNull()
             TProxy.TProxyStartService(conf.absolutePath, fd.fd)
         } catch (e: Throwable) {
             false
@@ -118,6 +122,7 @@ class TunelyVpnService : VpnService() {
         if (!started) {
             front?.close()
             front = null
+            stopMeter()
             if (routing) runCatching { Flows.track(false) }
             runCatching { fd.close() }
             VpnBridge.onFailed("The VPN engine did not start")
@@ -152,9 +157,16 @@ class TunelyVpnService : VpnService() {
         return { client -> router.portFor(client, default) }
     }
 
+    private fun stopMeter() {
+        val m = meter ?: return
+        meter = null
+        if (AppMeter.supported) runCatching { m.stop() }
+    }
+
     private fun teardown() {
         if (tun == null) return
         runCatching { TProxy.TProxyStopService() }
+        stopMeter()
         runCatching { tun?.close() }
         front?.close()
         front = null

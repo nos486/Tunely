@@ -67,6 +67,8 @@ class MacHost(
     private val systemProxy: SystemProxy = SystemProxy(File(files, "proxy-before.json")),
     private val vpn: Vpn = Vpn(files, xrayProgram),
     private val outside: Outside = Outside(xrayProgram),
+    // The tunnel's Xray is a copy in /var/run (vpn.sh).
+    private val meter: AppMeter = AppMeter(listOfNotNull(Updates.runningApp()?.path?.plus("/"), xrayProgram.parent, "/var/run/tunely.", "/private/var/run/tunely.")),
 ) : Host, KeyhanHelp {
     private val box = SecretBox(key)
     private val settings = File(files, "settings.properties")
@@ -228,6 +230,7 @@ class MacHost(
         looks.reset()
         _route.update { SystemRoute(profile.id, it.problems - profile.id) }
         LogBus.ok(profile, if (whole) "This Mac now goes through this connection" else "The apps on this Mac that follow its proxy settings now go through this connection")
+        meter.start()
     }
 
     /** Names are looked up at the other end, unless the user chose DNS servers. Keyhan always has its own. */
@@ -321,6 +324,7 @@ class MacHost(
     @Synchronized
     fun dropRoute() {
         if (_route.value.ownerId != null) {
+            meter.stop()
             runCatching { if (wholeMac.value) vpn.down() else systemProxy.restore() }.onFailure { LogBus.e(null, "${it.message}") }
         }
         front?.close()

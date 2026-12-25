@@ -19,6 +19,9 @@ import app.tunely.data.LogBus
 import app.tunely.data.OwnRule
 import app.tunely.data.Profile
 import app.tunely.data.Store
+import app.tunely.data.Usage
+import app.tunely.data.UsageHistory
+import app.tunely.data.Used
 import app.tunely.geo.GeoRules
 import app.tunely.mac.ui.Action
 import app.tunely.mac.ui.Actions
@@ -30,26 +33,37 @@ import app.tunely.mac.ui.Option
 import app.tunely.mac.ui.Over
 import app.tunely.mac.ui.Page
 import app.tunely.mac.ui.SheetCard
+import app.tunely.mac.ui.Span
 import app.tunely.mac.ui.Status
 import app.tunely.mac.ui.Traffic
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
+import kotlinx.serialization.json.Json
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.time.LocalDate
 import javax.swing.SwingUtilities
 
 /** Draws each page without a window, into build/screens. */
 class ScreensTest {
     @Test fun drawsEveryPage() {
         val dir = Files.createTempDirectory("tunely").toFile()
-        val host = MacHost(dir, File(dir, "xray"), { ByteArray(32) }, SystemProxy(File(dir, "p.json")) { Finished(0, if (it[0] == "-listallnetworkservices") "note\nWi-Fi" else "Enabled: No") })
+        val host = MacHost(dir, File(dir, "xray"), { ByteArray(32) }, SystemProxy(File(dir, "p.json")) { Finished(0, if (it[0] == "-listallnetworkservices") "note\nWi-Fi" else "Enabled: No") },
+            meter = AppMeter(emptyList(), { ProcessBuilder("sleep", "100").start() }))
         host.setWholeMac(false)
         Host.current = host
         Store.init()
         GeoRules.init()
+        val day = LocalDate.now().toEpochDay()
+        val apps = listOf("/Applications/Google Chrome.app" to 900, "/Applications/Telegram.app" to 420, AppMeter.SYSTEM to 60, "/Applications/Slack.app" to 35, "/opt/homebrew/bin/git" to 4)
+        File(dir, "usage.json").writeText(Json.encodeToString(UsageHistory.serializer(), UsageHistory(
+            (0L..29L).associate { d -> day - d to apps.associate { (app, mb) -> app to Used(mb * 70_000L * (1 + d % 4), mb * 1_000_000L * (1 + d * 5 % 7)) } },
+            apps.withIndex().associate { (i, a) -> a.first to System.currentTimeMillis() - i * 700_000L },
+        )))
+        Usage.init()
         val list = listOf(
             Profile(kind = Kind.SSH, name = "Office server", host = "203.0.113.7", username = "admin"),
             Profile(kind = Kind.XRAY, name = "Frankfurt", host = "de.example.com", port = 443, xrayLink = "vless://b831381d-6324-4d53-ad4f-8cda48b30811@de.example.com:443?type=ws&security=tls#Frankfurt"),
@@ -75,6 +89,10 @@ class ScreensTest {
             now = System.currentTimeMillis() - (60 - i) * 1000,
         )
 
+        val start = System.currentTimeMillis()
+        Usage.report(emptyMap(), start)
+        Usage.report(mapOf("/Applications/Google Chrome.app" to Used(41_000, 2_300_000), "/Applications/Telegram.app" to Used(3_000, 120_000)), start + 1_000)
+
         val out = File(System.getProperty("tunely.screens")).apply { mkdirs() }
         val tunnels = Tunnels(host)
         for (mode in 1..2) {
@@ -84,6 +102,9 @@ class ScreensTest {
                 assertTrue(png.size > 5_000)
             }
         }
+        Store.setTheme(1)
+        for (span in Span.entries) draw(File(out, "usage-${span.name.lowercase()}.png")) { App(host, tunnels, first = Page.USAGE, span = span) }
+        Store.setTheme(2)
         val own = Store.vault.value.ownRules[0].id
         val overs = mapOf(
             "details" to Over.Details(list[1].id), "details-ssh" to Over.Details(list[0].id),

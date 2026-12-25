@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** An app's own connection inside the VPN, as the engine saw it. */
 data class AppFlow(val protocol: Int, val app: InetSocketAddress, val target: InetSocketAddress) {
     companion object {
-        private const val SIZE = 38
+        const val SIZE = 38
 
         /** Reads the layout written by tunely-flows.c; null if [b] isn't one. */
         fun parse(b: ByteArray): AppFlow? {

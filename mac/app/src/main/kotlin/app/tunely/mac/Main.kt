@@ -18,6 +18,7 @@ import app.tunely.Attention
 import app.tunely.Host
 import app.tunely.data.LogBus
 import app.tunely.data.Store
+import app.tunely.data.Usage
 import app.tunely.mac.ui.App
 import app.tunely.mac.ui.TunnelIcon
 import app.tunely.mac.ui.runnable
@@ -59,6 +60,7 @@ fun main(args: Array<String>) {
     if (problem != null) LogBus.e(null, problem)
     Store.init()
     app.tunely.geo.GeoRules.init()
+    Usage.init()
 
     val tunnels = Tunnels(host)
     // Also when macOS shuts down or logs out.

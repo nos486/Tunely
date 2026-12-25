@@ -41,7 +41,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
+fun DetailScreen(id: String, onBack: () -> Unit, onUsage: () -> Unit, onEdit: () -> Unit) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
@@ -162,6 +162,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatusDot(color)
                         Text(note, fontSize = Ds.textMeta, modifier = Modifier.weight(1f))
+                        GhostButton(onClick = onUsage) { Text("Usage by app") }
                     }
                 }
             }

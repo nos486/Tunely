@@ -66,6 +66,7 @@ fun SideMenu(
     onDns: () -> Unit,
     onApps: () -> Unit,
     onRules: () -> Unit,
+    onUsage: () -> Unit,
     onKeyhan: () -> Unit,
 ) {
     val vault by Store.vault.collectAsState()
@@ -158,6 +159,7 @@ fun SideMenu(
             Caption("App", Modifier.padding(start = 4.dp))
             MenuItem(TnIcons.Apps, "Connection per app", onApps)
             MenuItem(TnIcons.Stack, "Rules", onRules)
+            MenuItem(TnIcons.Pulse, "Data usage", onUsage)
             MenuItem(TnIcons.Globe, "DNS server", onDns)
             MenuItem(TnIcons.Settings, "Settings", onSettings)
             MenuItem(TnIcons.Logs, "Logs", onLogs)
