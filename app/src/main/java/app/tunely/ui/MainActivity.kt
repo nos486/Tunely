@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tunely.Attention
 import app.tunely.data.Kind
 import app.tunely.data.Store
 import androidx.compose.material3.DrawerValue
@@ -42,6 +43,16 @@ class MainActivity : ComponentActivity() {
             val theme by Store.theme.collectAsState()
             TunelyTheme(theme) { AppRoot() }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Attention.watch(true)
+    }
+
+    override fun onStop() {
+        Attention.watch(false)
+        super.onStop()
     }
 }
 

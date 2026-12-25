@@ -187,7 +187,7 @@ class L2tpClient(
             val at = u.headroom + HEAD
             val buf = ByteArray(at + Ppp.HEAD + 2048 + u.tailroom)
             while (!closed) {
-                val n = pipe.read(buf, at + Ppp.HEAD, TICK_MS)
+                val n = pipe.read(buf, at + Ppp.HEAD, PacketPipe.LONG_MS)
                 if (n < 0) return@launch
                 if (n == 0) continue
                 Ppp.ipHeader(buf, at)

@@ -83,10 +83,31 @@ class NetstackTest {
         again.close()
     }
 
+    /** The netstack sleeps while nothing happens. What gets lost right after that still has to be sent again. */
+    @Test fun wakesFromSilence() {
+        val network = Network()
+        val (link, port) = link(network)
+        Socks5Client.connect(port, "10.9.0.7", 7, 10_000).use { s ->
+            s.soTimeout = 15_000
+            s.getOutputStream().write("hel".toByteArray())
+            Thread.sleep(3_000)
+            network.lose = 1
+            val before = System.nanoTime()
+            s.getOutputStream().write("lo".toByteArray())
+            s.shutdownOutput()
+            assertEquals("hello", s.getInputStream().readBytes().decodeToString())
+            assertEquals(0, network.lose)
+            assertTrue((System.nanoTime() - before) / 1_000_000 < 8_000)
+        }
+        link.close()
+    }
+
     /** 10.9.0.7 gives back on port 7 what it got, once that has ended. Its DNS finds it under any name. */
     private class Network : PacketClient {
         @Volatile var closed = false
         @Volatile var resets = 0
+        /** So many of the packets with data that come next don't arrive. */
+        @Volatile var lose = 0
         private lateinit var pipe: PacketPipe
         private var reader: Thread? = null
 
@@ -142,6 +163,10 @@ class NetstackTest {
             }
             val c = conns[from] ?: return
             val size = p.limit() - body
+            if (size > 0 && lose > 0) {
+                lose--
+                return
+            }
             if (seq == c.next && !c.ended) {
                 c.data.write(p.array(), body, size)
                 c.next += size

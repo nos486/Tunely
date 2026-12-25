@@ -16,7 +16,7 @@ import app.tunely.service.TunnelStatus
 /** Bytes a second. */
 data class Speed(val up: Long, val down: Long)
 
-/** How fast each connection was in the last minute. */
+/** How fast each connection was in the last minute, as long as the window was open. */
 object Traffic {
     const val SECONDS = 60
     private class Seen(val at: Long, val since: Long, val sent: Long, val received: Long)
@@ -27,8 +27,18 @@ object Traffic {
     /** The newest last. */
     fun of(id: String?): List<Speed> = speeds[id].orEmpty()
 
+    private var from = 0L
+
+    /** After a time without samples. The bytes are not counted then either, so those from before [now] would make a peak. */
+    fun restart(now: Long = System.currentTimeMillis()) {
+        from = now
+        before.clear()
+        speeds.clear()
+    }
+
     fun sample(statuses: Map<String, TunnelStatus>, now: Long = System.currentTimeMillis()) {
         statuses.forEach { (id, s) ->
+            if (s.countedAt < from) return@forEach
             val old = before.put(id, Seen(now, s.since, s.sent, s.received))
             if (s.proxyPort == 0) {
                 speeds.remove(id)
