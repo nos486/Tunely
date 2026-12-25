@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tunely.Attention
 import app.tunely.data.Usage
 import app.tunely.data.UsageHistory
 import app.tunely.data.Used
@@ -53,7 +54,7 @@ private val dayFormat = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.US)
 
 /** Which apps use the internet now, and how much each one used before. */
 @Composable
-fun UsagePage(actions: Actions, visible: Boolean, first: Span = Span.LIVE) {
+fun UsagePage(actions: Actions, first: Span = Span.LIVE) {
     val history by Usage.history.collectAsState()
     val speeds by Usage.speeds.collectAsState()
     val counting by Usage.counting.collectAsState()
@@ -61,7 +62,8 @@ fun UsagePage(actions: Actions, visible: Boolean, first: Span = Span.LIVE) {
     /** A day in the bars, counted back from today. */
     var day by remember(span) { mutableStateOf<Int?>(null) }
     var app by remember(span) { mutableStateOf<String?>(null) }
-    if (visible) LaunchedEffect(Unit) { Usage.watch() }
+    val seen by Attention.watched.collectAsState()
+    if (seen) LaunchedEffect(Unit) { Usage.watch() }
 
     val today = LocalDate.now().toEpochDay()
     PageFrame("Data usage", "Counted while this Mac's traffic goes through a connection", actions = {

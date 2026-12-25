@@ -136,7 +136,7 @@ fun main(args: Array<String>) {
                 window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
             }
             LaunchedEffect(open) { if (open) window.toFront() }
-            App(host, tunnels, problem, updates = updates, login = login, visible = open)
+            App(host, tunnels, problem, updates = updates, login = login)
         }
     }
 }
