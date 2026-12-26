@@ -388,6 +388,13 @@ object Store {
         save(v.copy(appRoutes = v.appRoutes.copy(keepBlocked = on)))
     }
 
+    /** Whether pages that direct apps open in the browser go direct too; see [AppRoutes.pagesDirect]. */
+    @Synchronized
+    fun setPagesDirect(on: Boolean) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.copy(pagesDirect = on)))
+    }
+
     // ---- Keyhan ----
 
     /** Turns Keyhan's section on or off; see [Vault.withKeyhan]. The service still has to stop it. */

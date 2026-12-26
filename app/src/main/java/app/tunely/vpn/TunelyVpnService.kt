@@ -121,7 +121,7 @@ class TunelyVpnService : VpnService() {
         val ownDns = Store.effectiveDns().route != DnsRoute.REMOTE
         // The front answers DNS (own DNS) and sends sites where the rules say.
         // It also sends apps to their own connections, and refuses blocked ones, when some were chosen.
-        val routing = AppRouter.supported && Store.vault.value.splitsApps
+        val routing = AppRouter.supported && Store.vault.value.run { splitsApps || appRoutes.followsPages }
         val useFront = ownDns || Store.vault.value.hasRules || routing
         GeoRules.sync()
         IranianApps.sync()

@@ -351,6 +351,7 @@ fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Uni
                     )
                 }
                 if (block && AppRouter.supported) Panel { KeepBlocked() }
+                if (direct && AppRouter.supported && !routes.othersBlocked) Panel { PagesDirect() }
                 if (vpn && routes.othersBlocked) Note("All others are blocked. If an app's notifications stay away, tick Google Play services too: it brings them.", Tone.Neutral)
                 val count = apps.orEmpty().count { it.pkg in chosen }
                 Caption(

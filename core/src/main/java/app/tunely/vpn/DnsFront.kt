@@ -65,7 +65,7 @@ class DnsFront(
     private val appTarget: ((name: String) -> String?)? = null,
     /** With [appTarget]: the target of traffic without a name, which is that of all other apps. Null for the usual way. */
     private val othersTarget: () -> String? = { null },
-    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. See also [CHOSEN] and [ONLY_DNS]. */
+    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. See also [CHOSEN], [ONLY_DNS] and [STRAIGHT]. */
     private val route: ((clientPort: Int) -> Int)? = null,
 ) {
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
@@ -95,6 +95,8 @@ class DnsFront(
         const val CHOSEN = -2
         /** From [route]: nobody knows whose this is while only some apps have internet. It may ask for names, as Android does for all apps. */
         const val ONLY_DNS = -3
+        /** From [route]: straight out of the phone, whatever the rules say, as for an app outside the VPN. */
+        const val STRAIGHT = -4
         /** Who connects to this port of the stand-in DNS server gets [CHECK_ANSWER] from here: so the way to here works. */
         const val CHECK_PORT = 9
         val CHECK_ANSWER = "Tunely".toByteArray()
@@ -262,6 +264,10 @@ class DnsFront(
             val req = readRequest(input) ?: return client.close()
             // What is blocked by its target keeps the usual proxy, for questions to a DNS server that come with it.
             var up = if (app != null && app != AppRoutes.DIRECT && app != AppRoutes.BLOCK) portOf(app, upstreamPort) else route?.invoke(client.port) ?: upstreamPort
+            if (up == STRAIGHT) {
+                app = AppRoutes.DIRECT
+                up = upstreamPort
+            }
             if (up == CHOSEN || up == ONLY_DNS) {
                 app = if (up == CHOSEN) SiteRules.VPN else AppRoutes.BLOCK
                 up = upstreamPort

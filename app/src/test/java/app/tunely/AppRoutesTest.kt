@@ -121,16 +121,31 @@ class AppRoutesTest {
     }
 
     /** Connects through the front from [client]; returns the SOCKS reply code and what the proxy sent. */
-    private fun ask(client: Socket, front: DnsFront): Pair<Int, String> = client.use { s ->
+    private fun ask(client: Socket, front: DnsFront, to: ByteArray = byteArrayOf(93, 184.toByte(), 216.toByte(), 34, 1, 0xBB.toByte())): Pair<Int, String> = client.use { s ->
         s.soTimeout = 5_000
         s.connect(InetSocketAddress("127.0.0.1", front.port))
         val out = s.getOutputStream()
         val input = DataInputStream(s.getInputStream())
         out.write(byteArrayOf(5, 1, 0))
         assertArrayEquals(byteArrayOf(5, 0), ByteArray(2).also { input.readFully(it) })
-        out.write(byteArrayOf(5, 1, 0, 1, 93, 184.toByte(), 216.toByte(), 34, 1, 0xBB.toByte()))
+        out.write(byteArrayOf(5, 1, 0, 1) + to)
         val reply = ByteArray(10).also { input.readFully(it) }
         reply[1].toInt() to if (reply[1].toInt() == 0) String(input.readBytes()) else ""
+    }
+
+    /** The front connects to the site by itself, so the proxy behind it is not asked. */
+    @Test
+    fun aDirectPageSkipsTheProxy() {
+        val a = proxy("A")
+        val site = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) { runCatching { site.accept().use { it.getOutputStream().write("site".toByteArray()) } } }
+        val front = DnsFront(a.localPort) { DnsFront.STRAIGHT }.start()
+        try {
+            val p = site.localPort
+            assertEquals(0 to "site", ask(client(), front, byteArrayOf(127, 0, 0, 1, (p shr 8).toByte(), p.toByte())))
+        } finally {
+            front.close(); a.close(); site.close()
+        }
     }
 
     private fun client() = Socket().apply { bind(InetSocketAddress("127.0.0.1", 0)) }

@@ -541,6 +541,8 @@ data class AppRoutes(
     val othersDirect: Boolean = false,
     /** Those with [BLOCK] have no internet while nothing is connected either. */
     val keepBlocked: Boolean = false,
+    /** Pages that an app with [DIRECT] opens in the browser go direct too. Only on Android; see [followsPages]. */
+    val pagesDirect: Boolean = false,
     /** Apps not listed have no internet, so only the listed ones do. Wins over [othersDirect]. */
     val othersBlocked: Boolean = false,
 ) {
@@ -565,6 +567,9 @@ data class AppRoutes(
 
     /** Some app goes another way than the VPN's own, so inside the VPN each one has to be told apart. */
     val splits: Boolean get() = connections.isNotEmpty() || BLOCK in apps.values || othersBlocked
+
+    /** Some app's pages have to be told apart from what else the browser loads. While all others are blocked, the browser is too. */
+    val followsPages: Boolean get() = pagesDirect && !othersBlocked && DIRECT in apps.values
 
     /** True when only apps sent there use the VPN. With none, that would leave nothing in it. */
     val onlyListed: Boolean get() = othersDirect && !othersBlocked && (connections.isNotEmpty() || SiteRules.VPN in apps.values)

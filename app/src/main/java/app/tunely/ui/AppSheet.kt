@@ -3,6 +3,11 @@
 package app.tunely.ui
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tunely.data.AppRoutes
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
@@ -52,6 +58,7 @@ import app.tunely.service.TestResult
 import app.tunely.ssh.formatBytes
 import app.tunely.vpn.AppMeter
 import app.tunely.vpn.AppRouter
+import app.tunely.vpn.BrowserPages
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -186,6 +193,7 @@ private fun Ways(app: String, vault: Vault) {
         "VPN", "Through the VPN's connection" + (top?.let { ": ${it.displayName}" } ?: ""), own == SiteRules.VPN, icon = { WayIcon(TnIcons.Lock, MaterialTheme.colorScheme.primary) },
     ) { choose(SiteRules.VPN) }
     Option("Direct", "Around the VPN, over the phone's own internet", own == AppRoutes.DIRECT, icon = { WayIcon(TnIcons.Globe, StatusColors.Good) }) { choose(AppRoutes.DIRECT) }
+    if (own == AppRoutes.DIRECT && AppRouter.supported && !vault.appRoutes.othersBlocked) Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { PagesDirect() }
     if (!AppRouter.supported) {
         Muted("Blocking an app, or giving it a connection of its own, needs Android 10 or newer.", Modifier.padding(horizontal = 2.dp))
         return
@@ -218,6 +226,43 @@ fun KeepBlocked() {
             Muted("Also when you disconnect. Android shows the VPN key then, but only blocked apps are in it.")
         }
         Toggle(vault.appRoutes.keepBlocked, { Store.setKeepBlocked(it) })
+    }
+}
+
+/** Whether pages that direct apps open in the browser go direct too. It is one choice for all of them. */
+@RequiresApi(29)
+@Composable
+fun PagesDirect() {
+    val ctx = LocalContext.current
+    val vault by Store.vault.collectAsState()
+    val on = vault.appRoutes.pagesDirect
+    // Given or taken back in Android's settings, so it is looked at again on the way back from there.
+    var allowed by remember { mutableStateOf(BrowserPages.allowed(ctx)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = BrowserPages.allowed(ctx)
+        onPauseOrDispose {}
+    }
+    fun ask() {
+        // Some phones only have the list of all apps.
+        val one = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
+        runCatching { ctx.startActivity(one) }.onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Pages in the browser too", fontWeight = FontWeight.Medium, fontSize = Ds.textBody)
+                Muted("What direct apps open in Chrome or another browser goes direct. While such a page is in front, the browser's other tabs do too.")
+            }
+            Toggle(on, {
+                Store.setPagesDirect(it)
+                if (it && !allowed) ask()
+            })
+        }
+        if (on && !allowed) Note(
+            "This needs Usage access, to see which app opened the browser. Allow Tunely there." +
+                if (Build.VERSION.SDK_INT >= 35) " If Android says it is restricted, open Tunely's App info, then ⋮ and Allow restricted settings." else "",
+            action = { TonalButton(onClick = ::ask) { Text("Allow") } },
+        )
     }
 }
 

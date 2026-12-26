@@ -46,7 +46,7 @@ class AppRouter(ctx: Context) {
     private val app = ctx.applicationContext
     private val cm = app.getSystemService(ConnectivityManager::class.java)
 
-    private class Uids(val routes: AppRoutes, val madeAt: Long, val targets: Map<Int, Pair<String, String>>)
+    private class Uids(val routes: AppRoutes, val madeAt: Long, val targets: Map<Int, Pair<String, String>>, val browsers: Map<Int, String>)
 
     @Volatile private var uids: Uids? = null
     /** Apps already mentioned in the log since the VPN started. */
@@ -57,7 +57,10 @@ class AppRouter(ctx: Context) {
     fun portFor(clientPort: Int, default: Int): Int {
         val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return unknown(default)
         val uid = runCatching { cm.getConnectionOwnerUid(flow.protocol, flow.app, flow.target) }.getOrDefault(-1)
-        val (pkg, target) = targets()[uid] ?: return when {
+        val now = uids()
+        // A choice for the browser itself comes first.
+        val (pkg, target) = now.targets[uid] ?: return when {
+            isDirectPage(now, uid) -> DnsFront.STRAIGHT
             !othersBlocked || uid >= 0 && uid % PER_USER < FIRST_APP -> default
             uid < 0 -> DnsFront.ONLY_DNS
             else -> DnsFront.BLOCKED
@@ -81,17 +84,32 @@ class AppRouter(ctx: Context) {
 
     private fun unknown(default: Int): Int = if (othersBlocked) DnsFront.ONLY_DNS else default
 
-    /** uid → package and what was chosen for it. Made again now and then, because reinstalling an app changes its uid. */
-    private fun targets(): Map<Int, Pair<String, String>> {
+    private val pages by lazy { BrowserPages(app) }
+
+    /** The connection is a browser's, and it shows a page that a direct app opened. */
+    @RequiresApi(29)
+    private fun isDirectPage(now: Uids, uid: Int): Boolean {
+        val browser = now.browsers[uid] ?: return false
+        val opener = pages.openerOf(browser) { now.routes.apps[it] == AppRoutes.DIRECT } ?: return false
+        if (logged.add("$opener>$browser")) LogBus.i(null, "$opener opened a page in $browser: it goes direct too")
+        return true
+    }
+
+    /** What was chosen, by uid, and the browsers if direct apps take them along. Made again now and then, because reinstalling an app changes its uid. */
+    @RequiresApi(29)
+    private fun uids(): Uids {
         val routes = Store.vault.value.appRoutes
         val now = System.currentTimeMillis()
-        uids?.let { if (it.routes === routes && now - it.madeAt in 0..60_000) return it.targets }
+        uids?.let { if (it.routes === routes && now - it.madeAt in 0..60_000) return it }
         val map = HashMap<Int, Pair<String, String>>()
         routes.apps.forEach { (pkg, target) ->
             if (target != AppRoutes.DIRECT) runCatching { app.packageManager.getPackageUid(pkg, 0) }.onSuccess { map[it] = pkg to target }
         }
-        uids = Uids(routes, now, map)
-        return map
+        val browsers = HashMap<Int, String>()
+        if (routes.followsPages) pages.browsers.forEach { pkg ->
+            runCatching { app.packageManager.getPackageUid(pkg, 0) }.onSuccess { browsers[it] = pkg }
+        }
+        return Uids(routes, now, map, browsers).also { uids = it }
     }
 
     companion object {
