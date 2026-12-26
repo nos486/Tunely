@@ -66,6 +66,7 @@ class WatchdogWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
             keepFirewall(applicationContext)
             SpeedMeter.keepUp(applicationContext)
         }
+        NewApps.check(applicationContext)
         return Result.success()
     }
 }
