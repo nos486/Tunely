@@ -50,7 +50,6 @@ import app.tunely.data.AppRoutes
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
-import app.tunely.data.Usage
 import app.tunely.data.Used
 import app.tunely.data.Vault
 import app.tunely.service.ConnectionTests
@@ -59,6 +58,7 @@ import app.tunely.ssh.formatBytes
 import app.tunely.vpn.AppMeter
 import app.tunely.vpn.AppRouter
 import app.tunely.vpn.BrowserPages
+import app.tunely.vpn.PhoneUsage
 import app.tunely.vpn.VpnBridge
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -135,7 +135,9 @@ fun AppSheet(app: String, onDismiss: () -> Unit) {
 @Composable
 fun AppSheetContent(app: String) {
     val vault by Store.vault.collectAsState()
-    val history by Usage.history.collectAsState()
+    val history = usageHistory()
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { PhoneUsage.load(ctx, 7) }
     val today = LocalDate.now().toEpochDay()
     val daily = history.daily(7, today, app)
     var picked by remember(app) { mutableStateOf<Int?>(null) }
@@ -256,11 +258,7 @@ fun PagesDirect() {
         allowed = BrowserPages.allowed(ctx)
         onPauseOrDispose {}
     }
-    fun ask() {
-        // Some phones only have the list of all apps.
-        val one = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
-        runCatching { ctx.startActivity(one) }.onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
-    }
+    fun ask() = askUsageAccess(ctx)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
@@ -274,8 +272,7 @@ fun PagesDirect() {
             })
         }
         if (on && !allowed) Note(
-            "This needs Usage access, to see which app opened the browser. Allow Tunely there." +
-                if (Build.VERSION.SDK_INT >= 35) " If Android says it is restricted, open Tunely's App info, then ⋮ and Allow restricted settings." else "",
+            "This needs Usage access, to see which app opened the browser. Allow Tunely there.$restrictedHint",
             action = { TonalButton(onClick = ::ask) { Text("Allow") } },
         )
     }

@@ -45,9 +45,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import app.tunely.data.RouteProfile
 import app.tunely.data.SiteRules
 import app.tunely.data.Usage
@@ -56,7 +53,11 @@ import app.tunely.data.Used
 import app.tunely.data.Vault
 import app.tunely.ssh.formatBytes
 import app.tunely.geo.IranianApps
+import app.tunely.service.SpeedMeter
 import app.tunely.vpn.AppMeter
+import app.tunely.vpn.PhoneUsage
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,8 +77,11 @@ private val SPANS = listOf("Live" to DAYS_LIVE, "Today" to 1, "7 days" to 7, "30
 fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) -> Unit, onPickApps: (String) -> Unit, onProfile: (String?) -> Unit) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
-    val history by Usage.history.collectAsState()
-    val speeds by Usage.speeds.collectAsState()
+    val history = usageHistory()
+    val speeds = usageSpeeds()
+    val phone by PhoneUsage.state.collectAsState()
+    val phoneSpeed by SpeedMeter.reading.collectAsState()
+    val scope = rememberCoroutineScope()
     val counting by Usage.counting.collectAsState()
     var span by rememberSaveable { mutableIntStateOf(0) }
     /** A day in the bars, counted back from today. */
@@ -92,9 +96,7 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
 
     val suggested = vault.directToSuggest(rememberIranian(installed))
 
-    // Only while this is on the screen, so it costs nothing the rest of the time.
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { Usage.watch() } }
+    WatchUsage(days = 30)
 
     val today = LocalDate.now().toEpochDay()
     val now = rememberNow()
@@ -134,12 +136,11 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
                 item(key = "total") {
                     Box(Modifier.padding(top = Ds.gapM)) {
                         if (!live) Total(history, today, days, day) { day = if (day == it) null else it }
-                        else Panel {
-                            if (counting) Numbers(speeds.fold(Used()) { sum, (_, s) -> sum + s }, "/s")
-                            else Muted("Not connected. While the VPN is on, you see here which apps use the internet right now.")
-                        }
+                        // The whole phone's, like the number in the status bar.
+                        else Panel { Numbers(phoneSpeed.speed, "/s") }
                     }
                 }
+                if (!phone.allowed) item(key = "access") { CountAllNote(Modifier.padding(top = Ds.gapM)) }
             }
             // Not the first item: it arrives after the others, and the list would keep it out of sight above them.
             if (suggested.isNotEmpty()) item(key = "iranian") {
@@ -156,7 +157,7 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
             }
             if (AppRouter.supported) item(key = "rest") { Others(vault, Modifier.padding(top = Ds.gapXl)) { onPickApps(SiteRules.VPN) } }
 
-            if (live && counting && used.isEmpty() && only == null && query.isBlank()) item(key = "quiet") { Muted("No app uses the internet now", Modifier.padding(start = 4.dp, top = 14.dp)) }
+            if (live && (counting || phone.allowed) && used.isEmpty() && only == null && query.isBlank()) item(key = "quiet") { Muted("No app uses the internet now", Modifier.padding(start = 4.dp, top = 14.dp)) }
             if (!live && used.isEmpty() && only == null && query.isBlank()) item(key = "none") {
                 Muted("Nothing was counted " + if (days == 1 || day != null) "on this day" else "in these days", Modifier.padding(start = 4.dp, top = 14.dp))
             }
@@ -173,7 +174,11 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
             if (installed == null) item(key = "wait") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Spinner() } }
             else if (listed.isEmpty() && others.isEmpty()) item(key = "nomatch") { Muted("No app fits", Modifier.padding(start = 4.dp, top = 14.dp)) }
             if (AppMeter.supported) item(key = "hint") {
-                Muted("Counted while the VPN is on. What goes around the VPN can't be counted.", Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp))
+                Muted(
+                    if (phone.allowed) "Counted with the VPN and without. The speed of direct apps is new every 15 seconds: Android tells it no more often."
+                    else "Counted while the VPN is on, without what goes around it.",
+                    Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp),
+                )
             }
         }
     }
@@ -182,10 +187,10 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
         onDismissRequest = { clearing = false },
         properties = SafeDialog,
         title = { Text("Clear data usage?") },
-        text = { Text("What each app used so far is deleted from this phone.") },
+        text = { Text("What each app used so far is no longer shown in Tunely.") },
         confirmButton = {
             GhostButton(onClick = {
-                Usage.clear()
+                scope.launch { PhoneUsage.clear(ctx) }
                 clearing = false
             }) { Text("Clear", color = StatusColors.Bad) }
         },
@@ -309,7 +314,7 @@ fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Uni
     var query by remember { mutableStateOf("") }
     val apps by produceState<List<AppInfo>?>(null) {
         // The ones already chosen come first, and stay there while ticks change.
-        val known = routes.apps.keys + Usage.history.value.last.keys.filterNot(::isNoApp) + if (vpn) listOf(PLAY_SERVICES) else emptyList()
+        val known = routes.apps.keys + PhoneUsage.history().last.keys.filterNot(::isNoApp) + if (vpn) listOf(PLAY_SERVICES) else emptyList()
         value = withContext(Dispatchers.IO) { InstalledApps.list(ctx, known).sortedBy { it.pkg !in before } }
     }
     val iranian = if (direct) rememberIranian(apps) else emptySet()

@@ -19,9 +19,11 @@ import androidx.core.app.NotificationManagerCompat
 import app.tunely.Host
 import app.tunely.data.LogBus
 import app.tunely.data.Used
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -115,6 +117,8 @@ object SpeedMeter {
     private const val SAVE_MS = 10 * 60_000L
     /** Counts further apart than this say nothing about the speed now. */
     private const val SPEED_MS = 5_000L
+    private const val SHORT_MS = 700L
+    private const val RECENT = 60
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -125,6 +129,12 @@ object SpeedMeter {
     private val _reading = MutableStateFlow(Reading(Used(), DayUse()))
     val reading: StateFlow<Reading> = _reading
 
+    private val _recent = MutableStateFlow<List<Used>>(emptyList())
+    /** The speeds of the last minute, one for each second, the newest last. */
+    val recent: StateFlow<List<Used>> = _recent
+
+    /** Who needs it now: the notification, or a page. */
+    private val users = HashSet<Any>()
     private var counter: PhoneCounter? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var countedAt = 0L
@@ -153,7 +163,8 @@ object SpeedMeter {
     private fun file() = File(Host.current.files, "phone-usage.json")
 
     @Synchronized
-    fun start(ctx: Context) {
+    fun start(ctx: Context, user: Any) {
+        users += user
         if (counter != null) return
         val before = runCatching { json.decodeFromString(CounterState.serializer(), file().readText()) }.getOrNull()
         val boot = Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0)
@@ -174,37 +185,54 @@ object SpeedMeter {
         runCatching { cm.registerNetworkCallback(request, cb); callback = cb }
     }
 
+    /** Counts for as long as a page shows it, with the notification or without. */
+    suspend fun look(ctx: Context) {
+        val me = Any()
+        withContext(Dispatchers.IO) { start(ctx.applicationContext, me) }
+        try {
+            watch()
+        } finally {
+            stop(ctx.applicationContext, me)
+        }
+    }
+
     /** Counts every second until cancelled. */
     suspend fun watch() {
         try {
             while (true) {
-                count()
+                count(last = false)
                 delay(1_000)
             }
         } finally {
-            count()
+            count(last = true)
             save()
         }
     }
 
     @Synchronized
-    private fun count() {
+    private fun count(last: Boolean) {
         val c = counter ?: return
         val now = SystemClock.elapsedRealtime()
         val ms = now - countedAt
+        // The notification and a page may both ask.
+        if (!last && ms < SHORT_MS) return
         val new = c.count(today())
         countedAt = now
-        val speed = if (ms in 1..SPEED_MS) Used(new.up * 1000 / ms, new.down * 1000 / ms) else Used()
+        // Of too short a time it would jump about.
+        val speed = if (ms in SHORT_MS..SPEED_MS) Used(new.up * 1000 / ms, new.down * 1000 / ms) else if (ms < SHORT_MS) _reading.value.speed else Used()
         _reading.value = Reading(speed, c.state.use)
+        if (ms > SPEED_MS) _recent.value = emptyList()
+        else if (ms >= SHORT_MS) _recent.value = (_recent.value + speed).takeLast(RECENT)
         if (now - savedAt > SAVE_MS) save()
     }
 
     @Synchronized
-    fun stop(ctx: Context) {
-        if (counter == null) return
+    fun stop(ctx: Context, user: Any) {
+        users -= user
+        if (counter == null || users.isNotEmpty()) return
         callback?.let { cb -> runCatching { ctx.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) } }
         callback = null
-        count()
+        count(last = true)
         save()
         counter = null
     }

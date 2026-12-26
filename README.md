@@ -57,7 +57,7 @@ Paths are under `core/src/main/java/app/tunely/` or, marked *app*, under `app/sr
 | Traffic router | `vpn/DnsFront.kt`, *app* `vpn/AppRouter.kt`, `jni/tunely-flows.c` | Finds the app behind each connection and picks its path |
 | DNS | `vpn/DnsResolver.kt` | Plain DNS, DoH and DoT, with a cache |
 | Rules | `data/OwnRule.kt`, `geo/OwnRules.kt`, `data/SiteRules.kt`, `geo/GeoRules.kt`, `geo/GeoDat.kt` | Decides where your own lists of sites and IP ranges, and a country's or service's sites go; reads and updates the lists |
-| Data usage | `data/Usage.kt`, *app* `vpn/AppMeter.kt`, `jni/tunely-meter.c` | What each app uses now and used on each day. The VPN engine counts; nothing polls while no screen shows it |
+| Data usage | `data/Usage.kt`, *app* `vpn/AppMeter.kt`, `vpn/PhoneUsage.kt`, `jni/tunely-meter.c` | What each app uses now and used on each day. The VPN engine counts, and Android's own counts add what goes around the VPN; nothing polls while no screen shows it |
 | Internet speed | *app* `service/SpeedMeter.kt` | The phone's speed and today's use, from the system's own counts, in the notification. Looks only while the screen is on |
 | Keeping connections up | `service/TunnelRunner.kt`, *app* `service/TunnelService.kt` | Runs the chain, watches each connection and reconnects it |
 | Protocols | `service/Link.kt`, `ssh/`, `xray/`, *app* `keyhan/` | One `Link` for each kind of connection |
@@ -155,7 +155,7 @@ For example: SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2R
 | **Profiles** | One | Named sets of the choices below for apps, sites and addresses, with a switch at the top of the app |
 | **Connection per app** | Off until you choose an app | Chosen apps use a connection of their own, go direct, or have no internet. Android 10 or newer |
 | **Rules** | Iran goes direct | IP ranges and sites that you list, sites of a country, or a service such as Google or Instagram, go direct, through a connection of their own, or nowhere |
-| **Data usage** | On | Which apps use the internet now, and what each used today and in the last 7 or 30 days. In the Apps tab. Android 10 or newer |
+| **Data usage** | On | Which apps use the internet now, and what each used today and in the last 7 or 30 days. In the Apps tab. With Usage access, direct apps count too, also without a connection. Android 10 or newer |
 | **Internet speed** | On | The phone's speed in the status bar, and what it sent and received today over mobile data and Wi-Fi, in the notification. Also without a connection. Android only |
 | **Everything without a rule** | Uses the VPN | Or goes direct, so that only what you list uses the VPN |
 | **Local network direct** | On | Devices at home are reached directly, never through the chain |
