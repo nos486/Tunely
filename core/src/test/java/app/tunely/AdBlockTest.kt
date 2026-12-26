@@ -113,10 +113,10 @@ class AdBlockTest {
 
     @Test
     fun namesComeHereWithoutAConnectionOnlyIfSomethingNeedsThem() {
-        assertFalse(Vault(power = true).stays)
-        assertTrue(on.stays)
+        assertFalse(Vault(power = true).namesHere)
+        assertTrue(on.namesHere)
         assertTrue(Vault(power = true, dns = DnsSettings(alone = true)).namesHere)
-        assertFalse(on.copy(power = false).stays)
+        assertFalse(on.copy(power = false).namesHere)
     }
 
     private fun lookUp(front: DnsFront, name: String, type: Int = DnsWire.TYPE_A): ByteArray = Dialer(front.port).udp(VpnConfig.DNS_V4, 53, 5_000).use { d ->
