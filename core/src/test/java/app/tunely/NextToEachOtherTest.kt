@@ -52,4 +52,23 @@ class NextToEachOtherTest {
         val v = empty.copy(chain = listOf(ChainEntry("a"), ChainEntry("b"))).settled()
         assertEquals(listOf(ProxyEntry("a"), ProxyEntry("b", "a")), v.proxies)
     }
+
+    @Test
+    fun theOrderOfTheConnectionsCanChange() {
+        fun plan(vararg ids: String) = ids.map { ChainEntry(it) }
+        val v = empty.withProxy("d", "")!!.withPlan(plan("a", "b"))
+        assertEquals(listOf(ChainEntry("a"), ChainEntry("b", vpn = true)), v.chain)
+        assertEquals(listOf("d"), v.proxies.map { it.id })
+
+        val turned = v.withPlan(plan("b", "a"))
+        assertEquals(listOf("b", "a"), turned.pathOf("a"))
+        assertEquals(listOf("d"), turned.proxies.map { it.id })
+
+        assertEquals("A was only there for B", listOf("c", "d"), v.withPlan(plan("c")).running)
+        assertEquals("something else goes through A", listOf("d", "a", "c"), v.withProxy("c", "a")!!.withPlan(plan("d")).running)
+        assertEquals(listOf("d"), v.withoutVpn().running)
+
+        // One that runs as a proxy already gets a place in the order.
+        assertEquals(listOf(listOf("d", "b"), emptyList<String>()), v.withPlan(plan("d", "b")).let { w -> listOf(w.chain.map { it.id }, w.proxies.map { it.id }) })
+    }
 }

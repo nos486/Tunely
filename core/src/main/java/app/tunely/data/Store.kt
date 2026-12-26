@@ -132,6 +132,22 @@ object Store {
         return true
     }
 
+    /** The Mac's way to run [Vault.plan]; see [Vault.withPlan]. Returns what ran and has to stop, or start again. */
+    @Synchronized
+    fun runPlan(entries: List<ChainEntry>): List<String> = change(_vault.value.settled().withPlan(entries)) { it.copy(lastChain = it.chain, lastProxies = it.proxies) }
+
+    /** See [Vault.withoutVpn]. Returns what ran and has to stop. */
+    @Synchronized
+    fun stopVpn(): List<String> = change(_vault.value.withoutVpn()) { it }
+
+    private fun change(next: Vault, also: (Vault) -> Vault): List<String> {
+        val v = _vault.value
+        val ids = next.running.toSet()
+        save(also(next).copy(profiles = next.profiles.map { it.copy(active = it.id in ids) }))
+        fun Vault.hasVpn(id: String) = chain.any { it.id == id && it.vpn }
+        return v.running.filter { it !in ids || v.pathOf(it) != next.pathOf(it) || v.hasVpn(it) != next.hasVpn(it) }
+    }
+
     /** See [Vault.settled]. */
     @Synchronized
     fun settle() {

@@ -165,7 +165,7 @@ fun HomeScreen(
             item(key = "graph") {
                 val today = LocalDate.now().toEpochDay()
                 val used = remember(history, today) { history.apps(RECENT_DAYS, today).map { it.first }.filterNot(::isNoApp) }
-                val lanes = remember(vault, used, last, opened) { lanesOf(vault, used, last, opened) }
+                val lanes = remember(vault, used, last, opened) { lanesOf(vault, used, last, opened, split = AppRouter.supported) }
                 Panel(spacing = 12.dp) {
                     Column {
                         Text("Where traffic goes", fontWeight = FontWeight.SemiBold, fontSize = Ds.textName)
@@ -178,7 +178,7 @@ fun HomeScreen(
                             },
                         )
                     }
-                    RouteGraph(lanes, statuses, vault.exitIps, on = on && vpn.up) { lane ->
+                    fun open(lane: Lane) {
                         val others = if (AppRouter.supported) vault.appRoutes.others else SiteRules.VPN
                         when (lane.kind) {
                             LaneKind.DIRECT -> onPickApps(AppRoutes.DIRECT)
@@ -188,6 +188,9 @@ fun HomeScreen(
                             LaneKind.VPN -> if (others == SiteRules.VPN) onDetails(lane.profile!!.id) else onPickApps(SiteRules.VPN)
                             LaneKind.PROXY -> onDetails(lane.profile!!.id)
                         }
+                    }
+                    RouteGraph(lanes, statuses, on = on && vpn.up, TnIcons.Phone, "This phone") { lane, look, place ->
+                        LaneCard(lane, look, statuses[lane.profile?.id], vault.exitIps[lane.profile?.id], place) { open(lane) }
                     }
                 }
             }

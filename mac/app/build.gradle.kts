@@ -118,9 +118,12 @@ tasks.test {
     }
 }
 
+// For the icons of apps (AppIcons.kt).
+val macIcons = "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED"
+
 compose.desktop.application {
     mainClass = "app.tunely.mac.MainKt"
-    jvmArgs("-Dtunely.version=$appVersion")
+    jvmArgs("-Dtunely.version=$appVersion", macIcons)
     nativeDistributions {
         packageName = "Tunely"
         // The packager refuses 0.x for a Mac. The real one is put in below.
