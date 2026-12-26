@@ -2,9 +2,11 @@
 
 package app.tunely.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -90,7 +92,8 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
     var portText by remember(id) { mutableStateOf(saved?.keyhan?.clientPort?.toString().orEmpty()) }
     // Each of these tracks the licence on screen, so a freshly picked file shows its own values and an
     // edit here is kept. Every one defaults to what the licence or the library would use anyway.
-    // The device ID (machineId) the server binds the licence to.
+    // The device ID (machineId) the server binds the licence to. Its default is this device's real ID.
+    val realDeviceId = remember(ctx) { formatDeviceId(deviceDefaultId(ctx)) }
     var deviceIdText by remember(login?.machineId) { mutableStateOf(login?.machineId?.let(::formatDeviceId).orEmpty()) }
     // The user (account) ID the licence signs in as.
     var userIdText by remember(login?.userId) { mutableStateOf(login?.userId?.toString().orEmpty()) }
@@ -109,9 +112,10 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                     KeyhanSupport.read(name, bytes)
                 }
                 // A new file for the same licence holder: keep the choices that are the device's, not the file's.
+                // A brand-new licence starts from this device's real ID, which "Default" also restores.
                 login = login?.let { old ->
                     c.login.copy(machineId = old.machineId, dnsServers = old.dnsServers, clientVersion = old.clientVersion, localIp = old.localIp)
-                } ?: c.login
+                } ?: c.login.copy(machineId = deviceDefaultId(ctx))
                 portText = c.login.clientPort.toString()
                 password = c.password
                 error = null
@@ -265,6 +269,7 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                     placeholder = { Text("From the server") },
                     supportingText = { Text("Used inside Keyhan. Leave blank for the ones the server gives") },
                     singleLine = true,
+                    trailingIcon = { DefaultButton(enabled = dnsText.isNotBlank()) { dnsText = "" } },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Field(
@@ -272,15 +277,24 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                     supportingText = { Text("From the licence file. Change it only if your company asks you to") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    trailingIcon = {
+                        val fromFile = (login?.fileClientPort ?: 999).toString()
+                        DefaultButton(enabled = portText != fromFile) { portText = fromFile }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Field(
                     deviceIdText,
                     { deviceIdText = it.filter { c -> c.isDigit() || c in 'a'..'f' || c in 'A'..'F' }.lowercase().take(16) },
                     label = { Text("Device ID") },
-                    supportingText = { Text("What the server uses to tell one device from another. Set it to log in as a registered device; leave it as it is otherwise") },
+                    supportingText = { Text("What the server uses to tell one device from another. Default is this device's real ID; set it to log in as a registered device") },
                     singleLine = true,
-                    trailingIcon = { GhostButton(onClick = { deviceIdText = formatDeviceId(Random.nextLong()) }) { Text("New") } },
+                    trailingIcon = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            DefaultButton(enabled = deviceIdText != realDeviceId) { deviceIdText = realDeviceId }
+                            GhostButton(onClick = { deviceIdText = formatDeviceId(Random.nextLong()) }) { Text("New") }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Field(
@@ -288,12 +302,17 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                     supportingText = { Text("The account the licence signs in as. From the licence file; change it only to sign in as another") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    trailingIcon = {
+                        val fromFile = login?.fileUserId?.toString().orEmpty()
+                        DefaultButton(enabled = fromFile.isNotEmpty() && userIdText != fromFile) { userIdText = fromFile }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Field(
                     versionText, { versionText = it.filter { c -> c.isDigit() || c == '.' }.take(23) }, label = { Text("Client version") },
                     supportingText = { Text("The app version sent to the server, as major.minor.patch.build") },
                     singleLine = true,
+                    trailingIcon = { DefaultButton(enabled = versionText != KeyhanLogin.DEFAULT_VERSION) { versionText = KeyhanLogin.DEFAULT_VERSION } },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Field(
@@ -301,6 +320,7 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                     placeholder = { Text("From the server") },
                     supportingText = { Text("This device's IPv4 address inside the tunnel. Leave blank to let the server assign it") },
                     singleLine = true,
+                    trailingIcon = { DefaultButton(enabled = addressText.isNotBlank()) { addressText = "" } },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (saved != null) TonalButton(onClick = { if (save() != null) onBack() }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
@@ -482,6 +502,24 @@ private fun readFile(ctx: Context, uri: Uri): Pair<String, ByteArray> {
     } ?: throw KeyhanException("The file could not be opened")
     if (bytes.size > KeyhanSupport.MAX_FILE) throw KeyhanException("This is not a Keyhan licence file")
     return name to bytes
+}
+
+/** Puts an Advanced field back to its default. Disabled when the field is already at it. */
+@Composable
+private fun DefaultButton(enabled: Boolean, onClick: () -> Unit) {
+    GhostButton(onClick = onClick, enabled = enabled) { Text("Default") }
+}
+
+/**
+ * This device's own ID, the default Keyhan device ID. Taken from ANDROID_ID so it is the same on
+ * every run and can always be restored, with a stable fall-back for the rare device that has none.
+ */
+@SuppressLint("HardwareIds")
+internal fun deviceDefaultId(ctx: Context): Long {
+    val androidId = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+    val hex = androidId.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.takeLast(16)
+    hex.takeIf { it.isNotEmpty() }?.let { runCatching { java.lang.Long.parseUnsignedLong(it, 16) }.getOrNull() }?.let { return it }
+    return (android.os.Build.FINGERPRINT + android.os.Build.MODEL).hashCode().toLong() and 0xFFFFFFFFL
 }
 
 /** The device ID (machineId) as 16 hex digits, the way it is shown and typed in Advanced settings. */
