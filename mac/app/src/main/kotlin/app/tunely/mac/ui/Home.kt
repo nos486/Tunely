@@ -245,6 +245,14 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
             }
         }
     }
+    val speeds by Usage.speeds.collectAsState()
+    fun rate(lane: Lane): Long = when (lane.kind) {
+        LaneKind.DIRECT -> maxOf(
+            if (whole) speeds.filter { vault.wayOfApp(it.first) == AppRoutes.DIRECT }.sumOf { it.second.total } else 0,
+            Traffic.around(vault.running - vault.chain.drop(1).map { it.id }.toSet()),
+        )
+        else -> Traffic.lately(lane.profile?.id)
+    }
     fun open(lane: Lane) {
         val others = vault.appRoutes.others
         when {
@@ -263,9 +271,9 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
             Heading("Where traffic goes")
             Note(if (on) "Click a way to change who takes it" else if (otherVpn) "Now the other VPN decides. Once connected:" else "Now everything goes direct. Once connected:")
         }
-        // It draws every frame while it moves, so it stands still in a window that is only left open.
+        // It draws all the time while it moves, so it stands still in a window that is only left open.
         val moves = seen && LocalWindowInfo.current.isWindowFocused
-        RouteGraph(lanes, statuses, on = on && route.ownerId == vault.vpnEntry?.id, TnIcons.Laptop, "This Mac", moves = moves) { lane, look, place ->
+        RouteGraph(lanes, statuses, on = on && route.ownerId == vault.vpnEntry?.id, TnIcons.Laptop, "This Mac", rate = ::rate, moves = moves) { lane, look, place ->
             LaneCard(lane, look, statuses[lane.profile?.id].takeIf { lane.profile?.id in vault.running || on }, vault.exitIps[lane.profile?.id], place) { open(lane) }
         }
     }
@@ -277,11 +285,11 @@ private fun LaneCard(lane: Lane, look: LaneLook, st: TunnelStatus?, exit: ExitIp
     val shape = RoundedCornerShape(12.dp)
     val touch = remember { MutableInteractionSource() }
     val over by touch.collectIsHoveredAsState()
-    val speed = if (look.flows) Traffic.of(lane.profile?.id).lastOrNull() else null
-    val strong = look.flows || look.closed
+    val speed = if (!look.flows) null else if (lane.kind == LaneKind.DIRECT) look.rate.takeIf { look.busy } else Traffic.of(lane.profile?.id).lastOrNull()?.let { it.up + it.down }
+    val (fill, edge) = look.strength
     Column(
-        modifier.fillMaxWidth().clip(shape).background(look.color.copy(alpha = (if (strong) 0.08f else 0.03f) + if (over) 0.05f else 0f))
-            .border(1.dp, look.color.copy(alpha = if (strong) 0.35f else 0.15f), shape)
+        modifier.fillMaxWidth().clip(shape).background(look.color.copy(alpha = fill + if (over) 0.05f else 0f))
+            .border(1.dp, look.color.copy(alpha = edge), shape)
             .clickable(touch, null, role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 11.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
@@ -306,7 +314,7 @@ private fun LaneCard(lane: Lane, look: LaneLook, st: TunnelStatus?, exit: ExitIp
                     if (trouble) Status.Bad else muted, lines = 1,
                 )
             }
-            if (speed != null) Text(formatBytes(speed.up + speed.down) + "/s", fontFamily = Mono, fontSize = 11.5.sp, color = look.color, maxLines = 1)
+            if (speed != null) Text(formatBytes(speed) + "/s", fontFamily = Mono, fontSize = 11.5.sp, color = look.color, maxLines = 1)
         }
         if (lane.apps.isNotEmpty()) AppIconStack(lane.apps, max = 8, size = 24.dp)
         if (lane.sites.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

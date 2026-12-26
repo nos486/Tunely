@@ -64,21 +64,23 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.tunely.Attention
 import app.tunely.R
 import app.tunely.data.AppRoutes
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
-import app.tunely.data.Usage
 import app.tunely.data.Used
 import app.tunely.data.Vault
 import app.tunely.service.IpChecks
 import app.tunely.service.Phase
+import app.tunely.service.SpeedMeter
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.formatBytes
 import app.tunely.vpn.AppRouter
+import app.tunely.vpn.PhoneUsage
 import app.tunely.vpn.UsageAccess
 import app.tunely.vpn.VpnBridge
 import kotlinx.coroutines.Dispatchers
@@ -110,7 +112,7 @@ fun HomeScreen(
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
     val vpn by VpnBridge.state.collectAsState()
-    val history by Usage.history.collectAsState()
+    val history = usageHistory()
     val now = rememberNow()
     val run = rememberRun()
     var choosing by remember { mutableStateOf(false) }
@@ -118,7 +120,7 @@ fun HomeScreen(
     var otherVpn by remember { mutableStateOf(false) }
 
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { Usage.watch() } }
+    WatchUsage()
 
     // Not every second, so that the icons don't jump about while somebody looks at them.
     var last by remember { mutableStateOf(history.last) }
@@ -132,7 +134,7 @@ fun HomeScreen(
                 delay(400)
                 last = withContext(Dispatchers.IO) {
                     // What can't be opened, like Google's services, works in the background. Nobody used it.
-                    Usage.history.value.last.filterKeys { ctx.packageManager.getLaunchIntentForPackage(it) != null }
+                    PhoneUsage.history().last.filterKeys { ctx.packageManager.getLaunchIntentForPackage(it) != null }
                 }
                 delay(30_000)
             }
@@ -142,7 +144,6 @@ fun HomeScreen(
     val state = stateOf(vault, statuses, vpn, now)
     val on = vault.chain.isNotEmpty()
     val top = vault.plan.lastOrNull()?.let { e -> vault.profiles.firstOrNull { it.id == e.id } }
-    val status = top?.let { statuses[it.id] }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -171,6 +172,8 @@ fun HomeScreen(
             }
             if (top == null) return@LazyColumn
             item(key = "graph") {
+                val seen by Attention.watched.collectAsState()
+                val around = speedAround()
                 val today = LocalDate.now().toEpochDay()
                 val used = remember(history, today) { history.apps(RECENT_DAYS, today).map { it.first }.filterNot(::isNoApp) }
                 val lanes = remember(vault, used, last, opened) { lanesOf(vault, used, last, opened, split = AppRouter.supported) }
@@ -187,6 +190,9 @@ fun HomeScreen(
                             },
                         )
                     }
+                    // The connections that reach the internet by themselves, not through another one.
+                    val outer = statuses.filterValues { it.proxyPort != 0 }.keys - vault.chain.drop(1).map { it.id }.toSet()
+                    fun rate(lane: Lane): Long = if (lane.kind == LaneKind.DIRECT) maxOf(around, Traffic.around(outer)) else Traffic.lately(lane.profile?.id)
                     fun open(lane: Lane) {
                         val others = if (AppRouter.supported) vault.appRoutes.others else SiteRules.VPN
                         when (lane.kind) {
@@ -198,16 +204,18 @@ fun HomeScreen(
                             LaneKind.PROXY -> onDetails(lane.profile!!.id)
                         }
                     }
-                    RouteGraph(lanes, statuses, on = on && vpn.up, TnIcons.Phone, "This phone") { lane, look, place ->
+                    RouteGraph(lanes, statuses, on = on && vpn.up, TnIcons.Phone, "This phone", rate = ::rate, moves = seen) { lane, look, place ->
                         LaneCard(lane, look, statuses[lane.profile?.id], vault.exitIps[lane.profile?.id], place) { open(lane) }
                     }
                 }
             }
             item(key = "speed") {
-                val speeds = if (on) Traffic.of(top.id) else emptyList()
+                // The whole phone's, like the number in the status bar. A connection's own are on its page.
+                val speeds by SpeedMeter.recent.collectAsState()
+                val phone by SpeedMeter.reading.collectAsState()
                 Row(horizontalArrangement = Arrangement.spacedBy(Ds.gapXl)) {
-                    SpeedCard("Download", TnIcons.ArrowDown, speeds.map { it.down }, status?.received ?: 0, on, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-                    SpeedCard("Upload", TnIcons.ArrowUp, speeds.map { it.up }, status?.sent ?: 0, on, Palette.Upload, Modifier.weight(1f))
+                    SpeedCard("Download", TnIcons.ArrowDown, speeds.map { it.down }, phone.today.all.down, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                    SpeedCard("Upload", TnIcons.ArrowUp, speeds.map { it.up }, phone.today.all.up, Palette.Upload, Modifier.weight(1f))
                 }
             }
             item(key = "apps") { TopApps(onApp, onApps) }
@@ -398,18 +406,18 @@ private fun Joint(good: Boolean) {
 }
 
 @Composable
-private fun SpeedCard(title: String, icon: ImageVector, speeds: List<Long>, total: Long, on: Boolean, color: Color, modifier: Modifier) {
+private fun SpeedCard(title: String, icon: ImageVector, speeds: List<Long>, today: Long, color: Color, modifier: Modifier) {
     Panel(modifier, padding = PaddingValues(0.dp), spacing = 0.dp) {
         Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(icon, null, Modifier.size(14.dp), tint = color)
             Muted(title, Modifier.weight(1f), lines = 1)
-            if (on) Muted(formatBytes(total), lines = 1)
+            Muted("${formatBytes(today)} today", lines = 1)
         }
         Text(
-            if (on) "${formatBytes(speeds.lastOrNull() ?: 0)}/s" else "–",
-            Modifier.padding(start = 14.dp, top = 5.dp, bottom = if (on) 0.dp else 12.dp), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            "${formatBytes(speeds.lastOrNull() ?: 0)}/s",
+            Modifier.padding(start = 14.dp, top = 5.dp, bottom = 0.dp), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, maxLines = 1,
         )
-        if (on) Sparkline(speeds, color, Modifier.fillMaxWidth().height(32.dp).padding(top = 4.dp))
+        Sparkline(speeds, color, Modifier.fillMaxWidth().height(32.dp).padding(top = 4.dp))
     }
 }
 
@@ -417,8 +425,8 @@ private fun SpeedCard(title: String, icon: ImageVector, speeds: List<Long>, tota
 @Composable
 private fun TopApps(onApp: (String) -> Unit, onAll: () -> Unit) {
     val vault by Store.vault.collectAsState()
-    val history by Usage.history.collectAsState()
-    val speeds by Usage.speeds.collectAsState()
+    val history = usageHistory()
+    val speeds = usageSpeeds()
     val live = speeds.isNotEmpty()
     val apps: List<Pair<String, Used>> = if (live) speeds else history.apps(1, LocalDate.now().toEpochDay())
     Panel(padding = PaddingValues(0.dp), spacing = 0.dp) {
@@ -429,7 +437,7 @@ private fun TopApps(onApp: (String) -> Unit, onAll: () -> Unit) {
             }
             GhostButton(onClick = onAll) { Text("All apps") }
         }
-        if (apps.isEmpty()) Muted("Shown here once apps use the VPN. A tap on one lets you choose its connection.", Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp))
+        if (apps.isEmpty()) Muted("Shown here once apps use the internet. A tap on one lets you choose its connection.", Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp))
         apps.take(TOP_APPS).forEach { (app, used) ->
             Line(Modifier.padding(start = 60.dp))
             AppRow(app, used, vault, per = if (live) "/s" else "") { onApp(app) }

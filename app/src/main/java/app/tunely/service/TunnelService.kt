@@ -103,7 +103,7 @@ class TunnelService : Service() {
     override fun onCreate() {
         super.onCreate()
         running = true
-        if (SpeedMeter.on.value) SpeedMeter.start(this)
+        if (SpeedMeter.on.value) SpeedMeter.start(this, this)
         goForeground()
         registerNetwork()
         watchScreen()
@@ -175,7 +175,7 @@ class TunnelService : Service() {
                 LogBus.i(null, "All connections stopped")
             }
             ACTION_WALL -> VpnBridge.retryWall()
-            ACTION_METER -> if (SpeedMeter.on.value) SpeedMeter.start(this) else SpeedMeter.stop(this)
+            ACTION_METER -> if (SpeedMeter.on.value) SpeedMeter.start(this, this) else SpeedMeter.stop(this, this)
             // Each goes through the one below it, so all of them start again. Those for single apps go on.
             ACTION_RESTART -> runners.keys.filter { it !in extras }.forEach { rid ->
                 runners.remove(rid)?.stop()
@@ -214,7 +214,7 @@ class TunnelService : Service() {
         runners.values.forEach { it.stop() }
         runners.clear()
         scope.cancel()
-        SpeedMeter.stop(this)
+        SpeedMeter.stop(this, this)
         super.onDestroy()
     }
 
