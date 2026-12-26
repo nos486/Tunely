@@ -36,7 +36,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.tunely.data.AdList
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
-import app.tunely.data.Denial
+import app.tunely.data.Filter
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.NetPin
@@ -730,6 +730,7 @@ class ScreensTest {
             ip?.let(r::at)
             if (up > 0) r.sent(ByteArray(up), up)
             r.got(ByteArray(down), down)
+            r.way = if (tcp) SiteRules.VPN else AppRoutes.DIRECT
         }
         repeat(3) { ask("api.chat.example.com", 443, true, 2_100, 48_000, "203.0.113.20").end() }
         ask("media.chat.example.com", 443, true, 900, 2_300_000, "203.0.113.21")
@@ -739,19 +740,50 @@ class ScreensTest {
         val http = "GET /config?v=7 HTTP/1.1\r\nHost: old.example.com\r\n\r\n".toByteArray()
         Requests.begin("com.chat", true, "203.0.113.80", 80)!!.run { sent(http, http.size); end() }
         settle(1_500)
-        await("api.chat.example.com")
-        shoot("requests-places")
-        tap("Requests")
         await("GET /config?v=7")
         shoot("requests-list")
+        tap("Places")
+        await("api.chat.example.com")
+        shoot("requests-places")
         tap("198.51.100.7")
+        tap("Block", sheet = true)
+        assertEquals(listOf(Filter("198.51.100.7")), Store.vault.value.appRoutes.filters["com.chat"])
         shoot("requests-sheet")
-        tap("198.51.100.7", sheet = true)
-        assertEquals(listOf(Denial("198.51.100.7")), Store.vault.value.appRoutes.denied["com.chat"])
         tap("For all apps", sheet = true)
         tap("Port 5222", sheet = true)
-        assertEquals(listOf(Denial(port = 5222)), Store.vault.value.appRoutes.denied[AppRoutes.EVERY])
+        tap("Direct", sheet = true)
+        assertEquals(listOf(Filter(port = 5222, target = AppRoutes.DIRECT)), Store.vault.value.appRoutes.filters[AppRoutes.EVERY])
         assertEquals(9L to 2L, Requests.count(1, "com.chat").let { it.all to it.blocked })
+    }
+
+    @Test fun showsAllRequestsLiveAndTheFilters() {
+        ShadowVpnService.setPrepareResult(null)
+        fill()
+        Requests.clear()
+        Store.setPower(true)
+        Store.setWatchAll(true)
+        Store.putFilter("com.chat", Filter("198.51.100.0/24", target = ssh.id))
+        Store.putFilter("com.chat", Filter("ads.example.com"))
+        Store.putFilter(AppRoutes.EVERY, Filter(port = 25))
+        fun ask(app: String, host: String, port: Int, way: String?, down: Int) = Requests.begin(app, true, host, port)!!.also { r ->
+            r.way = way
+            if (down > 0) { r.sent(ByteArray(700), 700); r.got(ByteArray(down), down) }
+        }
+        ask("com.video", "video.example.net", 443, SiteRules.VPN, 5_400_000)
+        ask("com.chat", "198.51.100.7", 5222, AppRoutes.DIRECT, 1_200)
+        ask("com.chat", "ads.example.com", 443, null, 0).refuse(Requests.Why.DENIED)
+        open()
+        firewall("Live")
+        await("video.example.net")
+        shoot("live-all")
+        tap("Filters")
+        await("198.51.100.0/24")
+        shoot("live-filters")
+        tap("Add a filter")
+        shoot("live-new-filter")
+        firewall("Rules")
+        await("198.51.100.0/24")
+        shoot("rules-filters")
     }
 
     @Test fun choosesAnotherConnectionWhileOff() {

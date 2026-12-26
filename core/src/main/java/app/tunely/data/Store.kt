@@ -280,7 +280,7 @@ object Store {
             proxies = left.proxies,
             lastChain = v.lastChain.filter { it.id != id },
             lastProxies = v.copy(chain = v.lastChain, proxies = v.lastProxies).without(id).proxies,
-            appRoutes = v.appRoutes.assign(id, emptyList()),
+            appRoutes = v.appRoutes.without(id),
             siteRules = v.siteRules?.filterValues { it != id },
             ownRules = v.ownRules.freeOf(id),
             savedRoutes = v.savedRoutes.map { it.without(id) },
@@ -421,11 +421,23 @@ object Store {
         save(_vault.value.copy(watchAll = on))
     }
 
-    /** Keeps [app], or with [AppRoutes.EVERY] every app, from where [denial] says; or no longer. */
+    /** With [setWatchAll]: also the apps that go direct. */
     @Synchronized
-    fun setDenial(app: String, denial: Denial, on: Boolean) {
+    fun setWatchDirect(on: Boolean) {
+        save(_vault.value.copy(watchDirect = on))
+    }
+
+    /** Says what happens to the traffic of [app], or with [AppRoutes.EVERY] of every app, that [filter] is about. */
+    @Synchronized
+    fun putFilter(app: String, filter: Filter) {
         val v = _vault.value
-        save(v.copy(appRoutes = v.appRoutes.withDenial(app, denial, on)))
+        save(v.copy(appRoutes = v.appRoutes.withFilter(app, filter)))
+    }
+
+    @Synchronized
+    fun removeFilter(app: String, filter: Filter) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.withoutFilter(app, filter)))
     }
 
     /** What apps without a choice do: [SiteRules.VPN], [AppRoutes.DIRECT] or [AppRoutes.BLOCK]. */

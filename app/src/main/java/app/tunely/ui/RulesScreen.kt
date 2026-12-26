@@ -105,6 +105,8 @@ fun RulesList(padding: PaddingValues, onAdd: () -> Unit, onOpen: (String) -> Uni
                 )
             }
         }
+        item(key = "filters") { FilterSection() }
+        item { Caption("Sites, for every app in the VPN", Modifier.padding(start = 4.dp, top = 6.dp)) }
         item(key = "iran") {
             val target = rules[SiteRules.IRAN]
             val st = status[SiteRules.IRAN]

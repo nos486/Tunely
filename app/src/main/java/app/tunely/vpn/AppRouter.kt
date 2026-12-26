@@ -75,6 +75,8 @@ class AppRouter(ctx: Context) {
     private fun nameOf(uid: Int): String? = if (Store.vault.value.looksAtAll) AppNames.of(app, uid) else null
 
     private fun wayOf(choice: Choice?, uid: Int, default: Int): DnsFront.Route {
+        // In the VPN only to be looked at.
+        if (choice == null && Store.vault.value.takesOthersIn) return DnsFront.Route(default, app = AppRoutes.DIRECT)
         val (pkg, target, net) = choice ?: return DnsFront.Route(
             when {
                 !othersBlocked || uid >= 0 && uid % PER_USER < FIRST_APP -> default

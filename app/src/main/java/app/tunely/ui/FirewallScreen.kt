@@ -173,10 +173,10 @@ private fun FirewallOverview(vault: Vault, padding: PaddingValues, onPart: (Fire
             FirewallProblem(vault)
         }
         val limited = routes.blocked + routes.pinned.keys + routes.vpnOnly
-        val rules = vault.rules.size + vault.ownRules.count { it.on }
+        val rules = vault.rules.size + vault.ownRules.count { it.on } + routes.filters.values.sumOf { l -> l.count { it.on } }
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Ds.gapM)) {
             Tile(TnIcons.Apps, "${limited.size}", if (limited.size == 1) "App with a limit" else "Apps with a limit", if (routes.othersBlocked) "All others are blocked" else "${routes.blocked.size} blocked", Modifier.weight(1f)) { onPart(FirewallPart.APPS) }
-            Tile(TnIcons.Route, "$rules", if (rules == 1) "Rule" else "Rules", "For sites and addresses", Modifier.weight(1f)) { onPart(FirewallPart.RULES) }
+            Tile(TnIcons.Route, "$rules", if (rules == 1) "Rule" else "Rules", "For sites, addresses and ports", Modifier.weight(1f)) { onPart(FirewallPart.RULES) }
         }
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Ds.gapM)) {
             Tile(

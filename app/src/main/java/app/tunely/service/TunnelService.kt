@@ -145,7 +145,7 @@ class TunnelService : Service() {
             // Another connection is chosen while one runs for some apps only. With a chain, its own start and stop see to that.
             Store.vault.map { v -> AppRouter.alone(v).takeIf { v.chain.isEmpty() } }.distinctUntilChanged().drop(1).collect { if (it != null) main.post(::adapt) }
         }
-        scope.launch { Store.vault.map { it.appRoutes.denied }.distinctUntilChanged().drop(1).collect { Requests.recheck() } }
+        scope.launch { Store.vault.map { it.appRoutes.filters }.distinctUntilChanged().drop(1).collect { Requests.recheck() } }
         scope.launch {
             Store.vault.map { it.ads.on to it.dns.alone }.distinctUntilChanged().drop(1).collect {
                 main.post {
@@ -162,8 +162,8 @@ class TunnelService : Service() {
         scope.launch {
             // Apps or sites were given to other connections: start or stop those, then rebuild the VPN, which
             // also ends the open connections so none stays on the old route.
-            // Where an app may not go is looked up for each connection, so nothing has to start again for that.
-            Store.vault.map { listOf(it.appRoutes.copy(denied = emptyMap()), it.routing, it.looked, it.looksAtAll) }.distinctUntilChanged().drop(1).collect {
+            // What filters say is looked up for each connection, so little of it needs a new start.
+            Store.vault.map { listOf(it.appRoutes.copy(filters = emptyMap()), it.appRoutes.filterNeeds, it.routing, it.watched, it.watchAll, it.watchDirect) }.distinctUntilChanged().drop(1).collect {
                 main.post {
                     if (!running) return@post
                     gaveUp.clear()
