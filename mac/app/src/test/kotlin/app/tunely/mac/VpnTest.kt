@@ -45,6 +45,9 @@ class VpnTest {
     /** A program that knows nothing of proxies. */
     private fun page(url: String): String = run("/usr/bin/curl", "-sS", "-m", "15", "-o", "/dev/null", "-w", "%{http_code}", url, timeoutSec = 20).output
 
+    /** curl says why before it says that there was no answer. */
+    private fun refused(url: String): Boolean = page(url).endsWith("000")
+
     /** Where it breaks, when it does: each part of the way on its own, and what every program on it said. */
     private fun report(proxy: Int, card: String): String {
         fun said(vararg command: String) = "\$ " + command.joinToString(" ") + "\n" + run(*command, timeoutSec = 20).output.trim().take(4_000)
@@ -146,14 +149,14 @@ class VpnTest {
             Store.setApp("/usr/bin/curl", AppRoutes.BLOCK)
             waitFor("the firewall is up") { host.wall.value.up || host.wall.value.problem != null }
             assertEquals(WallState(up = true), host.wall.value)
-            waitFor("curl is blocked") { page("https://example.org") == "000" }
+            waitFor("curl is blocked") { refused("https://example.org") }
             Store.setApp("/usr/bin/curl", null)
             waitFor("the firewall has nothing to do") { !host.wall.value.up }
             assertEquals("200", page("https://example.org"))
 
             Store.putFilter("/usr/bin/curl", Filter("example.org"))
             waitFor("the firewall is up for a filter") { host.wall.value.up }
-            waitFor("curl can't open that site") { page("https://example.org") == "000" }
+            waitFor("curl can't open that site") { refused("https://example.org") }
             assertEquals("200", page("https://example.com"))
             // All others go straight out over the network card, and Tunely doesn't see them.
             val other = run("/usr/bin/nc", "-z", "-G", "10", "example.net", "443", timeoutSec = 20)

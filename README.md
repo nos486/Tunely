@@ -35,7 +35,9 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 
 **Mac**
 
-<img src="docs/screens/mac-home.png" width="49%" alt="Tunely on the Mac, connected to Frankfurt through an SSH server, with the exit address and the traffic."> <img src="docs/screens/mac-connections.png" width="49%" alt="The list of connections on the Mac, in the light theme.">
+<img src="docs/screens/mac-home.png" width="49%" alt="Tunely on the Mac: the switches of the firewall and the VPN, and the graph of where traffic goes."> <img src="docs/screens/mac-live.png" width="49%" alt="The firewall's live requests on the Mac: each with its app, place, way and size.">
+
+<img src="docs/screens/mac-firewall.png" width="49%" alt="The overview of the firewall on the Mac."> <img src="docs/screens/mac-connections.png" width="49%" alt="The VPN page on the Mac with the order of connections, in the light theme.">
 
 </div>
 
