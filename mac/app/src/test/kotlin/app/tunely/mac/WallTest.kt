@@ -8,9 +8,11 @@ import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.data.Usage
+import app.tunely.data.Vault
 import app.tunely.geo.AdBlock
 import app.tunely.geo.GeoRules
 import app.tunely.vpn.Requests
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,6 +77,10 @@ class WallTest {
     init {
         Host.current = host
         Store.init()
+        // Another test may have been here before.
+        val f = Store::class.java.getDeclaredField("_vault").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (f.get(Store) as MutableStateFlow<Vault>).value = Vault()
         GeoRules.init()
         AdBlock.init()
         Usage.init()

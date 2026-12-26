@@ -205,7 +205,7 @@ internal fun RequestsList(app: String?, actions: Actions) {
 private fun counted(seen: Seen?): String {
     val today = seen?.today ?: RequestCount()
     val week = seen?.week ?: RequestCount()
-    return "${number(today.all)} requests today, ${number(today.blocked)} blocked. ${number(week.all)} in 7 days, ${number(week.blocked)} blocked."
+    return "Requests today: ${number(today.all)}, blocked: ${number(today.blocked)}. In 7 days: ${number(week.all)}, blocked: ${number(week.blocked)}."
 }
 
 @Composable

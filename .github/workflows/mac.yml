@@ -67,7 +67,7 @@ jobs:
       - name: Pictures
         if: always() && github.event_name == 'pull_request'
         run: |
-          cd mac/app/build/screens && tar cf /tmp/s.tar firewall-*.png request.png requests.png filter.png ads.png home-whole-2.png home-empty.png reports-today.png vpn-dark.png app-sheet.png
+          cd mac/app/build/screens && tar cf /tmp/s.tar firewall-overview-1.png firewall-apps-2.png firewall-off.png home-whole-1.png home-whole-2.png home-many-1240.png home-few-820.png home-off.png home-empty.png reports-today.png vpn-dark.png app-sheet.png
           echo "PIC"; base64 -w 4000 /tmp/s.tar; echo END
 
       - uses: actions/upload-artifact@v4

@@ -49,7 +49,7 @@ import app.tunely.ui.TnIcons
 enum class FirewallPart(val title: String) { OVERVIEW("Overview"), APPS("Apps"), RULES("Rules"), LIVE("Live") }
 
 /** How the firewall is doing: in a word, in a line, and as a color. */
-class WallView(val short: String, val text: String, val color: Color, val problem: String? = null)
+class WallView(val mood: Mood, val short: String, val text: String, val color: Color, val problem: String? = null)
 
 @Composable
 fun wallState(vault: Vault, host: MacHost): WallView {
@@ -58,17 +58,17 @@ fun wallState(vault: Vault, host: MacHost): WallView {
     val route by host.route.collectAsState()
     val problem = wall.problem
     return when {
-        !vault.on -> WallView("Off", "Apps, rules and filters block nothing", Status.Off)
-        !whole -> WallView("Not working", "It needs all traffic of this Mac", Status.Warn)
-        problem != null -> WallView("Not working", problem, Status.Bad, problem)
-        route.ownerId != null || wall.up -> WallView("On", "Checks what goes in and out of apps", Status.Good)
-        !MacHost.needsWall(vault) -> WallView("On", "Nothing to stop yet", Status.Good)
-        vault.vpnEntry != null -> WallView("Waiting", "Starts together with the VPN", Status.Warn)
-        else -> WallView("Starting", "macOS may ask for your password", Status.Warn)
+        !vault.on -> WallView(Mood.OFF, "Off", "Apps, rules and filters block nothing", Status.Off)
+        !whole -> WallView(Mood.BAD, "Not working", "It needs all traffic of this Mac", Status.Warn)
+        problem != null -> WallView(Mood.BAD, "Not working", problem, Status.Bad, problem)
+        route.ownerId != null || wall.up -> WallView(Mood.ON, "On", "Checks what apps send to the internet", Status.Good)
+        !MacHost.needsWall(vault) -> WallView(Mood.ON, "On", "Nothing to stop yet", Status.Good)
+        vault.vpnEntry != null -> WallView(Mood.BUSY, "Waiting", "Starts together with the VPN", Status.Warn)
+        else -> WallView(Mood.BUSY, "Starting", "macOS may ask for your password", Status.Warn)
     }
 }
 
-/** On the first page: what the firewall does, and its switch. */
+/** On the first page while there are no connections: what the firewall does, and its switch. */
 @Composable
 internal fun FirewallSwitch(host: MacHost, actions: Actions) {
     val vault by Store.vault.collectAsState()
@@ -234,7 +234,7 @@ private fun Limit(title: String, text: String, apps: Set<String>, color: Color, 
         Text(title, fontWeight = FontWeight.Medium)
         Note(text)
     }
-    if (apps.isEmpty()) Note("Add") else Box(Modifier.width(110.dp)) { AppIconStack(apps.toList(), max = 4, size = 22.dp) }
+    if (apps.isEmpty()) Note("Add") else Box(Modifier.width(if (apps.size > 4) 128.dp else 26.dp * apps.size)) { AppIconStack(apps.toList(), max = 4, size = 22.dp) }
 }
 
 /** What apps do that nothing was chosen for. */
