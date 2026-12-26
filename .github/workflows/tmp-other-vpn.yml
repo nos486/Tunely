@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        task: [ ":app:testDebugUnitTest --tests *ScreensTest.anotherVpn*", ":mac:test --tests *ScreensTest*" ]
+        task: [ ":mac:test --tests *ScreensTest*" ]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew && ./gradlew ${{ matrix.task }}
       - run: |
