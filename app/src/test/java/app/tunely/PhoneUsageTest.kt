@@ -5,6 +5,7 @@ import app.tunely.data.Used
 import app.tunely.service.TunnelStatus
 import app.tunely.ui.Speed
 import app.tunely.ui.Traffic
+import app.tunely.vpn.AppNames
 import app.tunely.vpn.PhoneUsage
 import app.tunely.vpn.aroundVpn
 import app.tunely.vpn.since
@@ -29,6 +30,16 @@ class PhoneUsageTest {
         val vpn = mapOf("vpn" to Used(1_000, 100_000), "both" to Used(0, 30_000))
         assertEquals(mapOf("direct" to Used(2_000, 30_000), "both" to Used(0, 6_000)), aroundVpn(all, vpn, 10_000))
         assertEquals(mapOf("a" to Used(1, 2)), since(mapOf("a" to Used(4, 4), "b" to Used(1, 1)), mapOf("a" to Used(5, 6), "b" to Used(1, 1))))
+    }
+
+    @Test fun downloadsAreOfTheAppThatAskedForThem() {
+        // Counts of a real download through the VPN: the engine knows only the download manager.
+        val vpn = mapOf(AppNames.DOWNLOADS to Used(941, 50_153_649), "browser" to Used(22_493, 1_578_835))
+        val all = mapOf("browser" to Used(130_925, 53_311_107), "direct" to Used(0, 2_000_000))
+        assertEquals(mapOf("direct" to Used(0, 200_000)), aroundVpn(all, vpn, 10_000))
+        val day = PhoneUsage.merge(UsageHistory(mapOf(4L to vpn, 5L to vpn), emptyMap()), PhoneUsage.State(true, mapOf(5L to all))).days
+        assertEquals(all, day[5L])
+        assertEquals(vpn, day[4L])
     }
 
     @Test fun appsAreNeverFasterThanThePhone() {

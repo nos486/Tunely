@@ -31,22 +31,40 @@ data class ClearedUsage(val day: Long = 0, val used: Map<String, Used> = emptyMa
 fun larger(a: Map<String, Used>, b: Map<String, Used>): Map<String, Used> =
     a + b.filter { (app, u) -> u.total > (a[app]?.total ?: 0) }
 
+private fun rest(all: Used?, part: Used?): Used {
+    val a = all ?: Used()
+    val p = part ?: Used()
+    return Used((a.up - p.up).coerceAtLeast(0), (a.down - p.down).coerceAtLeast(0))
+}
+
 /**
  * Bytes a second that apps sent and received around the VPN in [ms]: what Android counted for each,
  * [all], less what the VPN's engine did, [vpn]. Android's count of the same traffic is a little
  * larger, for what a VPN adds to it, so a small rest is nothing.
+ *
+ * What the download manager fetches is its own for the engine, but for Android it is of the app that
+ * asked for it. So it is taken from the apps with the most left.
  */
-fun aroundVpn(all: Map<String, Used>, vpn: Map<String, Used>, ms: Long): Map<String, Used> = all.mapNotNull { (app, u) ->
-    val own = vpn[app] ?: Used()
-    val rest = Used((u.up - own.up).coerceAtLeast(0), (u.down - own.down).coerceAtLeast(0))
-    if (rest.total < 2_048 || rest.total < own.total / 4) null else app to Used(rest.up * 1000 / ms, rest.down * 1000 / ms)
-}.toMap()
+fun aroundVpn(all: Map<String, Used>, vpn: Map<String, Used>, ms: Long): Map<String, Used> {
+    val own = vpn.toMutableMap()
+    var fetched = rest(vpn[AppNames.DOWNLOADS], all[AppNames.DOWNLOADS])
+    for (app in all.keys.sortedByDescending { rest(all[it], vpn[it]).total }) {
+        if (fetched.total == 0L) break
+        val left = rest(all[app], own[app])
+        val part = Used(minOf(left.up, fetched.up), minOf(left.down, fetched.down))
+        own[app] = (own[app] ?: Used()) + part
+        fetched = rest(fetched, part)
+    }
+    return all.mapNotNull { (app, u) ->
+        val left = rest(u, own[app])
+        if (left.total < 2_048 || left.total < (own[app]?.total ?: 0) / 4) null
+        else app to Used(left.up * 1000 / ms, left.down * 1000 / ms)
+    }.toMap()
+}
 
 /** What was added to [before] until [now]. */
-fun since(before: Map<String, Used>, now: Map<String, Used>): Map<String, Used> = now.mapValues { (app, u) ->
-    val old = before[app] ?: Used()
-    Used((u.up - old.up).coerceAtLeast(0), (u.down - old.down).coerceAtLeast(0))
-}.filterValues { it.total > 0 }
+fun since(before: Map<String, Used>, now: Map<String, Used>): Map<String, Used> = now.mapValues { (app, u) -> rest(u, before[app]) }
+    .filterValues { it.total > 0 }
 
 /**
  * The apps that use the internet now, the fastest first: through the VPN by [vpn], which is new every
@@ -107,7 +125,11 @@ object PhoneUsage {
     /** [own] with what Android counted. */
     fun merge(own: UsageHistory, s: State): UsageHistory {
         if (s.days.isEmpty()) return own
-        val days = (own.days.keys + s.days.keys).associateWith { larger(own.days[it].orEmpty(), s.days[it].orEmpty()) }
+        val days = (own.days.keys + s.days.keys).associateWith { day ->
+            val mine = own.days[day].orEmpty()
+            // Android has downloads in the app that asked for them, so they would be there twice.
+            s.days[day]?.let { larger(mine - AppNames.DOWNLOADS, it) } ?: mine
+        }
         val last = (own.last.keys + s.last.keys).associateWith { maxOf(own.last[it] ?: 0, s.last[it] ?: 0) }
         return UsageHistory(days, last)
     }

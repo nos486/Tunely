@@ -83,7 +83,7 @@ class AppMeter(ctx: Context) {
 /** uid → package. An app that is installed again gets another uid, so this stays true. */
 object AppNames {
     /** Android's download manager. It shares its uid with parts that never use the internet. */
-    private const val DOWNLOADS = "com.android.providers.downloads"
+    const val DOWNLOADS = "com.android.providers.downloads"
     private const val FIRST_APP = 10_000
     private const val PER_USER = 100_000
 
