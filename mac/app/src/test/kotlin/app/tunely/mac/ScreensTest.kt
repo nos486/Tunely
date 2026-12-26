@@ -1,7 +1,10 @@
 package app.tunely.mac
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +40,7 @@ import app.tunely.mac.ui.KeyhanEditor
 import app.tunely.mac.ui.Look
 import app.tunely.mac.ui.NewProfile
 import app.tunely.mac.ui.Option
+import app.tunely.mac.ui.OtherVpnBanner
 import app.tunely.mac.ui.Over
 import app.tunely.mac.ui.Page
 import app.tunely.mac.ui.PickApps
@@ -180,6 +184,7 @@ class ScreensTest {
         host.dropRoute()
         list.forEach { Store.removeFrom(it.id) }
         draw(File(out, "home-off.png")) { App(host, tunnels) }
+        draw(File(out, "other-vpn.png"), 160) { Look(2) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(10.dp)) { for (o in listOf(OtherVpn("WireGuard", "x", true), OtherVpn())) OtherVpnBanner(o, {}) {} } } }
         list.forEach { Store.delete(it.id) }
         draw(File(out, "home-empty.png")) { App(host, tunnels) }
     }

@@ -130,6 +130,7 @@ fun HomePage(host: MacHost, actions: Actions) {
             return@Column
         }
         val order = orderOf(vault, host, p)
+        OtherVpnNote { actions.run(order) }
         val status = statuses[p.id]
         val speeds = if (on) Traffic.of(p.id) else emptyList()
         @Composable fun Down(modifier: Modifier) = SpeedCard("Download", TnIcons.ArrowDown, speeds.map { it.down }, status?.received ?: 0, on, MaterialTheme.colorScheme.secondary, modifier)

@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 rootProject.name = "Tunely"
 include(":app", ":core", ":mac")
 project(":mac").projectDir = file("mac/app")
+include(":tmpvpn")

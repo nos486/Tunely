@@ -12,6 +12,9 @@ import android.content.pm.PackageInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.VpnService
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
@@ -67,6 +70,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowVpnService
 import org.robolectric.shadows.ShadowDialog
 
@@ -403,6 +408,40 @@ class ScreensTest {
         tap("Take Paris out")
         assertEquals(listOf(ssh.id), Store.vault.value.plan.map { it.id })
         assertEquals(true, Store.vault.value.plan.last().vpn)
+    }
+
+    /** An app that can be a VPN, as Android lists it. */
+    private fun installVpn(pkg: String, name: String) {
+        install(pkg, name, 0xFF455A64)
+        val service = ComponentName(pkg, "$pkg.Vpn")
+        shadowOf(ctx.packageManager).apply {
+            addServiceIfNotPresent(service).apply {
+                permission = Manifest.permission.BIND_VPN_SERVICE
+                applicationInfo = ctx.packageManager.getApplicationInfo(pkg, 0)
+            }
+            addIntentFilterForService(service, IntentFilter(VpnService.SERVICE_INTERFACE))
+        }
+    }
+
+    @Test fun anotherVpnIsTurnedOffAndTunelyConnects() {
+        ShadowVpnService.setPrepareResult(null)
+        fill()
+        installVpn("com.other", "Other VPN")
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val vpn = ShadowNetwork.newInstance(77)
+        val caps = ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addTransportType(NetworkCapabilities.TRANSPORT_VPN) }
+        shadowOf(cm).addNetwork(vpn, null)
+        shadowOf(cm).setNetworkCapabilities(vpn, caps)
+        open()
+        repeat(20) { if (compose.onAllNodesWithText("Turn it off and connect").fetchSemanticsNodes().isEmpty()) { Thread.sleep(100); settle() } }
+        compose.onAllNodes(hasText("probably Other VPN", substring = true)).onFirst().assertExists()
+        shoot("home-other-vpn")
+        // Android ends it as soon as Tunely may have the VPN.
+        shadowOf(cm).removeNetwork(vpn)
+        tap("Turn it off and connect")
+        assertEquals(Store.vault.value.lastChain, Store.vault.value.chain)
+        val started = generateSequence { shadowOf(ctx as Application).nextStartedService }.map { it.action }.toList()
+        assertTrue("$started", TunnelService.ACTION_RESTART in started)
     }
 
     @Test fun startsEmpty() {
