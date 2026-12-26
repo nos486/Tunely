@@ -185,7 +185,7 @@ Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's 
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.
 - A blocked app has no internet while the VPN is on. With **Always keep blocked** that holds after you disconnect too: Android shows the VPN key then, but only the blocked apps are in it. Another VPN app that you start takes over from it.
 - Tunely recognizes the Iranian apps on the phone and offers to send them all direct, in the **Apps** tab. The list of direct apps has them first too. Apps you install later are offered in the same way. Browsers, and other apps for Telegram, are left out.
-- A page that an app shows inside itself goes the app's way. One that it opens in the browser is the browser's traffic; with **Pages in the browser too**, which is offered at a direct app, it goes direct as well. Android doesn't say who opened a page, so Tunely looks at which app was in front just before, and needs **Usage access** for that. While such a page is in front, the browser's other tabs go direct too, and connections that it had open through the VPN are made again.
+- A page that an app shows inside itself goes the app's way. One that it opens in the browser is the browser's traffic and goes the browser's way.
 - If an app's connection is down, its traffic is refused rather than sent another way.
 - DNS, the rules and "Local network direct" apply to all apps in the VPN alike, except those using Keyhan.
 

@@ -42,14 +42,6 @@ class RoutesTest {
     }
 
     @Test
-    fun pagesFollowOnlyDirectApps() {
-        assertFalse(AppRoutes(mapOf("bank" to AppRoutes.DIRECT)).followsPages)
-        assertFalse(AppRoutes(mapOf("game" to AppRoutes.BLOCK), pagesDirect = true).followsPages)
-        assertTrue(AppRoutes(mapOf("bank" to AppRoutes.DIRECT), pagesDirect = true).followsPages)
-        assertFalse(AppRoutes(mapOf("bank" to AppRoutes.DIRECT), pagesDirect = true, othersBlocked = true).followsPages)
-    }
-
-    @Test
     fun blockedAppsAreKeptBlockedOnlyWhenAsked() {
         val r = AppRoutes(mapOf("game" to AppRoutes.BLOCK, "bank" to AppRoutes.DIRECT, AppRoutes.ANDROID_AUTO to AppRoutes.BLOCK))
         assertEquals(emptySet<String>(), r.walled)

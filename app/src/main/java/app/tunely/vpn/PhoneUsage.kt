@@ -131,7 +131,7 @@ object PhoneUsage {
     @RequiresApi(29)
     @Synchronized
     private fun read(ctx: Context, days: Int) {
-        if (!BrowserPages.allowed(ctx)) {
+        if (!UsageAccess.allowed(ctx)) {
             before = null
             _state.value = State()
             return
@@ -159,7 +159,7 @@ object PhoneUsage {
         val used = new.filterValues { it.total >= USED }.mapValues { now }
         _state.update { s ->
             // When there is nothing better: when the app was last on the screen.
-            val first = if (s.last.isEmpty()) BrowserPages.opened(ctx).filterKeys { it in all } else emptyMap()
+            val first = if (s.last.isEmpty()) UsageAccess.opened(ctx).filterKeys { it in all } else emptyMap()
             // What was read of a day before it was over is not all of it.
             State(true, s.days.filterKeys { it in done } + (day to all), around, first + s.last + used)
         }
@@ -215,7 +215,7 @@ object PhoneUsage {
         Usage.clear()
         val day = today()
         cleared = ClearedUsage(day)
-        if (AppMeter.supported && BrowserPages.allowed(ctx)) cleared = ClearedUsage(day, ask(ctx, day).orEmpty())
+        if (AppMeter.supported && UsageAccess.allowed(ctx)) cleared = ClearedUsage(day, ask(ctx, day).orEmpty())
         runCatching { file().writeText(json.encodeToString(ClearedUsage.serializer(), cleared!!)) }
         before = null
         done.clear()

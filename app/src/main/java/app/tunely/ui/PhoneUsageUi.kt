@@ -1,10 +1,7 @@
 package app.tunely.ui
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
+import androidx.annotation.RequiresApi
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +18,7 @@ import app.tunely.data.UsageHistory
 import app.tunely.data.Used
 import app.tunely.service.SpeedMeter
 import app.tunely.vpn.PhoneUsage
+import app.tunely.vpn.UsageAccess
 import app.tunely.vpn.speedsOf
 import kotlinx.coroutines.launch
 
@@ -62,24 +60,18 @@ fun speedAround(): Long {
     return (usageSpeeds().sumOf { it.second.total } - vpn.sumOf { it.second.total }).coerceAtLeast(0)
 }
 
-/** Opens Android's page where Tunely gets "Usage access". */
-fun askUsageAccess(ctx: Context) {
-    // Some phones only have the list of all apps.
-    val one = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
-    runCatching { ctx.startActivity(one) }.onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
-}
-
 /** What to do when Android keeps the switch for "Usage access" locked. */
-val restrictedHint: String get() =
+private val restrictedHint: String get() =
     if (Build.VERSION.SDK_INT >= 35) " If Android says it is restricted, open Tunely's App info, then ⋮ and Allow restricted settings." else ""
 
 /** Without "Usage access" only the VPN's traffic can be told apart by app. */
+@RequiresApi(29)
 @Composable
 fun CountAllNote(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     Note(
         "Only what goes through the VPN is counted by app now. Give Tunely Usage access to count direct apps too, also while not connected.$restrictedHint",
-        action = { TonalButton(onClick = { askUsageAccess(ctx) }) { Text("Allow") } },
+        action = { TonalButton(onClick = { UsageAccess.ask(ctx) }) { Text("Allow") } },
         modifier = modifier,
     )
 }
