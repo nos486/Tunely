@@ -175,6 +175,55 @@ class OwnRulesTest {
         }
     }
 
+    @Test
+    fun whatIsBlockedGoesNowhere() {
+        val here = server("here", socks = false)
+        val main = server("main")
+        val vault = Vault(siteRules = emptyMap(), ownRules = listOf(OwnRule(sites = listOf("5.0.0.0/8", "bad.example"), target = AppRoutes.BLOCK), OwnRule(sites = listOf("5.5.0.0/16"), target = SiteRules.VPN)))
+        setVault(vault)
+        assertEquals(emptyList<String>(), vault.ruleConnections)
+        var others: String? = null
+        val targets = mapOf("1" to AppRoutes.BLOCK, "2" to SiteRules.VPN)
+        val front = DnsFront(main.localPort, appTarget = targets::get, othersTarget = { others }).start()
+        try {
+            assertEquals("refused", ask(front, "5.1.1.1"))
+            assertEquals("refused", ask(front, "www.bad.example"))
+            assertEquals("main", ask(front, "5.5.5.5"))
+            assertEquals("main", ask(front, "7.7.7.7"))
+            // A blocked app stays blocked, also where a rule leads elsewhere.
+            assertEquals("refused", ask(front, "7.7.7.7", app = "1"))
+            assertEquals("refused", ask(front, "5.5.5.5", app = "1"))
+            others = AppRoutes.BLOCK
+            assertEquals("refused", ask(front, "7.7.7.7"))
+            assertEquals("main", ask(front, "7.7.7.7", app = "2"))
+            others = AppRoutes.DIRECT
+            assertEquals("here", ask(front, "127.0.0.1", here.localPort))
+        } finally {
+            front.close()
+        }
+    }
+
+    /** On Android, the port that a connection comes from tells whose it is. */
+    @Test
+    fun aChosenAppUsesTheVpnWhileTheRestDoesNot() {
+        val here = server("here", socks = false)
+        val main = server("main")
+        setVault(Vault(siteRules = emptyMap(), restDirect = true))
+        var way = main.localPort
+        val front = DnsFront(main.localPort) { way }.start()
+        try {
+            assertEquals("here", ask(front, "127.0.0.1", here.localPort))
+            way = DnsFront.CHOSEN
+            assertEquals("main", ask(front, "7.7.7.7"))
+            way = DnsFront.ONLY_DNS
+            assertEquals("refused", ask(front, "7.7.7.7"))
+            way = DnsFront.BLOCKED
+            assertEquals("refused", ask(front, "7.7.7.7"))
+        } finally {
+            front.close()
+        }
+    }
+
     /** The company's network goes through Keyhan and all else around it, also when only a name is known. */
     @Test
     fun aRangeHoldsForANameInIt() {

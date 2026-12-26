@@ -3,6 +3,7 @@ package app.tunely
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
 import app.tunely.data.Profile
+import app.tunely.data.SiteRules
 import app.tunely.data.Vault
 import app.tunely.service.Phase
 import app.tunely.service.TunnelStatus
@@ -60,6 +61,18 @@ class HomeStateTest {
         val lanes = lanesOf(vault.copy(chain = listOf(ChainEntry(last.id))), listOf("chat"), split = true)
         assertEquals(listOf(LaneKind.PROXY, LaneKind.DIRECT), lanes.map { it.kind })
         assertEquals(emptyList<String>() to listOf("chat"), lanes[0].apps to lanes[1].apps)
+    }
+
+    @Test fun whenOthersAreBlockedOnlyChosenAppsAreInside() {
+        val routes = AppRoutes(mapOf("mail" to SiteRules.VPN, "bank" to AppRoutes.DIRECT)).withOthers(AppRoutes.BLOCK)
+        val lanes = lanesOf(vault.copy(appRoutes = routes, siteRules = emptyMap()), listOf("chat"), split = true)
+        assertEquals(listOf(LaneKind.VPN to "1 app", LaneKind.DIRECT to "1 app", LaneKind.BLOCKED to "All other apps"), lanes.map { it.kind to it.who })
+        assertEquals(listOf(listOf("mail"), listOf("bank"), listOf("chat")), lanes.map { it.apps })
+    }
+
+    @Test fun blockedSitesHaveALane() {
+        val lanes = lanesOf(vault.copy(siteRules = mapOf("s-tiktok" to AppRoutes.BLOCK)), emptyList(), split = true)
+        assertEquals("Only these sites" to listOf("TikTok"), lanes.last().who to lanes.last().sites)
     }
 
     @Test fun whenOthersGoDirectOnlyChosenAppsAreInside() {

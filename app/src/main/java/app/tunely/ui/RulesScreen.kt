@@ -63,6 +63,12 @@ fun targetName(target: String, vault: Vault): String = when (target) {
     else -> vault.profiles.firstOrNull { it.id == target }?.displayName ?: "Deleted connection"
 }
 
+private fun targetTone(target: String): Tone = when (target) {
+    AppRoutes.DIRECT -> Tone.Good
+    AppRoutes.BLOCK -> Tone.Bad
+    else -> Tone.Accent
+}
+
 private fun listSummary(st: GeoStatus?): String = when {
     st == null -> "Loading…"
     st.updating -> "Downloading its list…"
@@ -74,7 +80,7 @@ private fun listSummary(st: GeoStatus?): String = when {
 
 /** Every rule: the user's own lists, then countries and services, and where each goes. */
 @Composable
-fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit) {
+fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit, onProfile: (String?) -> Unit) {
     val vault by Store.vault.collectAsState()
     val status by GeoRules.status.collectAsState()
     val scope = rememberCoroutineScope()
@@ -85,7 +91,10 @@ fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) ->
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TabTopBar("Rules", "Which sites go through the VPN, and which around it") { IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true) }
+            TabTopBar("Rules", "Where sites and addresses go") {
+                ProfileButton(onProfile)
+                IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true)
+            }
         },
     ) { pad ->
         LazyColumn(
@@ -98,8 +107,8 @@ fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) ->
         ) {
             item {
                 Muted(
-                    "While the VPN is on, addresses you list and sites of a country or a service can go direct, or through a connection of " +
-                        "their own. Rules hold for every app in the VPN. Of these, only your own lists hold for apps that use Keyhan.",
+                    "While the VPN is on, addresses you list and sites of a country or a service can go direct, be blocked, or go through a " +
+                        "connection of their own. Rules hold for every app in the VPN. Of these, only your own lists hold for apps that use Keyhan.",
                 )
             }
             item {
@@ -122,7 +131,7 @@ fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) ->
                         }
                         Tag(
                             if (r.on) targetName(r.target, vault) else "Off",
-                            if (!r.on) Tone.Neutral else if (r.target == AppRoutes.DIRECT) Tone.Good else Tone.Accent,
+                            if (r.on) targetTone(r.target) else Tone.Neutral,
                             modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 130.dp),
                         )
                         Toggle(r.on, { Store.putOwnRule(r.copy(on = it)) })
@@ -139,7 +148,7 @@ fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) ->
                             Text(ruleTitle(key), fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(listSummary(st), fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Tag(targetName(target, vault), if (target == AppRoutes.DIRECT) Tone.Good else Tone.Accent, modifier = Modifier.padding(start = 8.dp).widthIn(max = 130.dp))
+                        Tag(targetName(target, vault), targetTone(target), modifier = Modifier.padding(start = 8.dp).widthIn(max = 130.dp))
                         Icon(
                             TnIcons.ChevronDown, null,
                             modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(-90f),
@@ -213,7 +222,7 @@ fun AddRuleScreen(onBack: () -> Unit, onPick: (String) -> Unit, onOwn: () -> Uni
                     Panel(onClick = { onPick(key) }, color = if (target != null) Fill.active else Fill.panel) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(ruleTitle(key), fontSize = Ds.textName, modifier = Modifier.weight(1f))
-                            if (target != null) Tag(targetName(target, vault), Tone.Accent, modifier = Modifier.widthIn(max = 130.dp))
+                            if (target != null) Tag(targetName(target, vault), targetTone(target), modifier = Modifier.widthIn(max = 130.dp))
                         }
                     }
                 }
@@ -261,6 +270,7 @@ fun RuleScreen(key: String, onBack: () -> Unit, onDns: () -> Unit) {
             item { Muted(if (current == null) "Choose where its sites go while the VPN is on." else "Where its sites go while the VPN is on.") }
             item { TargetRow("Direct", "The phone's own internet, without the VPN", current == AppRoutes.DIRECT) { choose(AppRoutes.DIRECT) } }
             item { TargetRow("VPN connection", "The connection started as VPN, even if a wider rule says otherwise", current == SiteRules.VPN) { choose(SiteRules.VPN) } }
+            item { TargetRow("Blocked", "Nobody gets there while the VPN is on", current == AppRoutes.BLOCK) { choose(AppRoutes.BLOCK) } }
             if (profiles.isNotEmpty()) item { Caption("A connection of its own", Modifier.padding(start = 4.dp, top = 6.dp)) }
             items(profiles, key = { it.id }) { p ->
                 TargetRow(p.displayName, p.kindLabel(), current == p.id) { choose(p.id) }
@@ -355,6 +365,7 @@ fun OwnRuleScreen(id: String?, onBack: () -> Unit) {
             item { Caption("Where they go while the VPN is on", Modifier.padding(start = 4.dp, top = 6.dp)) }
             item { TargetRow("VPN connection", "The connection started as VPN", target == SiteRules.VPN) { target = SiteRules.VPN } }
             item { TargetRow("Direct", "Not through the VPN: the phone's own internet", target == AppRoutes.DIRECT) { target = AppRoutes.DIRECT } }
+            item { TargetRow("Blocked", "Nobody gets there while the VPN is on", target == AppRoutes.BLOCK) { target = AppRoutes.BLOCK } }
             if (vault.shownProfiles.isNotEmpty()) item { Caption("A connection of its own", Modifier.padding(start = 4.dp, top = 6.dp)) }
             items(vault.shownProfiles, key = { it.id }) { p -> TargetRow(p.displayName, p.kindLabel(), target == p.id) { target = p.id } }
             if (vault.shownProfiles.isNotEmpty()) item {

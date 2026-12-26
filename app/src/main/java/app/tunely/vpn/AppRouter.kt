@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import app.tunely.data.AppRoutes
 import app.tunely.data.LogBus
+import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Vault
 import app.tunely.service.Phase
@@ -38,7 +39,8 @@ data class AppFlow(val protocol: Int, val app: InetSocketAddress, val target: In
  * each connection belongs to. The engine notes the app's addresses ([Flows]), Android says which app
  * owns them, and the app's connection has its own proxy port. Apps without a choice, and connections
  * whose app can't be told, use the VPN's own connection. If an app's connection is down, its traffic
- * is refused; it never falls back to another one. So is all traffic of a blocked app.
+ * is refused; it never falls back to another one. So is all traffic of a blocked app. While all other
+ * apps are blocked, an app that can't be told is too, and only Android itself goes on as usual.
  */
 class AppRouter(ctx: Context) {
     private val app = ctx.applicationContext
@@ -50,25 +52,34 @@ class AppRouter(ctx: Context) {
     /** Apps already mentioned in the log since the VPN started. */
     private val logged = ConcurrentHashMap.newKeySet<String>()
 
-    /** The proxy port for the SOCKS connection that came from [clientPort]; 0 if there is none, [DnsFront.BLOCKED] for an app without internet. */
+    /** The proxy port for the SOCKS connection that came from [clientPort]; 0 if there is none, or what [DnsFront] has for other cases. */
     @RequiresApi(29)
     fun portFor(clientPort: Int, default: Int): Int {
-        val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return default
+        val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return unknown(default)
         val uid = runCatching { cm.getConnectionOwnerUid(flow.protocol, flow.app, flow.target) }.getOrDefault(-1)
-        val (pkg, target) = targets()[uid] ?: return default
+        val (pkg, target) = targets()[uid] ?: return when {
+            !othersBlocked || uid >= 0 && uid % PER_USER < FIRST_APP -> default
+            uid < 0 -> DnsFront.ONLY_DNS
+            else -> DnsFront.BLOCKED
+        }
         if (target == AppRoutes.BLOCK) {
             if (logged.add("$pkg>$target")) LogBus.i(null, "$pkg has no internet: you blocked it")
             return DnsFront.BLOCKED
         }
-        val profile = Store.profile(target) ?: return default
+        if (target == SiteRules.VPN) return DnsFront.CHOSEN
+        val profile = Store.profile(target) ?: return unknown(default)
         val st = TunnelHub.get(target)
         val port = st?.proxyPort?.takeIf { st.phase != Phase.ERROR } ?: 0
         if (logged.add("$pkg>$target>${port > 0}")) {
             if (port > 0) LogBus.i(profile, "$pkg goes through this connection")
             else LogBus.w(profile, "$pkg is blocked: its connection is not running")
         }
-        return port
+        return if (port == default) DnsFront.CHOSEN else port
     }
+
+    private val othersBlocked: Boolean get() = Store.vault.value.appRoutes.othersBlocked
+
+    private fun unknown(default: Int): Int = if (othersBlocked) DnsFront.ONLY_DNS else default
 
     /** uid → package and what was chosen for it. Made again now and then, because reinstalling an app changes its uid. */
     private fun targets(): Map<Int, Pair<String, String>> {
@@ -84,6 +95,10 @@ class AppRouter(ctx: Context) {
     }
 
     companion object {
+        /** Uids below this are Android's own parts. One of them asks for the names that all apps look up. */
+        private const val FIRST_APP = 10_000
+        private const val PER_USER = 100_000
+
         /** Android 10 is the first that tells a VPN which app a connection belongs to. */
         val supported: Boolean get() = Build.VERSION.SDK_INT >= 29
 

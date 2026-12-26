@@ -44,7 +44,7 @@ class BootReceiver : BroadcastReceiver() {
 fun keepBlocked(ctx: Context) {
     // The service may run only to show the internet speed.
     if (TunnelService.running && (Store.chain.isNotEmpty() || VpnBridge.state.value.walled)) return
-    if (!AppRouter.supported || Store.vault.value.appRoutes.walled.isEmpty() || VpnBridge.othersVpn(ctx)) return
+    if (!AppRouter.supported || Store.vault.value.appRoutes.wall == null || VpnBridge.othersVpn(ctx)) return
     try {
         TunnelService.syncWall(ctx, asked = false)
     } catch (e: Exception) {
