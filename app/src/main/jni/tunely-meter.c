@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <lwip/tcp.h>
 #include <lwip/udp.h>
@@ -35,6 +36,11 @@
 #define BUCKETS 256
 #define NOBODY -1
 
+/* An app was used when this much went through one connection in so many seconds. Less is only a sign
+   of life, which many apps send all day. */
+#define USE_BYTES 2048
+#define USE_SECONDS 10
+
 /* One connection of an app, from its start until it has ended and its app is known. */
 typedef struct _Use Use;
 struct _Use
@@ -43,6 +49,9 @@ struct _Use
     void *session;
     atomic_ullong up;
     atomic_ullong down;
+    atomic_llong last; /* when the app was used, in seconds since 1970; 0 if it wasn't */
+    int64_t since; /* only for the engine's thread, as is the next one */
+    uint64_t burst; /* bytes since then */
     uint8_t flow[FLOW_LEN];
     uint8_t taken;
     uint8_t ended;
@@ -56,6 +65,7 @@ typedef struct
     int uid;
     uint64_t up, down; /* of connections that have ended */
     uint64_t live_up, live_down; /* of the others, only while they are read */
+    int64_t last; /* of all of them */
 } App;
 
 static atomic_int counting;
@@ -148,6 +158,8 @@ settle (Use *u)
     if (a) {
         a->up += atomic_load (&u->up);
         a->down += atomic_load (&u->down);
+        if (a->last < atomic_load (&u->last))
+            a->last = atomic_load (&u->last);
     }
     u->taken = 0;
     u->next = uses_free;
@@ -173,7 +185,9 @@ tunely_meter_owner (int n, int uid)
     pthread_mutex_unlock (&lock);
 }
 
-/* Writes uid, bytes sent and bytes received of each app since the program started. Returns how many apps there are; no more than max are written. */
+/* Writes four numbers for each app: its uid, the bytes sent and received since the program started, and
+   when it was last used, in seconds since 1970 (0 if it wasn't). Returns how many apps there are; no
+   more than max are written. */
 int
 tunely_meter_read (int64_t *out, int max)
 {
@@ -187,15 +201,18 @@ tunely_meter_read (int64_t *out, int max)
             continue;
         a->live_up += atomic_load_explicit (&u->up, memory_order_relaxed);
         a->live_down += atomic_load_explicit (&u->down, memory_order_relaxed);
+        if (a->last < atomic_load_explicit (&u->last, memory_order_relaxed))
+            a->last = atomic_load_explicit (&u->last, memory_order_relaxed);
     }
     for (i = 0; i < MAX_APPS; i++) {
         App *a = &apps[i];
         if (!a->used)
             continue;
         if (n < max) {
-            out[n * 3] = a->uid;
-            out[n * 3 + 1] = a->up + a->live_up;
-            out[n * 3 + 2] = a->down + a->live_down;
+            out[n * 4] = a->uid;
+            out[n * 4 + 1] = a->up + a->live_up;
+            out[n * 4 + 2] = a->down + a->live_down;
+            out[n * 4 + 3] = a->last;
         }
         n++;
         a->live_up = a->live_down = 0;
@@ -243,6 +260,9 @@ begin (HevSocks5 *self)
         memcpy (u->flow, flow, FLOW_LEN);
         atomic_store (&u->up, 0);
         atomic_store (&u->down, 0);
+        atomic_store (&u->last, 0);
+        u->since = 0;
+        u->burst = 0;
         u->session = self;
         u->uid = NOBODY;
         u->known = u->ended = 0;
@@ -296,6 +316,7 @@ static void
 add (const void *session, size_t up, size_t down)
 {
     Use *u = session ? find (session) : NULL;
+    struct timespec now;
 
     if (!u)
         return;
@@ -303,6 +324,16 @@ add (const void *session, size_t up, size_t down)
         atomic_fetch_add_explicit (&u->up, up, memory_order_relaxed);
     if (down)
         atomic_fetch_add_explicit (&u->down, down, memory_order_relaxed);
+
+    /* The coarse clock is read from memory, without asking the kernel. */
+    clock_gettime (CLOCK_REALTIME_COARSE, &now);
+    if (now.tv_sec < u->since || now.tv_sec - u->since > USE_SECONDS) {
+        u->since = now.tv_sec;
+        u->burst = 0;
+    }
+    u->burst += up + down;
+    if (u->burst >= USE_BYTES)
+        atomic_store_explicit (&u->last, now.tv_sec, memory_order_relaxed);
 }
 
 /* The proxy has taken what the app sent. */
@@ -382,16 +413,16 @@ Java_app_tunely_vpn_Meter_owner (JNIEnv *env, jclass cls, jint n, jint uid)
 JNIEXPORT jlongArray JNICALL
 Java_app_tunely_vpn_Meter_read (JNIEnv *env, jclass cls)
 {
-    int64_t *all = malloc (MAX_APPS * 3 * sizeof (int64_t));
+    int64_t *all = malloc (MAX_APPS * 4 * sizeof (int64_t));
     jlongArray res = NULL;
     int n;
 
     if (!all)
         return NULL;
     n = tunely_meter_read (all, MAX_APPS);
-    res = (*env)->NewLongArray (env, n * 3);
+    res = (*env)->NewLongArray (env, n * 4);
     if (res)
-        (*env)->SetLongArrayRegion (env, res, 0, n * 3, (jlong *)all);
+        (*env)->SetLongArrayRegion (env, res, 0, n * 4, (jlong *)all);
     free (all);
 
     return res;

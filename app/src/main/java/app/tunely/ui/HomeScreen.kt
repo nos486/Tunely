@@ -78,6 +78,9 @@ import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.formatBytes
 import app.tunely.vpn.VpnBridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /** How many days back an app counts as one that is used. */
@@ -110,15 +113,26 @@ fun HomeScreen(
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { Usage.watch() } }
 
+    // Not every second, so that the icons don't jump about while somebody looks at them.
+    var last by remember { mutableStateOf(history.last) }
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                // The first sums since the page was opened come in now.
+                delay(400)
+                last = withContext(Dispatchers.IO) {
+                    // What can't be opened, like Google's services, works in the background. Nobody used it.
+                    Usage.history.value.last.filterKeys { ctx.packageManager.getLaunchIntentForPackage(it) != null }
+                }
+                delay(30_000)
+            }
+        }
+    }
+
     val state = stateOf(vault, statuses, vpn, now)
     val on = vault.chain.isNotEmpty()
     val top = vault.plan.lastOrNull()?.let { e -> vault.profiles.firstOrNull { it.id == e.id } }
     val status = top?.let { statuses[it.id] }
-
-    // Once per connection, so that the page can say where it comes out.
-    LaunchedEffect(top?.id, state.mood == Mood.ON, status?.since) {
-        if (top != null && on && state.mood == Mood.ON && (Store.vault.value.exitIps[top.id]?.at ?: 0) < (status?.since ?: 0)) IpChecks.runFor(listOf(top))
-    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -145,7 +159,7 @@ fun HomeScreen(
             item(key = "graph") {
                 val today = LocalDate.now().toEpochDay()
                 val used = remember(history, today) { history.apps(RECENT_DAYS, today).map { it.first }.filterNot(::isNoApp) }
-                val lanes = remember(vault, used) { lanesOf(vault, used) }
+                val lanes = remember(vault, used, last) { lanesOf(vault, used, last) }
                 Panel(spacing = 12.dp) {
                     Column {
                         Text("Where traffic goes", fontWeight = FontWeight.SemiBold, fontSize = Ds.textName)
@@ -153,6 +167,7 @@ fun HomeScreen(
                             when {
                                 vault.plan.lastOrNull()?.vpn != true -> "Without a VPN, apps go direct"
                                 on -> "Tap a way to change who takes it"
+                                vpn.walled -> "Blocked apps stay blocked, the rest goes direct. Once connected:"
                                 else -> "Now everything goes direct. Once connected:"
                             },
                         )

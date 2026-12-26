@@ -19,7 +19,7 @@ data class Used(val up: Long = 0, val down: Long = 0) {
     operator fun plus(o: Used) = Used(up + o.up, down + o.down)
 }
 
-/** What each app used on each day, and when it last used the internet. Apps are Android packages, or paths on a Mac. */
+/** What each app used on each day, and when it last used the internet for more than a sign of life. Apps are Android packages, or paths on a Mac. */
 @Serializable
 data class UsageHistory(
     /** By the day's number since 1970. */
@@ -87,6 +87,9 @@ object Usage {
     private var seen: Map<String, Used> = emptyMap()
     private var seenAt = 0L
 
+    /** When each app in [speeds] last sent or received anything. */
+    private var moved: Map<String, Long> = emptyMap()
+
     @Synchronized
     fun init() {
         val f = File(Host.current.files, "usage.json")
@@ -101,9 +104,12 @@ object Usage {
         _counting.value = true
     }
 
-    /** [sums] is what each app has used since the program started. */
+    /**
+     * [sums] is what each app has used since the program started, and [last] when each was last really
+     * used, or 0. Without it, that is now for all that sent or received anything since the last report.
+     */
     @Synchronized
-    fun report(sums: Map<String, Used>, now: Long = System.currentTimeMillis(), today: Long = LocalDate.now().toEpochDay()) {
+    fun report(sums: Map<String, Used>, last: Map<String, Long>? = null, now: Long = System.currentTimeMillis(), today: Long = LocalDate.now().toEpochDay()) {
         val new = HashMap<String, Used>()
         sums.forEach { (app, s) ->
             val old = seen[app] ?: Used()
@@ -118,19 +124,24 @@ object Usage {
                 val day = h.days[today].orEmpty()
                 val days = h.days.filterKeys { it > today - KEEP_DAYS } + (today to day + new.mapValues { (app, u) -> (day[app] ?: Used()) + u })
                 val known = days.values.flatMapTo(HashSet()) { it.keys }
-                UsageHistory(days, (h.last + new.mapValues { now }).filterKeys { it in known })
+                UsageHistory(days, (h.last + usedAt(new.keys, last, h.last, now)).filterKeys { it in known })
             }
             changed = true
         }
         if (ms in 1..SPEED_MS) {
-            val last = _history.value.last
-            val apps = (weights.keys + new.keys).filter { now - (last[it] ?: 0) <= ACTIVE_MS }
+            moved = (moved + new.mapValues { now }).filterValues { now - it <= ACTIVE_MS }
+            val apps = (weights.keys + new.keys).filter { it in moved }
             val speeds = apps.associateWith { app -> new[app]?.let { Used(it.up * 1000 / ms, it.down * 1000 / ms) } ?: Used() }
             weights = speeds.mapValues { (app, s) -> (weights[app] ?: 0.0) * 0.8 + s.total }
             _speeds.value = speeds.toList().sortedByDescending { weights[it.first] }
         } else noSpeeds()
         if (now - savedAt !in 0..SAVE_MS) save(now)
     }
+
+    private fun usedAt(apps: Set<String>, last: Map<String, Long>?, before: Map<String, Long>, now: Long): Map<String, Long> =
+        if (last == null) apps.associateWith { now }
+        // A clock that was set back must not keep an app in front.
+        else apps.associateWith { maxOf(last[it] ?: 0, before[it] ?: 0).coerceAtMost(now) }.filterValues { it > 0 }
 
     /** Nothing counts any more: the last sums are in. */
     @Synchronized
@@ -143,6 +154,7 @@ object Usage {
 
     private fun noSpeeds() {
         weights = emptyMap()
+        moved = emptyMap()
         _speeds.value = emptyList()
     }
 

@@ -52,7 +52,11 @@ class TunnelService : Service() {
         const val ACTION_START_ACTIVE = "app.tunely.START_ACTIVE"
         /** Runs [Store.chain] from the start, after it was changed. */
         const val ACTION_RESTART = "app.tunely.RESTART"
+        /** Keeps blocked apps without internet, or stops doing so, as the settings say; see [VpnBridge.syncWall]. */
+        const val ACTION_WALL = "app.tunely.WALL"
         const val EXTRA_ID = "id"
+        /** ACTION_WALL: the user asked for it just now. */
+        const val EXTRA_ASKED = "asked"
         /** ACTION_START: true to start as VPN (closes the chain), false as proxy. */
         const val EXTRA_VPN = "vpn"
         private const val NOTIFICATION_ID = 42
@@ -66,6 +70,11 @@ class TunnelService : Service() {
             if (id != null) i.putExtra(EXTRA_ID, id)
             ContextCompat.startForegroundService(ctx, i)
         }
+
+        /** After the settings for blocked apps changed, or when nothing keeps them up. */
+        fun syncWall(ctx: Context, asked: Boolean) = ContextCompat.startForegroundService(
+            ctx, Intent(ctx, TunnelService::class.java).setAction(ACTION_WALL).putExtra(EXTRA_ASKED, asked),
+        )
 
         /** Starts [id] on top of the running chain, as a proxy or as the VPN. */
         fun start(ctx: Context, id: String, vpn: Boolean) {
@@ -98,11 +107,15 @@ class TunnelService : Service() {
             VpnBridge.state.collect { updateNotification() }
         }
         scope.launch {
+            VpnBridge.state.map { it.takenAway }.distinctUntilChanged().drop(1).collect { main.post { stopIfIdle() } }
+        }
+        scope.launch {
             // Apps or sites were given to other connections: start or stop those, then rebuild the VPN, which
             // also ends the open connections so none stays on the old route.
             Store.vault.map { it.appRoutes to it.routing }.distinctUntilChanged().drop(1).collect {
                 main.post {
-                    if (runners.isEmpty()) return@post
+                    if (stopIfIdle()) return@post
+                    if (runners.isEmpty()) return@post updateNotification()
                     gaveUp.clear()
                     syncRunners()
                     VpnBridge.reloadDns()
@@ -142,6 +155,7 @@ class TunnelService : Service() {
                 ports.clear()
                 LogBus.i(null, "All connections stopped")
             }
+            ACTION_WALL -> VpnBridge.retryWall()
             // Each goes through the one below it, so all of them start again. Those for single apps go on.
             ACTION_RESTART -> runners.keys.filter { it !in extras }.forEach { rid ->
                 runners.remove(rid)?.stop()
@@ -151,13 +165,18 @@ class TunnelService : Service() {
         }
         syncRunners()
 
-        if (runners.isEmpty()) {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        if (stopIfIdle(asked = intent?.getBooleanExtra(EXTRA_ASKED, false) == true)) return START_NOT_STICKY
         updateNotification()
         return START_STICKY
+    }
+
+    /** Stops the service if no connection runs and no app has to be kept without internet. */
+    private fun stopIfIdle(asked: Boolean = false): Boolean {
+        val walled = VpnBridge.syncWall(this, asked)
+        if (runners.isNotEmpty() || walled) return false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        return true
     }
 
     override fun onDestroy() {
@@ -228,12 +247,7 @@ class TunnelService : Service() {
         if (id in extras) gaveUp += id
         // It left the chain, and so did everything on top of it.
         syncRunners()
-        if (runners.isEmpty()) {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        } else {
-            updateNotification()
-        }
+        if (!stopIfIdle()) updateNotification()
     }
 
     private fun registerNetwork() {
@@ -287,12 +301,16 @@ class TunnelService : Service() {
         val active = Store.chain.mapNotNull { Store.profile(it.id) }
         val up = active.count { statuses[it.id]?.phase == Phase.CONNECTED }
 
+        val walled = Store.vault.value.appRoutes.walled.size.takeIf { active.isEmpty() && it > 0 }
+
         val title = when {
+            walled != null -> if (walled == 1) "1 app stays blocked" else "$walled apps stay blocked"
             active.isEmpty() -> "Tunely"
             active.size == 1 -> active[0].displayName
             else -> "Chain: $up of ${active.size} up"
         }
         val text = when {
+            walled != null -> "Not connected. All other apps use the internet as usual"
             active.isEmpty() -> "Starting…"
             active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
                 if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""
@@ -320,7 +338,7 @@ class TunnelService : Service() {
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, "Stop all", stopAll)
+        if (walled == null) b.addAction(0, "Stop all", stopAll)
 
         if (active.size == 1) {
             val reconnect = PendingIntent.getService(

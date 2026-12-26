@@ -33,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -94,11 +93,6 @@ fun HomePage(host: MacHost, actions: Actions, onConnections: () -> Unit) {
     val state = stateOf(p.takeIf { vault.vpnEntry != null || it != null && statuses[it.id]?.phase == Phase.ERROR }, vault, statuses, route, now)
     val status = p?.let { statuses[it.id] }
     val on = vault.vpnEntry != null
-
-    // Once per connection, so that the page can say where it comes out.
-    LaunchedEffect(p?.id, state.mood == Mood.ON, status?.since) {
-        if (p != null && on && state.mood == Mood.ON && (Store.vault.value.exitIps[p.id]?.at ?: 0) < (status?.since ?: 0)) IpChecks.runFor(listOf(p))
-    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp).padding(top = 34.dp, bottom = 28.dp),

@@ -61,9 +61,9 @@ data class Lane(
 /**
  * Every way that traffic takes while the VPN is on, or would take: the VPN's connection first, then
  * those that apps or sites have for themselves, then around the VPN, then nowhere. [used] are the
- * apps to show for "all other apps". [split] is false on phones that can't tell apps apart.
+ * apps to show for "all other apps". Each way's apps are in the order of their [last] use, the latest first. [split] is false on phones that can't tell apps apart.
  */
-fun lanesOf(vault: Vault, used: List<String>, split: Boolean = AppRouter.supported): List<Lane> {
+fun lanesOf(vault: Vault, used: List<String>, last: Map<String, Long> = emptyMap(), split: Boolean = AppRouter.supported): List<Lane> {
     val byId = vault.shownProfiles.associateBy { it.id }
     val plan = vault.plan.filter { it.id in byId }
     val top = plan.lastOrNull()
@@ -112,5 +112,5 @@ fun lanesOf(vault: Vault, used: List<String>, split: Boolean = AppRouter.support
     )
     val blocked = appsOf(AppRoutes.BLOCK)
     if (vpn && blocked.isNotEmpty()) lanes += Lane(LaneKind.BLOCKED, null, who = count(blocked.size), apps = blocked)
-    return lanes
+    return lanes.map { lane -> lane.copy(apps = lane.apps.sortedByDescending { last[it] ?: 0 }) }
 }

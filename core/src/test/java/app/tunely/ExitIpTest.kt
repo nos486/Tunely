@@ -3,6 +3,10 @@ package app.tunely
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.Profile
+import app.tunely.data.Vault
+import app.tunely.service.IpChecks
+import app.tunely.service.Phase
+import app.tunely.service.TunnelStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -48,5 +52,27 @@ class ExitIpTest {
         val a = Profile(kind = Kind.XRAY, xrayLink = "vless://id@a.example:443?x=1#One")
         assertEquals(a.exitKey, a.copy(name = "New", xrayLink = "vless://id@a.example:443?x=1#Two").exitKey)
         assertNotEquals(a.exitKey, a.copy(xrayLink = "vless://id@b.example:443?x=1#One").exitKey)
+    }
+
+    @Test
+    fun everyConnectionThatIsUpGetsItsFlagNotOnlyTheVpnsOne() {
+        val now = 100 * 60_000L
+        fun v2(id: String) = Profile(id = id, kind = Kind.XRAY, xrayLink = "vless://id@$id.example:443")
+        val top = v2("top")
+        val beside = v2("beside")
+        val ssh = Profile(id = "ssh", host = "ssh.example")
+        val off = v2("off")
+        val vault = Vault(profiles = listOf(top, beside, ssh, off), exitIps = mapOf("top" to ExitIp("203.0.113.7", "DE", now - 1_000)))
+        val up = TunnelStatus(phase = Phase.CONNECTED, since = now - 5_000, proxyPort = 1080)
+        fun due(v: Vault, s: Map<String, TunnelStatus>, tries: Map<String, Int> = emptyMap()) = IpChecks.due(v, s, now, tries).map { it.id }
+
+        assertEquals(listOf("beside", "off"), due(vault, mapOf("top" to up, "beside" to up)))
+        // One that isn't V2Ray is asked only once it is up.
+        assertEquals(listOf("ssh"), due(vault, mapOf("top" to up, "beside" to up.copy(phase = Phase.CONNECTING), "ssh" to up), mapOf(beside.exitKey to 2, off.exitKey to 2)))
+        // After a reconnect: an old answer, or one without a country, is asked for again.
+        fun with(e: ExitIp) = Vault(profiles = listOf(top), exitIps = mapOf("top" to e))
+        assertEquals(emptyList<String>(), due(with(ExitIp("203.0.113.7", "DE", now - 60_000)), mapOf("top" to up)))
+        assertEquals(listOf("top"), due(with(ExitIp("203.0.113.7", "DE", now - 11 * 60_000)), mapOf("top" to up)))
+        assertEquals(listOf("top"), due(with(ExitIp("203.0.113.7", "", now - 60_000)), mapOf("top" to up)))
     }
 }

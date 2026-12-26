@@ -167,7 +167,7 @@ Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's 
 
 - These connections run next to the chain, each connecting directly, and start and stop with the VPN.
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.
-- A blocked app has no internet while the VPN is on.
+- A blocked app has no internet while the VPN is on. With **Always keep blocked** that holds after you disconnect too: Android shows the VPN key then, but only the blocked apps are in it. Another VPN app that you start takes over from it.
 - If an app's connection is down, its traffic is refused rather than sent another way.
 - DNS, the rules and "Local network direct" apply to all apps in the VPN alike, except those using Keyhan.
 

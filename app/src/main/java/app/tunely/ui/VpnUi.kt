@@ -5,6 +5,7 @@ import android.net.VpnService
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +16,11 @@ import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.TunnelService
+import app.tunely.service.keepBlocked
+import app.tunely.vpn.AppRouter
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.withIndex
 
 /**
  * Starts a connection on top of the running chain, as a proxy or as the VPN. For a VPN, asks
@@ -48,6 +54,29 @@ fun rememberVpnConsent(): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     return {
         runCatching { VpnService.prepare(ctx) }.getOrNull()?.let { launcher.launch(it) }
+    }
+}
+
+/** Keeps blocked apps without internet as the settings say, and asks for VPN permission when they are turned to that. */
+@Composable
+fun KeepBlockedHost() {
+    val ctx = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) TunnelService.syncWall(ctx, asked = true)
+        // Without it, the switch would promise what can't be done.
+        else Store.setKeepBlocked(false)
+    }
+    LaunchedEffect(Unit) {
+        Store.vault.map { it.appRoutes.walled.isNotEmpty() }.distinctUntilChanged().withIndex().collect { (i, on) ->
+            if (!on || !AppRouter.supported) return@collect
+            // From before: nobody asked just now, so another VPN app keeps the VPN.
+            if (i == 0) {
+                keepBlocked(ctx)
+                return@collect
+            }
+            val ask = runCatching { VpnService.prepare(ctx) }.getOrNull()
+            if (ask != null) launcher.launch(ask) else TunnelService.syncWall(ctx, asked = true)
+        }
     }
 }
 

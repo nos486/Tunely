@@ -15,6 +15,8 @@ import app.tunely.TunelyApp
 import app.tunely.data.LogBus
 import app.tunely.data.Store
 import app.tunely.ui.MainActivity
+import app.tunely.vpn.AppRouter
+import app.tunely.vpn.VpnBridge
 
 /** Starts the chain again after a reboot (connections with "Start on boot") or after an app update. */
 class BootReceiver : BroadcastReceiver() {
@@ -24,13 +26,26 @@ class BootReceiver : BroadcastReceiver() {
         // "Start on boot". After an update, the chain that was running keeps running.
         if (!isUpdate) Store.setChain(Store.bootChain())
         val count = Store.chain.size
-        if (count == 0) return
+        if (count == 0) {
+            keepBlocked(context)
+            return
+        }
         LogBus.i(null, (if (isUpdate) "App updated" else "Phone started") + ", starting $count tunnel(s)")
         try {
             TunnelService.send(context, TunnelService.ACTION_START_ACTIVE)
         } catch (e: Exception) {
             LogBus.e(null, "Could not start tunnels: ${e.message}")
         }
+    }
+}
+
+/** Without a connection to start, blocked apps may have to stay without internet all the same. Another VPN app is left alone. */
+fun keepBlocked(ctx: Context) {
+    if (TunnelService.running || !AppRouter.supported || Store.vault.value.appRoutes.walled.isEmpty() || VpnBridge.othersVpn(ctx)) return
+    try {
+        TunnelService.syncWall(ctx, asked = false)
+    } catch (e: Exception) {
+        LogBus.e(null, "Could not keep blocked apps without internet: ${e.message}")
     }
 }
 
@@ -44,7 +59,7 @@ class WatchdogWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
             } catch (e: Exception) {
                 LogBus.e(null, "Watchdog could not restart the service: ${e.message}")
             }
-        }
+        } else keepBlocked(applicationContext)
         return Result.success()
     }
 }

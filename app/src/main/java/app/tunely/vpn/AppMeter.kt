@@ -58,11 +58,13 @@ class AppMeter(ctx: Context) {
     private fun report() {
         val all = Meter.read() ?: return
         val sums = HashMap<String, Used>()
-        for (i in all.indices step 3) {
+        val last = HashMap<String, Long>()
+        for (i in all.indices step 4) {
             val name = nameOf(all[i].toInt())
             sums[name] = (sums[name] ?: Used()) + Used(all[i + 1], all[i + 2])
+            last[name] = maxOf(last[name] ?: 0, all[i + 3] * 1000)
         }
-        Usage.report(sums)
+        Usage.report(sums, last)
     }
 
     /** uid → package. An app that is installed again gets another uid, so this stays true. */

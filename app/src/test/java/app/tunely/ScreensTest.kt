@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -38,6 +39,7 @@ import app.tunely.data.Vault
 import app.tunely.geo.GeoRules
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
+import app.tunely.service.TunnelService
 import app.tunely.ui.MainActivity
 import app.tunely.ui.Traffic
 import app.tunely.vpn.AppMeter
@@ -58,6 +60,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowVpnService
 import org.robolectric.shadows.ShadowDialog
 
 /** Taps through the app without a phone, and leaves pictures of its pages in build/screens. */
@@ -107,7 +110,7 @@ class ScreensTest {
 
     private fun field(of: Any, name: String): Any? = of.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(of)
 
-    private fun install(pkg: String, name: String, color: Long) {
+    private fun install(pkg: String, name: String, color: Long, launcher: Boolean = true) {
         val pm = shadowOf(ctx.packageManager)
         val main = ComponentName(pkg, "$pkg.Main")
         pm.installPackage(PackageInfo().apply {
@@ -118,9 +121,10 @@ class ScreensTest {
                 this.name = name
             }
         })
+        pm.setApplicationIcon(pkg, GradientDrawable().apply { setColor(color.toInt()) })
+        if (!launcher) return
         pm.addActivityIfNotPresent(main).applicationInfo.nonLocalizedLabel = name
         pm.addIntentFilterForActivity(main, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
-        pm.setApplicationIcon(pkg, GradientDrawable().apply { setColor(color.toInt()) })
     }
 
     /** Four connections and a phone full of apps; not connected yet. */
@@ -174,10 +178,10 @@ class ScreensTest {
         )
         if (vpnState().value.up) {
             Usage.started(null)
-            Usage.report(sums, now - 1_000)
+            Usage.report(sums, now = now - 1_000)
             sums = listOf("com.chat" to 2_300_000L, "com.video" to 640_000L, "com.browser" to 120_000L)
                 .associate { (app, more) -> app to (sums[app] ?: Used()) + Used(more / 30, more) }
-            Usage.report(sums, now)
+            Usage.report(sums, now = now)
         }
     }
 
@@ -275,11 +279,34 @@ class ScreensTest {
         shoot("app-sheet")
         tap("Blocked", sheet = true)
         assertEquals(AppRoutes.BLOCK, Store.vault.value.appRoutes.apps["com.video"])
+        shoot("app-sheet-blocked")
         tap("Paris", sheet = true)
         assertEquals(ikev2.id, Store.vault.value.appRoutes.apps["com.video"])
         shoot("app-sheet-own")
         tap("Like all other apps", sheet = true)
         assertNull(Store.vault.value.appRoutes.apps["com.video"])
+    }
+
+    /** Samsung's weather app, for one, has no icon among the apps. */
+    @Test fun aBlockedAppWithoutALauncherIconCanBeFoundAndKeptBlocked() {
+        // Android was told before that Tunely may have the VPN.
+        ShadowVpnService.setPrepareResult(null)
+        fill()
+        install("com.weather", "Weather", 0xFF1E88E5, launcher = false)
+        Store.setApp("com.weather", AppRoutes.BLOCK)
+        open()
+        scrollTo("Blocked")
+        tap("Blocked")
+        compose.onAllNodesWithText("2 chosen").onFirst().assertExists()
+        shoot("blocked-apps")
+        compose.onAllNodes(isToggleable()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        assertEquals(setOf("com.weather", "com.game"), Store.vault.value.appRoutes.walled)
+        val started = generateSequence { shadowOf(ctx as Application).nextStartedService }.map { it.action }.toList()
+        assertEquals(listOf(TunnelService.ACTION_WALL), started)
+        tap("Weather")
+        tap("Save")
+        assertEquals(listOf("com.game"), Store.vault.value.appRoutes.appsOf(AppRoutes.BLOCK))
     }
 
     @Test fun choosesAnotherConnectionWhileOff() {

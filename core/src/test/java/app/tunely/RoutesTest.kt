@@ -42,6 +42,14 @@ class RoutesTest {
     }
 
     @Test
+    fun blockedAppsAreKeptBlockedOnlyWhenAsked() {
+        val r = AppRoutes(mapOf("game" to AppRoutes.BLOCK, "bank" to AppRoutes.DIRECT, AppRoutes.ANDROID_AUTO to AppRoutes.BLOCK))
+        assertEquals(emptySet<String>(), r.walled)
+        assertEquals(setOf("game"), r.copy(keepBlocked = true).walled)
+        assertEquals(emptySet<String>(), AppRoutes(mapOf("bank" to AppRoutes.DIRECT), keepBlocked = true).walled)
+    }
+
+    @Test
     fun thePlanIsTheChainThenTheLastOneThenTheFirstConnection() {
         assertEquals(emptyList<ChainEntry>(), Vault().plan)
         assertEquals(listOf(ChainEntry("a", true)), v.plan)

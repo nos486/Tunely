@@ -427,7 +427,12 @@ data class AppRoutes(
     val apps: Map<String, String> = emptyMap(),
     /** Apps not listed stay out of the VPN. Only counts once some app has a connection; see [onlyListed]. */
     val othersDirect: Boolean = false,
+    /** Those with [BLOCK] have no internet while nothing is connected either. */
+    val keepBlocked: Boolean = false,
 ) {
+    /** The apps to keep without internet while there is no VPN that does it. */
+    val walled: Set<String> get() = if (keepBlocked) apps.filterValues { it == BLOCK }.keys - ALWAYS_OUTSIDE else emptySet()
+
     /** The connections chosen for at least one app. */
     val connections: List<String> get() = apps.values.filter { it != DIRECT && it != BLOCK && it != SiteRules.VPN }.distinct()
 
@@ -458,7 +463,7 @@ data class AppRoutes(
         /** In [apps]: stays out of the VPN and uses the phone's own internet. */
         const val DIRECT = "direct"
 
-        /** In [apps]: has no internet while the VPN is on. Only on Android. */
+        /** In [apps]: has no internet while the VPN is on, or always with [keepBlocked]. Only on Android. */
         const val BLOCK = "block"
 
         const val ANDROID_AUTO = "com.google.android.projection.gearhead"
