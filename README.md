@@ -179,7 +179,7 @@ A profile holds the way of each app, what all other apps do, and the rules for s
 <summary><b>Connection per app</b></summary>
 <br>
 
-Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's settings under **Apps**. The graph on **Home** shows which way each app goes.
+Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's settings under **Apps**. The graph on **Home** shows which way each app goes, the one used last first. For direct apps, whose traffic Tunely doesn't see, that needs **Usage access**.
 
 - These connections run next to the chain, each connecting directly, and start and stop with the VPN.
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.

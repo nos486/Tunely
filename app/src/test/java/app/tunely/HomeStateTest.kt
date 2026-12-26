@@ -52,6 +52,13 @@ class HomeStateTest {
         assertEquals(listOf(listOf("chat", "video", "maps"), listOf("mail", "work"), listOf("shop", "bank")), lanes.map { it.apps })
     }
 
+    /** Tunely doesn't see the traffic of direct apps, so for them it goes by when they were opened. */
+    @Test fun directAppsAreInTheOrderTheyWereOpened() {
+        val routes = AppRoutes(mapOf("bank" to AppRoutes.DIRECT, "shop" to AppRoutes.DIRECT, "taxi" to AppRoutes.DIRECT))
+        val lanes = lanesOf(vault.copy(appRoutes = routes), listOf("video", "chat"), mapOf("chat" to 9L, "shop" to 5L), mapOf("video" to 50L, "taxi" to 40L, "bank" to 60L), split = true)
+        assertEquals(listOf(listOf("chat", "video"), listOf("bank", "taxi", "shop")), lanes.map { it.apps })
+    }
+
     @Test fun withoutAChoiceAllAppsShareTheVpn() {
         val lanes = lanesOf(vault.copy(siteRules = emptyMap()), listOf("chat"), split = true)
         assertEquals(listOf(LaneKind.VPN to "All apps", LaneKind.DIRECT to "Nothing now"), lanes.map { it.kind to it.who })

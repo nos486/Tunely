@@ -85,6 +85,16 @@ class BrowserPages(ctx: Context) {
         private const val FRESH_MS = 100L
         private const val LOOK_BACK_MS = 60 * 60_000L
 
+        private const val MONTH_MS = 30 * 24 * 3600_000L
+
+        /** When each app was last on the screen, in the last month. Empty without "Usage access". Slow: not on the main thread. */
+        fun opened(ctx: Context): Map<String, Long> {
+            if (!allowed(ctx)) return emptyMap()
+            val now = System.currentTimeMillis()
+            return runCatching { ctx.getSystemService(UsageStatsManager::class.java).queryAndAggregateUsageStats(now - MONTH_MS, now) }
+                .getOrNull().orEmpty().mapValues { it.value.lastTimeVisible }
+        }
+
         /** Whether the user gave Tunely "Usage access". */
         fun allowed(ctx: Context): Boolean = runCatching {
             ctx.getSystemService(AppOpsManager::class.java)
