@@ -23,6 +23,7 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.BindException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -89,7 +90,7 @@ class DnsFront(
 
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
     private val loopback: InetAddress = Socks5Client.LOCALHOST
-    private val server = ServerSocket(listenPort, 128, loopback)
+    private val server = listen(listenPort)
     /** For questions to a DNS server. While it does not answer they pile up, and the newest are dropped: who asked asks again. */
     private val dnsPool = ThreadPoolExecutor(DNS_THREADS, DNS_THREADS, 30, TimeUnit.SECONDS, LinkedBlockingQueue(DNS_WAITING)) { r ->
         Thread(r, "dns-answer").apply { isDaemon = true }
@@ -98,6 +99,21 @@ class DnsFront(
     val port: Int get() = server.localPort
 
     companion object {
+        private const val BIND_MS = 3_000L
+
+        /** One that was closed a moment ago may still hold its [port]: its thread lets go of that by itself. */
+        private fun listen(port: Int): ServerSocket {
+            val end = System.nanoTime() + BIND_MS * 1_000_000
+            while (true) {
+                try {
+                    return ServerSocket(port, 128, loopback)
+                } catch (e: BindException) {
+                    if (port == 0 || System.nanoTime() > end) throw e
+                    Thread.sleep(20)
+                }
+            }
+        }
+
         private const val FOUND_MS = 10 * 60_000L
         private const val FAILED_MS = 5_000L
         private const val LOOKUP_MS = 3_000L

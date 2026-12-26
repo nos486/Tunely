@@ -23,8 +23,7 @@ import java.net.NetworkInterface
 
 /** Runs the connections, as TunnelService does on Android. Everything here happens in order, on [one]. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class Tunnels(private val host: MacHost) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+class Tunnels(private val host: MacHost, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)) {
     private val one = Dispatchers.Default.limitedParallelism(1)
     private val runners = LinkedHashMap<String, TunnelRunner>()
 

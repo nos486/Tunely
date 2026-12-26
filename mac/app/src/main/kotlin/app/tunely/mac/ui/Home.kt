@@ -328,7 +328,7 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
     Panel(modifier) {
         Column {
             Heading("Where traffic goes")
-            Note(if (on) "Click a way to change who takes it" else if (otherVpn) "Now the other VPN decides. Once connected:" else "Now everything goes direct. Once connected:")
+            Note(if (on) "Click a way to change who takes it" else if (otherVpn) "Now the other VPN decides. Once connected:" else "The VPN is off. Once connected:")
         }
         // It draws all the time while it moves, so it stands still in a window that is only left open.
         val moves = seen && LocalWindowInfo.current.isWindowFocused

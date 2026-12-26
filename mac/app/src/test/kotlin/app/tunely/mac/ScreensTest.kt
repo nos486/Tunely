@@ -58,6 +58,8 @@ import app.tunely.ui.Traffic
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import app.tunely.vpn.Requests
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.serialization.json.Json
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertEquals
@@ -123,7 +125,8 @@ class ScreensTest {
         }
         val out = File(System.getProperty("tunely.screens")).apply { mkdirs() }
         Usage.history.value.last.keys.forEach { AppIcons.icon(it) }
-        val tunnels = Tunnels(host)
+        // Only shown: it starts nothing.
+        val tunnels = Tunnels(host, CoroutineScope(Job().apply { cancel() }))
         // With few ways, before there are any rules.
         host.setWholeMac(true)
         Store.setTheme(2)
