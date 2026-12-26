@@ -75,14 +75,17 @@ fun lanesOf(vault: Vault, used: List<String>, last: Map<String, Long> = emptyMap
     fun count(n: Int) = if (n == 1) "1 app" else "$n apps"
 
     val lanes = mutableListOf<Lane>()
+    val othersBlocked = split && vault.appRoutes.othersBlocked
     val rest = used.filter { it !in given && vault.wayOfApp(it) == SiteRules.VPN }
     if (top != null) {
-        val own = appsOf(top.id)
+        val own = appsOf(top.id) + appsOf(SiteRules.VPN)
         val sites = sitesOf(SiteRules.VPN) + sitesOf(top.id)
         lanes += Lane(
             if (vpn) LaneKind.VPN else LaneKind.PROXY, byId[top.id], plan.dropLast(1).map { byId.getValue(it.id).displayName },
             who = when {
                 !vpn -> "Only apps you point at it"
+                // Rules for sites are of no use to an app that is blocked.
+                othersBlocked -> if (own.isEmpty()) "Nothing now" else count(own.size)
                 vault.appRoutes.onlyListed || vault.restDirect -> if (own.isEmpty()) (if (sites.isEmpty()) "Nothing now" else "Only these sites") else count(own.size)
                 given.isEmpty() -> "All apps"
                 else -> "All other apps"
@@ -102,7 +105,7 @@ fun lanesOf(vault: Vault, used: List<String>, last: Map<String, Long> = emptyMap
         LaneKind.DIRECT, null,
         who = when {
             !vpn -> "All apps"
-            vault.appRoutes.onlyListed || vault.restDirect -> "All other apps"
+            !othersBlocked && (vault.appRoutes.onlyListed || vault.restDirect) -> "All other apps"
             direct.isEmpty() && sitesOf(AppRoutes.DIRECT).isEmpty() -> "Nothing now"
             direct.isEmpty() -> "Only these sites"
             else -> count(direct.size)
@@ -111,6 +114,12 @@ fun lanesOf(vault: Vault, used: List<String>, last: Map<String, Long> = emptyMap
         sites = if (vpn) sitesOf(AppRoutes.DIRECT) else emptyList(),
     )
     val blocked = appsOf(AppRoutes.BLOCK)
-    if (vpn && blocked.isNotEmpty()) lanes += Lane(LaneKind.BLOCKED, null, who = count(blocked.size), apps = blocked)
+    val closed = sitesOf(AppRoutes.BLOCK)
+    if (vpn && (othersBlocked || blocked.isNotEmpty() || closed.isNotEmpty())) lanes += Lane(
+        LaneKind.BLOCKED, null,
+        who = if (othersBlocked) (if (given.isEmpty()) "All apps" else "All other apps") else if (blocked.isEmpty()) "Only these sites" else count(blocked.size),
+        apps = blocked + if (othersBlocked) used.filter { it !in given && vault.wayOfApp(it) == AppRoutes.BLOCK } else emptyList(),
+        sites = closed,
+    )
     return lanes.map { lane -> lane.copy(apps = lane.apps.sortedByDescending { last[it] ?: 0 }) }
 }

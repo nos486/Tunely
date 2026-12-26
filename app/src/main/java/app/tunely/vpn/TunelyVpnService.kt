@@ -10,6 +10,7 @@ import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
 import app.tunely.data.LogBus
 import app.tunely.data.Store
+import app.tunely.data.Wall
 import app.tunely.geo.GeoRules
 import app.tunely.geo.IranianApps
 import app.tunely.ui.MainActivity
@@ -35,11 +36,11 @@ class TunelyVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private var tunPort = 0
     /**
-     * A VPN with only the blocked apps in it, up while no connection has the VPN (see [AppRoutes.walled]).
+     * A VPN with only the blocked apps in it, up while no connection has the VPN (see [AppRoutes.wall]).
      * Nobody reads what they send, so it leads nowhere, and costs nothing.
      */
     private var wall: ParcelFileDescriptor? = null
-    private var walled: Set<String> = emptySet()
+    private var walled: Wall? = null
 
     /** One of the two is up. */
     private val holds: Boolean get() = tun != null || wall != null
@@ -99,7 +100,8 @@ class TunelyVpnService : VpnService() {
             // Lets apps that pick the Wi-Fi network themselves use it, which Cast and Quick Share do to
             // reach a device nearby. Android refuses that inside a VPN by default. Apps that don't
             // ask for a network, which is nearly all traffic, still go into the VPN.
-            if (lan) b.allowBypass()
+            // While only some apps have internet, nobody may go around.
+            if (lan && !Store.vault.value.appRoutes.othersBlocked) b.allowBypass()
             chooseApps(b)
             finish(b)
         } catch (e: Exception) {
@@ -119,7 +121,7 @@ class TunelyVpnService : VpnService() {
         val ownDns = Store.effectiveDns().route != DnsRoute.REMOTE
         // The front answers DNS (own DNS) and sends sites where the rules say.
         // It also sends apps to their own connections, and refuses blocked ones, when some were chosen.
-        val routing = AppRouter.supported && Store.vault.value.appRoutes.splits
+        val routing = AppRouter.supported && Store.vault.value.splitsApps
         val useFront = ownDns || Store.vault.value.hasRules || routing
         GeoRules.sync()
         IranianApps.sync()
@@ -162,25 +164,30 @@ class TunelyVpnService : VpnService() {
 
     /** Makes the [wall] what the settings say. False if there is none now. */
     private fun raiseWall(): Boolean {
-        val apps = VpnBridge.walled()
-        if (wall != null && apps == walled) return true
-        val fd = if (apps.isEmpty()) null else try {
+        val wanted = VpnBridge.walled()
+        if (wall != null && wanted == walled) return true
+        val fd = if (wanted == null) null else try {
             val b = Builder().setSession("Blocked apps").setMtu(VpnConfig.MTU).setBlocking(false)
                 .addAddress(VpnConfig.ADDRESS_V4, 32).addRoute("0.0.0.0", 0)
             runCatching { b.addAddress(VpnConfig.ADDRESS_V6, 128).addRoute("::", 0) }
+            if (wanted.allBut) {
+                b.addDisallowedApplication(packageName)
+                wanted.apps.forEach { runCatching { b.addDisallowedApplication(it) } }
+                finish(b)
+            }
             // With none of them installed, an empty list would mean every app.
-            if (apps.count { runCatching { b.addAllowedApplication(it) }.isSuccess } == 0) null else finish(b)
+            else if (wanted.apps.count { runCatching { b.addAllowedApplication(it) }.isSuccess } == 0) null else finish(b)
         } catch (e: Exception) {
             LogBus.w(null, "Blocked apps could not be kept without internet: ${e.message ?: e.javaClass.simpleName}")
             null
         }
         dropWall()
         if (fd == null) {
-            if (apps.isNotEmpty()) VpnBridge.onGone()
+            if (wanted != null) VpnBridge.onGone()
             return false
         }
         wall = fd
-        walled = apps
+        walled = wanted
         VpnBridge.onWall(true)
         return true
     }
@@ -188,7 +195,7 @@ class TunelyVpnService : VpnService() {
     private fun dropWall() {
         runCatching { wall?.close() }
         wall = null
-        walled = emptySet()
+        walled = null
         VpnBridge.onWall(false)
     }
 

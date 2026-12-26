@@ -48,10 +48,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.tunely.data.RouteProfile
 import app.tunely.data.SiteRules
 import app.tunely.data.Usage
 import app.tunely.data.UsageHistory
 import app.tunely.data.Used
+import app.tunely.data.Vault
 import app.tunely.ssh.formatBytes
 import app.tunely.geo.IranianApps
 import app.tunely.vpn.AppMeter
@@ -62,6 +64,7 @@ import kotlinx.coroutines.withContext
 private const val DIRECT_TITLE = "Direct, without VPN"
 private const val BLOCK_TITLE = "Blocked apps"
 private const val MAX_BEFORE = 30
+private const val PLAY_SERVICES = "com.google.android.gms"
 
 private const val DAYS_LIVE = 0
 
@@ -70,7 +73,7 @@ private val SPANS = listOf("Live" to DAYS_LIVE, "Today" to 1, "7 days" to 7, "30
 
 /** What every app uses, now and before, and which way it goes. A tap on one opens what can be chosen for it. */
 @Composable
-fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) -> Unit, onPickApps: (String) -> Unit) {
+fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) -> Unit, onPickApps: (String) -> Unit, onNewProfile: () -> Unit) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
     val history by Usage.history.collectAsState()
@@ -99,7 +102,7 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
     val live = days == DAYS_LIVE
     val top = vault.plan.lastOrNull()?.id
     fun wayOf(app: String) = vault.wayOfApp(app).let { if (it == top) SiteRules.VPN else it }
-    val ways = listOf(SiteRules.VPN, AppRoutes.DIRECT) + (if (AppRoutes.BLOCK in vault.appRoutes.apps.values) listOf(AppRoutes.BLOCK) else emptyList()) +
+    val ways = listOf(SiteRules.VPN, AppRoutes.DIRECT) + (if (AppRoutes.BLOCK in vault.appRoutes.apps.values || vault.appRoutes.othersBlocked) listOf(AppRoutes.BLOCK) else emptyList()) +
         vault.appRoutes.connections.filter { it != top }
     val only = way?.takeIf { it in ways }
     fun fits(app: String) = (only == null || wayOf(app) == only) &&
@@ -114,7 +117,8 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TabTopBar("Apps", "Tap an app to choose its connection") {
+            TabTopBar("Apps", "Tap one to choose its way") {
+                ProfileButton(onNewProfile)
                 if (history.days.isNotEmpty()) IconAction(TnIcons.Trash, "Clear history", { clearing = true })
             }
         },
@@ -150,18 +154,7 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
                     }
                 }
             }
-            // Means nothing until some app has a connection.
-            if (AppRouter.supported && vault.appRoutes.connections.isNotEmpty()) item(key = "rest") {
-                Panel(Modifier.padding(top = Ds.gapXl)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("All other apps", fontWeight = FontWeight.Medium, fontSize = Ds.textName)
-                            Muted("The ones you chose nothing for")
-                        }
-                        Segmented(listOf("VPN", "Direct"), if (vault.appRoutes.onlyListed) 1 else 0, { Store.setOthersDirect(it == 1) }, Modifier.width(150.dp))
-                    }
-                }
-            }
+            if (AppRouter.supported) item(key = "rest") { Others(vault, Modifier.padding(top = Ds.gapXl)) { onPickApps(SiteRules.VPN) } }
 
             if (live && counting && used.isEmpty() && only == null && query.isBlank()) item(key = "quiet") { Muted("No app uses the internet now", Modifier.padding(start = 4.dp, top = 14.dp)) }
             if (!live && used.isEmpty() && only == null && query.isBlank()) item(key = "none") {
@@ -198,6 +191,31 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
         },
         dismissButton = { GhostButton(onClick = { clearing = false }) { Text("Cancel") } },
     )
+}
+
+/** What apps do that nothing was chosen for. */
+@Composable
+private fun Others(vault: Vault, modifier: Modifier, onChoose: () -> Unit) {
+    val ways = listOf(SiteRules.VPN, AppRoutes.DIRECT, AppRoutes.BLOCK)
+    val routes = vault.appRoutes
+    Panel(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("All other apps", fontWeight = FontWeight.Medium, fontSize = Ds.textName)
+                Muted(
+                    when {
+                        routes.othersBlocked -> "Only apps you choose have internet"
+                        routes.onlyListed -> "Only apps you choose use the VPN"
+                        routes.othersDirect -> "Choose who uses the VPN. Until then all apps do"
+                        else -> "The ones you chose nothing for"
+                    },
+                )
+            }
+            if (routes.others != SiteRules.VPN) TonalButton(onClick = onChoose) { Text("Choose") }
+        }
+        Segmented(listOf("VPN", "Direct", "Blocked"), ways.indexOf(routes.others), { Store.setOthers(ways[it]) })
+        if (routes.othersBlocked) KeepBlocked()
+    }
 }
 
 /** The Iranian ones of [apps]; empty until they are known. */
@@ -268,16 +286,20 @@ private fun Numbers(used: Used, per: String = "") {
     }
 }
 
-/** Tick the apps that use [target] (a connection's id, [AppRoutes.DIRECT] or [AppRoutes.BLOCK]). Nothing changes until Save. */
+/**
+ * Tick the apps that use [target] (a connection's id, [AppRoutes.DIRECT], [AppRoutes.BLOCK] or
+ * [SiteRules.VPN]). Nothing changes until Save. With [make], that is when this new profile is made, with these apps.
+ */
 @Composable
-fun PickAppsScreen(target: String, onBack: () -> Unit) {
+fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
-    val routes = vault.appRoutes
+    val routes = make?.appRoutes ?: vault.appRoutes
+    val vpn = target == SiteRules.VPN
     val direct = target == AppRoutes.DIRECT
     val block = target == AppRoutes.BLOCK
     val profile = vault.profiles.firstOrNull { it.id == target }
-    if (!direct && !block && profile == null) {
+    if (!direct && !block && !vpn && profile == null) {
         LaunchedEffect(Unit) { onBack() }
         return
     }
@@ -287,7 +309,7 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val apps by produceState<List<AppInfo>?>(null) {
         // The ones already chosen come first, and stay there while ticks change.
-        val known = routes.apps.keys + Usage.history.value.last.keys.filterNot(::isNoApp)
+        val known = routes.apps.keys + Usage.history.value.last.keys.filterNot(::isNoApp) + if (vpn) listOf(PLAY_SERVICES) else emptyList()
         value = withContext(Dispatchers.IO) { InstalledApps.list(ctx, known).sortedBy { it.pkg !in before } }
     }
     val iranian = if (direct) rememberIranian(apps) else emptySet()
@@ -299,7 +321,8 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
     fun save() {
         val installed = apps ?: return
         val pick = installed.map { it.pkg }.filter { it in chosen }
-        if (pick.toSet() != before) Store.setApps(target, pick)
+        if (make != null) switchProfile { Store.addRoutes(make.copy(appRoutes = routes.assign(target, pick))) }
+        else if (pick.toSet() != before) Store.setApps(target, pick)
         // They were at the top of this list, so the user has decided about them.
         if (iranian.isNotEmpty()) Store.answerDirect(iranian, yes = false)
         onBack()
@@ -308,8 +331,8 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(if (direct) DIRECT_TITLE else if (block) BLOCK_TITLE else "Apps for ${profile?.displayName}", onBack) {
-                PrimaryButton(onClick = { save() }, enabled = apps != null && (direct || AppRouter.supported)) { Text("Save") }
+            BackTopBar(if (direct) DIRECT_TITLE else if (block) BLOCK_TITLE else if (vpn) (if (routes.othersBlocked) "Apps with internet" else "Apps that use the VPN") else "Apps for ${profile?.displayName}", onBack) {
+                PrimaryButton(onClick = { save() }, enabled = apps != null && (direct || AppRouter.supported) && (make == null || chosen.isNotEmpty())) { Text(if (make == null) "Save" else "Create") }
             }
         },
     ) { pad ->
@@ -328,9 +351,10 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
                     )
                 }
                 if (block && AppRouter.supported) Panel { KeepBlocked() }
+                if (vpn && routes.othersBlocked) Note("All others are blocked. If an app's notifications stay away, tick Google Play services too: it brings them.", Tone.Neutral)
                 val count = apps.orEmpty().count { it.pkg in chosen }
                 Caption(
-                    if (count == 0) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet" else "use this connection")
+                    if (count == 0) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet" else if (vpn) "use the VPN" else "use this connection")
                     else "$count chosen",
                     Modifier.padding(start = 4.dp),
                 )
@@ -342,7 +366,7 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
             ) {
                 items(shown, key = { it.pkg }) { app ->
                     val other = routes.apps[app.pkg]?.takeIf { it != target }?.let { t ->
-                        if (t == AppRoutes.BLOCK) "Blocked" else if (t == AppRoutes.DIRECT) "Goes direct" else "Uses ${targetName(t, vault)}"
+                        if (t == AppRoutes.BLOCK) "Blocked" else if (t == SiteRules.VPN) "Uses the VPN" else if (t == AppRoutes.DIRECT) "Goes direct" else "Uses ${targetName(t, vault)}"
                     } ?: "Goes direct".takeIf { !direct && app.pkg !in routes.apps && app.pkg in routes.outside(vault.bypassLan) }
                     AppChoice(app, on = app.pkg in chosen, other = other) {
                         chosen = if (app.pkg in chosen) chosen - app.pkg else chosen + app.pkg
@@ -411,7 +435,7 @@ fun appsFreedNote(id: String): String {
     val rules = if (id in Store.vault.value.ruleConnections) " Its rules for sites are removed, and lists of your own that use it are switched off." else ""
     return rules + when (n) {
         0 -> ""
-        1 -> " The app that uses it goes back to the VPN's connection."
-        else -> " The $n apps that use it go back to the VPN's connection."
+        1 -> " The app that uses it does what all other apps do."
+        else -> " The $n apps that use it do what all other apps do."
     }
 }

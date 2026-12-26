@@ -141,7 +141,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd app/build/screens && tar cf /tmp/s.tar *iranian*
+          cd app/build/screens && tar cf /tmp/s.tar *profile* home-dark.png apps-light.png rules-light.png
           jq -Rs '{content: ., encoding: "base64"}' <(base64 -w0 /tmp/s.tar) > /tmp/blob.json
           echo "::notice title=Pictures::$(gh api "repos/$GITHUB_REPOSITORY/git/blobs" --input /tmp/blob.json --jq .sha)"
 

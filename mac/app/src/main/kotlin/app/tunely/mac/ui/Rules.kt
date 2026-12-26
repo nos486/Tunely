@@ -57,6 +57,7 @@ private fun title(key: String): String = if (SiteRules.isCountry(key)) "${ExitIp
 
 private fun targetName(target: String, vault: Vault): String = when (target) {
     AppRoutes.DIRECT -> "Direct"
+    AppRoutes.BLOCK -> "Blocked"
     SiteRules.VPN -> "Through the VPN"
     else -> vault.profiles.firstOrNull { it.id == target }?.displayName ?: "Deleted connection"
 }
@@ -67,6 +68,7 @@ private fun targets(vault: Vault, own: Boolean): List<Profile> = vault.shownProf
 private fun targetChoices(vault: Vault, own: Boolean, chosen: String?, onChoose: (String) -> Unit): List<MenuChoice?> = listOf(
     MenuChoice("Direct", "Not through the VPN", chosen = chosen == AppRoutes.DIRECT) { onChoose(AppRoutes.DIRECT) },
     MenuChoice("Through the VPN", "The connection with this Mac's traffic", chosen = chosen == SiteRules.VPN) { onChoose(SiteRules.VPN) },
+    MenuChoice("Blocked", "Goes nowhere while the VPN is on", chosen = chosen == AppRoutes.BLOCK) { onChoose(AppRoutes.BLOCK) },
     null,
 ) + targets(vault, own).map { p -> MenuChoice(p.displayName, "Runs next to the VPN for this", chosen = chosen == p.id) { onChoose(p.id) } }
 
@@ -116,6 +118,20 @@ fun RulesPage(host: MacHost, actions: Actions) {
         }.toTypedArray())
 
         Caption("Apps")
+        Panel {
+            val routes = vault.appRoutes
+            Setting(
+                "All other apps",
+                when {
+                    routes.othersBlocked -> "Only apps in this list have internet"
+                    routes.onlyListed -> "Only apps in this list use the VPN"
+                    routes.othersDirect -> "Add an app that uses the VPN. Until then all apps do"
+                    else -> "Apps that are not in this list"
+                },
+            ) {
+                Choice(listOf(SiteRules.VPN to "VPN", AppRoutes.DIRECT to "Direct", AppRoutes.BLOCK to "Blocked"), routes.others) { actions.save { Store.setOthers(it) } }
+            }
+        }
         val apps = vault.appRoutes.apps.toList().sortedBy { MacApps.name(it.first).lowercase() }
         if (apps.isEmpty()) Panel(onClick = { addingApp = true }) {
             Text("Add an app", fontWeight = FontWeight.Medium, color = accent)
@@ -130,7 +146,7 @@ fun RulesPage(host: MacHost, actions: Actions) {
                 }
             }
         }.toTypedArray())
-        if (apps.isNotEmpty() && !whole) Note("Rules for apps only work while this Mac's traffic goes through the VPN. Choose that in Settings.", Status.Warn)
+        if ((apps.isNotEmpty() || vault.appRoutes.others != SiteRules.VPN) && !whole) Note("Rules for apps only work while this Mac's traffic goes through the VPN. Choose that in Settings.", Status.Warn)
         if (apps.any { MacApps.name(it.first) == "Safari" }) Note("macOS loads Safari's pages together with those that other apps show, so this rule holds for some of them too.")
 
         Caption("Services and countries")
@@ -155,7 +171,7 @@ fun RulesPage(host: MacHost, actions: Actions) {
         if (vault.effectiveDns.route == DnsRoute.REMOTE && vault.rules.keys.any { SiteRules.isCountry(it) && it != SiteRules.IRAN }) {
             Note("With DNS at the other end, sites of a country under names like .com are missed. Choose DNS servers of your own on the DNS page to catch them.")
         }
-        Note("If two rules match, your own lists win, then the app's, then services, then countries. An app that goes direct does so for everything. Of two lists, the narrower range or the longer name wins. A connection chosen for a rule runs next to the VPN, and if it is down, its traffic is blocked rather than sent another way.")
+        Note("If two rules match, your own lists win, then the app's, then services, then countries. An app that goes direct or is blocked is so for everything. Of two lists, the narrower range or the longer name wins. A connection chosen for a rule runs next to the VPN, and if it is down, its traffic is blocked rather than sent another way.")
     }
     if (addingApp) AppSheet(vault, actions) { addingApp = false }
     if (adding) AddSheet(vault, { adding = false }) { key, target ->
@@ -249,7 +265,7 @@ private fun summary(st: GeoStatus?): String = when {
 
 @Composable
 private fun Target(vault: Vault, own: Boolean, chosen: String, dim: Boolean = false, onChoose: (String) -> Unit) {
-    val color: Color = if (dim) muted else if (chosen == AppRoutes.DIRECT) Status.Good else accent
+    val color: Color = if (dim) muted else if (chosen == AppRoutes.DIRECT) Status.Good else if (chosen == AppRoutes.BLOCK) Status.Bad else accent
     MenuOf({ targetChoices(vault, own, chosen, onChoose) }) { open -> Action(targetName(chosen, vault) + "  ▾", color = color, onClick = open) }
 }
 
@@ -289,6 +305,7 @@ fun OwnListPage(id: String?, actions: Actions) {
         Panel {
             Option("Through the VPN", "The connection with this Mac's traffic", target == SiteRules.VPN) { target = SiteRules.VPN }
             Option("Direct", "Around the VPN, over this Mac's own network", target == AppRoutes.DIRECT) { target = AppRoutes.DIRECT }
+            Option("Blocked", "Nobody gets there while the VPN is on", target == AppRoutes.BLOCK) { target = AppRoutes.BLOCK }
             targets(vault, own = true).forEach { p -> Option("Through ${p.displayName}", "${p.address}. Runs next to the VPN for this", target == p.id) { target = p.id } }
         }
     }

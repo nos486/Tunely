@@ -10,6 +10,7 @@ import android.os.Looper
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
+import app.tunely.data.Wall
 import app.tunely.service.Notifier
 import app.tunely.ssh.LocalSocksServer
 import com.jcraft.jsch.Session
@@ -115,8 +116,8 @@ object VpnBridge {
         }
     }
 
-    /** The apps to keep without internet while no connection has the VPN. */
-    fun walled(): Set<String> = if (AppRouter.supported && !_state.value.takenAway) Store.vault.value.appRoutes.walled else emptySet()
+    /** Whom to keep without internet while no connection has the VPN. */
+    fun walled(): Wall? = if (AppRouter.supported && !_state.value.takenAway) Store.vault.value.appRoutes.wall else null
 
     /**
      * Raises, changes or drops the VPN that only keeps blocked apps without internet. True if it is
@@ -124,7 +125,7 @@ object VpnBridge {
      */
     fun syncWall(ctx: Context, asked: Boolean = false): Boolean {
         if (asked) _state.update { it.copy(takenAway = false) }
-        if (!ours && walled().isNotEmpty()) {
+        if (!ours && walled() != null) {
             // To prepare is to take the VPN from the app that has it, if the user ever allowed Tunely to.
             if (!asked && othersVpn(ctx)) _state.update { it.copy(takenAway = true) }
             else if (VpnService.prepare(ctx) != null) {
@@ -132,7 +133,7 @@ object VpnBridge {
                 return false
             } else ours = true
         }
-        val wanted = walled().isNotEmpty()
+        val wanted = walled() != null
         if (!wanted) {
             if (_state.value.walled) service?.syncWall()
         } else try {

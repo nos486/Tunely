@@ -151,13 +151,27 @@ For example: SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2R
 
 | | Default | What it does |
 | --- | --- | --- |
+| **Profiles** | One | Named sets of the choices below for apps, sites and addresses, with a switch at the top of the app |
 | **Connection per app** | Off until you choose an app | Chosen apps use a connection of their own, go direct, or have no internet. Android 10 or newer |
-| **Rules** | Iran goes direct | IP ranges and sites that you list, sites of a country, or a service such as Google or Instagram, go direct or through a connection of their own |
+| **Rules** | Iran goes direct | IP ranges and sites that you list, sites of a country, or a service such as Google or Instagram, go direct, through a connection of their own, or nowhere |
 | **Data usage** | On | Which apps use the internet now, and what each used today and in the last 7 or 30 days. In the Apps tab. Android 10 or newer |
 | **Everything without a rule** | Uses the VPN | Or goes direct, so that only what you list uses the VPN |
 | **Local network direct** | On | Devices at home are reached directly, never through the chain |
 | **DNS server** | Far end of the chain | Or your own servers, over plain DNS, DoH or DoT |
 | **IPv6** | Off | Servers are reached over IPv4, and apps are told at once to use IPv4 |
+
+<details>
+<summary><b>Profiles</b></summary>
+<br>
+
+A profile holds the way of each app, what all other apps do, and the rules for sites and addresses. For example, one for work and one where only a single app has internet. The switch is at the top of **Home**, **Apps** and **Rules** on Android, and at the top of the sidebar on the Mac.
+
+- What you change is saved in the profile in use. A running VPN follows a switch by itself.
+- A new one starts empty, as a copy of the one in use, or with only the apps you choose: either only they have internet, or only they use the VPN.
+- **All other apps** can use the VPN, go direct or be blocked. While they are blocked, Android's own parts still have internet, because they look up names for every app. Google Play services doesn't, so choose it as well if notifications stay away.
+- Connections, the chain, DNS and the other settings are the same in all profiles.
+
+</details>
 
 <details>
 <summary><b>Connection per app</b></summary>
@@ -178,7 +192,7 @@ Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's 
 <summary><b>Rules</b></summary>
 <br>
 
-In the **Rules** tab, add a list of your own, with IP addresses, ranges such as `10.20.0.0/16` and sites such as `company.com`, or pick a country or a service. Then choose where it goes while the VPN is on: **direct**, the **VPN connection**, or **a connection of its own**. The one rule there from the start sends Iran direct; change it or remove it like any other.
+In the **Rules** tab, add a list of your own, with IP addresses, ranges such as `10.20.0.0/16` and sites such as `company.com`, or pick a country or a service. Then choose where it goes while the VPN is on: **direct**, the **VPN connection**, **a connection of its own**, or nowhere (**blocked**). The one rule there from the start sends Iran direct; change it or remove it like any other.
 
 - A rule's connection starts and stops with the VPN and runs next to the chain, connecting directly. If it is down, its sites are refused rather than sent another way.
 - If two rules match, your own lists win over the others, and in them the narrowest range or longest name. A service wins over a country, and the narrower service wins (YouTube over Google).

@@ -41,7 +41,7 @@ class BootReceiver : BroadcastReceiver() {
 
 /** Without a connection to start, blocked apps may have to stay without internet all the same. Another VPN app is left alone. */
 fun keepBlocked(ctx: Context) {
-    if (TunnelService.running || !AppRouter.supported || Store.vault.value.appRoutes.walled.isEmpty() || VpnBridge.othersVpn(ctx)) return
+    if (TunnelService.running || !AppRouter.supported || Store.vault.value.appRoutes.wall == null || VpnBridge.othersVpn(ctx)) return
     try {
         TunnelService.syncWall(ctx, asked = false)
     } catch (e: Exception) {
