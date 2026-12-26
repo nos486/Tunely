@@ -419,6 +419,27 @@ data class Vault(
         )
     }
 
+    /**
+     * With [entries] as the way of the device's traffic, each through the one before it. What runs on the
+     * same way already goes on; what was only there for the old way is gone.
+     */
+    fun withPlan(entries: List<ChainEntry>): Vault {
+        val ids = runnable(entries).map { it.id }
+        if (ids.isEmpty()) return this
+        var v = withoutVpn(keep = ids.toSet())
+        ids.forEachIndexed { i, id -> if (id in v.running && v.pathOf(id) != ids.take(i + 1)) v = v.without(id) }
+        ids.dropLast(1).forEachIndexed { i, id -> if (id !in v.running) v = v.withProxy(id, if (i == 0) "" else ids[i - 1]) ?: return this }
+        return v.withVpn(ids.last(), ids.dropLast(1).lastOrNull().orEmpty()) ?: this
+    }
+
+    /** Without the connection that has the device's traffic, and without those that only it went through, but for [keep]. */
+    fun withoutVpn(keep: Set<String> = emptySet()): Vault {
+        val top = chain.lastOrNull()?.takeIf { it.vpn } ?: return this
+        return chain.dropLast(1).asReversed().fold(without(top.id).settled()) { v, e ->
+            if (e.id in keep || v.proxies.any { it.via == e.id }) v else v.without(e.id)
+        }
+    }
+
     /** When nothing in the chain has the device's traffic any more, what is left of it are proxies. */
     fun settled(): Vault {
         if (chain.isEmpty() || chain.last().vpn) return this

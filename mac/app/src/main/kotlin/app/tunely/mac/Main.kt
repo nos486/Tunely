@@ -21,6 +21,7 @@ import app.tunely.data.Store
 import app.tunely.data.Usage
 import app.tunely.mac.ui.App
 import app.tunely.mac.ui.TunnelIcon
+import app.tunely.mac.ui.planTo
 import app.tunely.mac.ui.runnable
 import app.tunely.mac.ui.vpnEntry
 import app.tunely.service.Phase
@@ -108,10 +109,7 @@ fun main(args: Array<String>) {
                 val others = vault.shownProfiles.filter { it.id !in vault.running && runnable(it, host) }.take(25)
                 if (others.isNotEmpty()) Menu(if (top == null) "Connect to" else "Switch to") {
                     others.forEach { p ->
-                        Item(p.displayName) {
-                            top?.let { tunnels.stop(it.id) }
-                            tunnels.start(p, system = true)
-                        }
+                        Item(p.displayName) { tunnels.run(vault.planTo(p)) }
                     }
                 }
                 Separator()
@@ -119,7 +117,7 @@ fun main(args: Array<String>) {
                 Item("Quit Tunely", onClick = ::exitApplication)
             },
         )
-        val frame = rememberWindowState(width = 980.dp, height = 700.dp)
+        val frame = rememberWindowState(width = 1040.dp, height = 760.dp)
         LaunchedEffect(open, frame.isMinimized) { Attention.watch(open && !frame.isMinimized) }
         // Closing the window leaves the connections running, as usual on a Mac.
         Window(

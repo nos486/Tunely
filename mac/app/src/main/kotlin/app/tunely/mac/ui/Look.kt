@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -375,20 +376,22 @@ fun Setting(title: String, text: String = "", color: Color = muted, end: @Compos
     }
 }
 
-/** One of several things to choose from, with a line about each. */
+/** One of several things to choose from, with a line about each. With an [icon], the mark is at the end. */
 @Composable
-fun Option(title: String, text: String, on: Boolean, onClick: () -> Unit) {
+fun Option(title: String, text: String, on: Boolean, icon: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(if (on) accent.copy(alpha = 0.09f) else inset).border(1.dp, if (on) accent.copy(alpha = 0.4f) else Color.Transparent, shape)
             .clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(16.dp).border(1.5.dp, if (on) accent else muted.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) { if (on) Dot(accent) }
+        val mark = @Composable { Box(Modifier.size(16.dp).border(1.5.dp, if (on) accent else muted.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) { if (on) Dot(accent) } }
+        if (icon != null) icon() else mark()
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium)
             if (text.isNotEmpty()) Note(text)
         }
+        if (icon != null) mark()
     }
 }
 
@@ -410,6 +413,22 @@ fun SheetCard(title: String, buttons: @Composable RowScope.() -> Unit, content: 
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = buttons)
         }
+    }
+}
+
+/** In [Rows], leads to another page. */
+@Composable
+fun Lead(icon: ImageVector, title: String, text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, Modifier.size(18.dp), tint = accent)
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (text.isNotEmpty()) Note(text, lines = 1)
+        }
+        Icon(TnIcons.ChevronDown, null, Modifier.size(16.dp).rotate(-90f), tint = muted)
     }
 }
 

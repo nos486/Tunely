@@ -1,5 +1,6 @@
 package app.tunely.mac
 
+import app.tunely.data.ChainEntry
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
@@ -74,6 +75,26 @@ class Tunnels(private val host: MacHost) {
             }
             else -> LogBus.w(p, if (system) "Not started: another connection has this Mac's traffic. Stop it first" else "Not started: it runs already, or what it should go through does not")
         }
+        sync()
+    }
+
+    /** Sends this Mac's traffic through [plan], one connection through the other. */
+    fun run(plan: List<ChainEntry>) = act {
+        val bad = plan.mapNotNull { Store.profile(it.id) }.firstOrNull { !supported(it) || it.isKeyhan && plan.size > 1 }
+        if (bad != null) LogBus.w(bad, if (bad.isKeyhan) "Not started: Keyhan connects directly" else UNSUPPORTED)
+        else {
+            gaveUp -= plan.map { it.id }.toSet()
+            Store.runPlan(plan).forEach { id ->
+                runners.remove(id)?.stop()
+                if (id !in Store.vault.value.running) ports.remove(id)
+            }
+        }
+        sync()
+    }
+
+    /** This Mac's traffic goes out directly again. The connections that only it needed stop. */
+    fun disconnect() = act {
+        Store.stopVpn().forEach { id -> if (id !in Store.vault.value.running) LogBus.i(Store.profile(id), "Stopped") }
         sync()
     }
 

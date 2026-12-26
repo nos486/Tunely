@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 
@@ -35,7 +36,7 @@ fun <T> List<T>.moved(from: Int, to: Int): List<T> = toMutableList().apply { add
  * [onOrder] is told once the row is let go.
  */
 @Composable
-fun <T> Reorderable(items: List<T>, id: (T) -> String, name: (T) -> String, onOrder: (List<T>) -> Unit, row: @Composable (index: Int, item: T, handle: @Composable () -> Unit) -> Unit) {
+fun <T> Reorderable(items: List<T>, id: (T) -> String, name: (T) -> String, onOrder: (List<T>) -> Unit, handleSize: Dp = 38.dp, row: @Composable (index: Int, item: T, handle: @Composable () -> Unit) -> Unit) {
     var list by remember(items) { mutableStateOf(items) }
     var held by remember(items) { mutableStateOf<String?>(null) }
     var shift by remember(items) { mutableFloatStateOf(0f) }
@@ -54,7 +55,7 @@ fun <T> Reorderable(items: List<T>, id: (T) -> String, name: (T) -> String, onOr
                 ) {
                     row(index, item) {
                         Box(
-                            Modifier.size(Ds.control)
+                            Modifier.size(handleSize)
                                 .semantics {
                                     contentDescription = "Move ${name(item)}"
                                     customActions = listOfNotNull(

@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -18,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,11 +31,8 @@ import app.tunely.data.RouteProfile
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.geo.GeoRules
-import app.tunely.mac.MacApps
 import app.tunely.mac.MacHost
 import app.tunely.ui.TnIcons
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Does [change], which puts another routing profile to use, and gets the lists that its rules need. */
 private fun Actions.switchProfile(change: () -> Unit) {
@@ -138,36 +132,11 @@ internal fun NewProfile(host: MacHost, actions: Actions) {
             Option("Copy of ${current.name}", current.summary, start == Start.COPY) { start = Start.COPY }
         }
         if (some && !whole) Note("This only works while all of this Mac's traffic goes through the VPN. Choose that in Settings.", Status.Warn)
-        Note("It is used at once. Then choose more for it on the Rules page.")
+        Note("It is used at once. Then choose more for it on the Apps and Rules pages.")
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
         if (picking) Action("Back") { picking = false } else Action("Cancel") { actions.newProfile = false }
         if (some && !picking) Action("Choose apps", strong = true) { picking = true }
         else Action("Create", strong = true, enabled = !some || picked.isNotEmpty()) { create() }
     }
-}
-
-@Composable
-private fun PickApps(what: String, picked: Set<String>, onPick: (Set<String>) -> Unit) {
-    var search by remember { mutableStateOf("") }
-    val all by produceState<List<String>?>(null) { value = withContext(Dispatchers.IO) { runCatching { MacApps.installed() }.getOrDefault(emptyList()) } }
-    val found = all.orEmpty().filter { MacApps.name(it).contains(search.trim(), ignoreCase = true) }
-    Note(what)
-    Field("", search, { search = it }, Modifier.fillMaxWidth(), hint = "Search", icon = TnIcons.Search)
-    LazyColumn(Modifier.fillMaxWidth().height(300.dp)) {
-        if (found.isEmpty()) item { Note(if (all == null) "Looking for apps…" else "Nothing found") }
-        items(found, key = { it }) { app ->
-            val on = app in picked
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (on) accent.copy(alpha = 0.09f) else inset.copy(alpha = 0f))
-                    .clickable(role = Role.Checkbox) { onPick(if (on) picked - app else picked + app) }.padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                AppIcon(app)
-                Text(MacApps.name(app), Modifier.weight(1f), fontWeight = if (on) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (on) Icon(TnIcons.Check, null, Modifier.size(16.dp), tint = accent)
-            }
-        }
-    }
-    Note(if (picked.isEmpty()) "Nothing chosen yet" else "${picked.size} chosen")
 }

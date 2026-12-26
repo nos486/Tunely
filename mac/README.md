@@ -15,7 +15,9 @@ For Macs with Apple silicon, macOS 13 or newer.
 - Any number of proxies run next to each other and next to the VPN, each connecting directly. If something runs already, Tunely asks whether the next one goes directly or through it, so connections can still be stacked. Keyhan always goes directly.
 - V2Ray subscriptions, and the Android app's rules: IP ranges and sites of your own, countries and services go through the VPN, through a connection of their own or direct. **Everything without a rule** can go direct too.
 - Rules for apps: each through a connection of its own, through the VPN or direct. They need the VPN, not the proxy settings.
-- **Data usage**: which apps use the internet now, and what each used by day. The counters are macOS's own, read with its `nettop` while this Mac's traffic goes through a connection. What an app sends on the local network is in them too.
+- **The same five pages as on Android**: Home, Connections, Apps, Rules and Settings. Home has the button and the graph **Where traffic goes**: every way that traffic takes, with the apps that take it, live. A click on a way changes who takes it.
+- **Order**: on the Connections page, the connections that the traffic goes through one after another. Drag them, add one or take one out.
+- **Apps**: which apps use the internet now, and what each used by day. The counters are macOS's own, read with its `nettop` while this Mac's traffic goes through a connection. What an app sends on the local network is in them too.
 - SSH with keys, port forwards and jump hosts.
 - DNS at the far end, or your own servers over plain DNS, DoH or DoT.
 - The address that sites see, the traffic, and a log for each connection.

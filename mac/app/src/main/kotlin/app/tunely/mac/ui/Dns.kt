@@ -72,7 +72,7 @@ fun DnsPage(actions: Actions) {
     var saved by remember { mutableStateOf(Store.vault.value.dns) }
     val draft = remember { DnsDraft(saved) }
     val changed = draft.value != saved
-    PageFrame("DNS", "Who looks up the names of sites while this Mac is connected", actions = {
+    PageFrame("DNS", "Who looks up the names of sites while this Mac is connected", onBack = actions::back, actions = {
         if (changed) {
             Action("Undo") {
                 draft.route = saved.route
@@ -152,7 +152,7 @@ class OwnDns(p: Profile) {
     var on by mutableStateOf(p.dns != null)
     val draft = DnsDraft(p.dns ?: Store.vault.value.dns)
 
-    /** Null for those of the DNS page. */
+    /** Null for those in Settings. */
     fun checked(onProblem: (String) -> Unit): DnsSettings? {
         if (!on) return null
         draft.problem?.let(onProblem)
@@ -162,6 +162,17 @@ class OwnDns(p: Profile) {
 
 @Composable
 fun OwnDnsPanel(own: OwnDns) {
-    Panel { Toggle("DNS settings of its own", "While it has this Mac's traffic, instead of those on the DNS page", own.on) { own.on = it } }
+    Panel { Toggle("DNS settings of its own", "While it has this Mac's traffic, instead of those in Settings", own.on) { own.on = it } }
     if (own.on) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { DnsForm(own.draft) }
+}
+
+/** For the line that leads to the page. */
+internal fun dnsSummary(d: DnsSettings): String {
+    val way = when (d.route) {
+        DnsRoute.REMOTE -> return "Names are looked up at the far end"
+        DnsRoute.TUNNEL -> "through the connection"
+        DnsRoute.FIRST_HOP -> "through the first connection"
+        DnsRoute.DIRECT -> "direct, outside the VPN"
+    }
+    return d.servers.firstOrNull().orEmpty() + (if (d.servers.size > 1) " +${d.servers.size - 1}" else "") + ", $way"
 }

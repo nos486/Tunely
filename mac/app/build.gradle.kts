@@ -103,7 +103,11 @@ dependencies {
     testImplementation(libs.junit)
 }
 
+// For the icons of apps (AppIcons.kt).
+val macIcons = "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED"
+
 tasks.test {
+    if (mac) jvmArgs(macIcons)
     dependsOn(xray, netstack)
     // The saved data is one for a whole program, so each test class gets its own.
     forkEvery = 1
@@ -120,7 +124,7 @@ tasks.test {
 
 compose.desktop.application {
     mainClass = "app.tunely.mac.MainKt"
-    jvmArgs("-Dtunely.version=$appVersion")
+    jvmArgs("-Dtunely.version=$appVersion", macIcons)
     nativeDistributions {
         packageName = "Tunely"
         // The packager refuses 0.x for a Mac. The real one is put in below.

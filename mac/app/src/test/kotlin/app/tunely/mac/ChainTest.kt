@@ -2,6 +2,7 @@ package app.tunely.mac
 
 import app.tunely.Attention
 import app.tunely.Host
+import app.tunely.data.ChainEntry
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
@@ -151,6 +152,22 @@ class ChainTest {
         waitFor("all stopped again") { clients() == 2L && systemPort == 0 }
         tunnels.resume()
         waitFor("A is back") { host.route.value.ownerId == a.id }
+
+        // The order of the connections can be changed while they run.
+        fun up(vararg ps: Profile) = host.route.value.ownerId == ps.last().id && ps.all { TunnelHub.get(it.id)?.phase == Phase.CONNECTED }
+        tunnels.run(listOf(ChainEntry(a.id), ChainEntry(b.id, vpn = true)))
+        waitFor("B through A") { up(a, b) }
+        logs.forEach { it.writeText("") }
+        assertTrue(hello(systemPort))
+        assertTrue(logs[0].readText(), ":${ports[1]}" in logs[0].readText())
+        tunnels.run(listOf(ChainEntry(b.id), ChainEntry(a.id, vpn = true)))
+        waitFor("A through B") { up(b, a) }
+        logs.forEach { it.writeText("") }
+        assertTrue(hello(systemPort))
+        assertTrue(logs[1].readText(), ":${ports[0]}" in logs[1].readText())
+        tunnels.disconnect()
+        waitFor("both stopped") { clients() == 2L && systemPort == 0 }
+        assertEquals(listOf(b.id, a.id), Store.vault.value.plan.map { it.id })
         tunnels.stopAll()
         waitFor("all stopped at last") { clients() == 2L }
 
