@@ -63,13 +63,6 @@ jobs:
             fi
           done
           [ $good -gt 0 ]
-      # TEMPORARY, removed before the merge
-      - name: Pictures
-        if: always() && github.event_name == 'pull_request'
-        run: |
-          for f in mac/app/build/screens/profile-new.png mac/app/build/screens/profile-rules.png; do
-            echo "PIC $(basename $f)"; base64 < $f | fold -w 4000; echo; echo "END"
-          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

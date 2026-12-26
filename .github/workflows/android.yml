@@ -135,16 +135,6 @@ jobs:
 
           Installed copies update themselves from Settings > Updates."
 
-      # TEMPORARY, removed before the merge
-      - name: Pictures
-        if: always() && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd app/build/screens && tar cf /tmp/s.tar *profile* home-dark.png apps-light.png rules-light.png
-          jq -Rs '{content: ., encoding: "base64"}' <(base64 -w0 /tmp/s.tar) > /tmp/blob.json
-          echo "::notice title=Pictures::$(gh api "repos/$GITHUB_REPOSITORY/git/blobs" --input /tmp/blob.json --jq .sha)"
-
       - name: Keep the test APK
         if: github.event_name == 'workflow_dispatch' && env.TUNELY_TAG == ''
         uses: actions/upload-artifact@v4
