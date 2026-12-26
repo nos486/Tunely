@@ -4,7 +4,24 @@ import java.io.File
 
 /** The apps on this Mac, for rules about them. An app is known by its path, such as /Applications/Safari.app. */
 object MacApps {
-    fun name(app: String): String = app.trimEnd('/').substringAfterLast('/').removeSuffix(".app")
+    fun name(app: String): String = app.trimEnd('/').substringAfterLast('/').removeSuffix(".app").let { file ->
+        // Helpers in the background often have only an identifier: the maker and the product say more.
+        val parts = file.split('.')
+        if (parts.size < 3 || parts[0] !in DOMAINS || app.endsWith(".app")) file
+        else parts.subList(1, 3).joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) }
+    }
+
+    private val DOMAINS = setOf("com", "org", "net", "io", "de", "co", "us", "ch", "app", "dev", "me")
+
+    /**
+     * What has the icon for [app]: an extension of macOS, such as a VPN's, is known by the app that brought it.
+     * Null for a program with only an identifier, which Finder takes for a document. Reads folders.
+     */
+    fun face(app: String): String? {
+        val extension = app.substringBefore(".systemextension/", "").substringAfterLast('/')
+        if (extension.isNotEmpty()) return installed().firstOrNull { File(it, "Contents/Library/SystemExtensions/$extension.systemextension").exists() }
+        return app.takeIf { it.endsWith(".app") || name(it) == it.substringAfterLast('/') }
+    }
 
     /**
      * The programs that belong to [app], in the words of Xray's rules: a folder with a / at the end, or

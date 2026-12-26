@@ -15,7 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tunely.Attention
@@ -89,6 +91,7 @@ import app.tunely.ui.Traffic
 import app.tunely.ui.lanesOf
 import kotlinx.coroutines.delay
 import java.time.LocalDate
+import kotlin.math.abs
 
 /** Can [p] run in this build? */
 fun runnable(p: Profile, host: MacHost) = Tunnels.supported(p) && (!p.isKeyhan || host.hasKeyhan)
@@ -123,7 +126,9 @@ fun HomePage(host: MacHost, actions: Actions) {
     if (seen) LaunchedEffect(Unit) { Usage.watch() }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp).padding(top = 34.dp, bottom = 28.dp),
+        // In a very wide window it stays in the middle: lines longer than this are hard to follow.
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 1_320.dp).fillMaxWidth()
+            .padding(horizontal = 28.dp).padding(top = 34.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (p == null) {
@@ -135,27 +140,62 @@ fun HomePage(host: MacHost, actions: Actions) {
         OtherVpnNote({ otherVpn = it }) { actions.run(order) }
         val status = statuses[p.id]
         val speeds = if (on) Traffic.of(p.id) else emptyList()
-        @Composable fun Down(modifier: Modifier) = SpeedCard("Download", TnIcons.ArrowDown, speeds.map { it.down }, status?.received ?: 0, on, MaterialTheme.colorScheme.secondary, modifier)
-        @Composable fun Up(modifier: Modifier) = SpeedCard("Upload", TnIcons.ArrowUp, speeds.map { it.up }, status?.sent ?: 0, on, Palette.Upload, modifier)
-        BoxWithConstraints {
-            if (maxWidth >= 640.dp) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.width(292.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Hero(p, order, host, actions)
-                    Down(Modifier)
-                    Up(Modifier)
-                }
-                GraphCard(order, host, actions, otherVpn, Modifier.weight(1f))
-            } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Hero(p, order, host, actions)
-                GraphCard(order, host, actions, otherVpn, Modifier)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Down(Modifier.weight(1f))
-                    Up(Modifier.weight(1f))
-                }
-            }
+        Top {
+            Hero(p, order, host, actions)
+            GraphCard(order, host, actions, otherVpn, Modifier)
+            SpeedCard("Download", TnIcons.ArrowDown, speeds.map { it.down }, status?.received ?: 0, on, MaterialTheme.colorScheme.secondary, Modifier)
+            SpeedCard("Upload", TnIcons.ArrowUp, speeds.map { it.up }, status?.sent ?: 0, on, Palette.Upload, Modifier)
         }
         TopApps(actions)
         Proxies(host, actions)
+    }
+}
+
+/**
+ * Places the button, the graph, and the two speeds. Side by side, both columns end at the same line: the speeds
+ * go over the graph, or under the button when the graph is the taller one, whichever leaves less to fill up.
+ */
+@Composable
+private fun Top(content: @Composable () -> Unit) = Layout(content) { (hero, graph, down, up), constraints ->
+    val gap = 12.dp.roundToPx()
+    val width = constraints.maxWidth
+    fun half(all: Int) = (all - gap) / 2
+    if (width < 640.dp.roundToPx()) {
+        val a = hero.measure(Constraints.fixedWidth(width))
+        val g = graph.measure(Constraints.fixed(width, graph.maxIntrinsicHeight(width)))
+        val d = down.measure(Constraints.fixedWidth(half(width)))
+        val u = up.measure(Constraints.fixedWidth(half(width)))
+        layout(width, a.height + g.height + maxOf(d.height, u.height) + 2 * gap) {
+            a.place(0, 0)
+            g.place(0, a.height + gap)
+            d.place(0, a.height + g.height + 2 * gap)
+            u.place(width - u.width, a.height + g.height + 2 * gap)
+        }
+    } else {
+        val left = (width * 3 / 10).coerceIn(292.dp.roundToPx(), 380.dp.roundToPx())
+        val right = width - left - gap
+        val h = hero.maxIntrinsicHeight(left)
+        val g = graph.maxIntrinsicHeight(right)
+        val speed = maxOf(down.maxIntrinsicHeight(half(right)), up.maxIntrinsicHeight(half(right)))
+        val under = 2 * (speed + gap)
+        val over = abs(h - (speed + gap + g)) <= abs(h + under - g)
+        val height = if (over) maxOf(h, speed + gap + g) else maxOf(h + under, g)
+        val speeds = Constraints.fixed(if (over) half(right) else left, speed)
+        val a = hero.measure(Constraints.fixed(left, if (over) height else height - under))
+        val b = graph.measure(Constraints.fixed(right, if (over) height - speed - gap else height))
+        val d = down.measure(speeds)
+        val u = up.measure(speeds)
+        layout(width, height) {
+            a.place(0, 0)
+            b.place(left + gap, height - b.height)
+            if (over) {
+                d.place(left + gap, 0)
+                u.place(width - u.width, 0)
+            } else {
+                d.place(0, a.height + gap)
+                u.place(0, height - u.height)
+            }
+        }
     }
 }
 
@@ -190,7 +230,7 @@ private fun Hero(p: Profile, order: List<ChainEntry>, host: MacHost, actions: Ac
         Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
             .background(Brush.radialGradient(listOf(glow, Color.Transparent), center = Offset.Unspecified, radius = 900f)).border(1.dp, hairline, shape)
             .padding(horizontal = 16.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
         PowerButton(state.mood, state.color, if (on) "Disconnect" else "Connect") { if (on) actions.tunnels.disconnect() else actions.run(order) }
         Text(
@@ -273,8 +313,10 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
         }
         // It draws all the time while it moves, so it stands still in a window that is only left open.
         val moves = seen && LocalWindowInfo.current.isWindowFocused
-        RouteGraph(lanes, statuses, on = on && route.ownerId == vault.vpnEntry?.id, TnIcons.Laptop, "This Mac", rate = ::rate, moves = moves) { lane, look, place ->
-            LaneCard(lane, look, statuses[lane.profile?.id].takeIf { lane.profile?.id in vault.running || on }, vault.exitIps[lane.profile?.id], place) { open(lane) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            RouteGraph(lanes, statuses, on = on && route.ownerId == vault.vpnEntry?.id, TnIcons.Laptop, "This Mac", rate = ::rate, moves = moves) { lane, look, place ->
+                LaneCard(lane, look, statuses[lane.profile?.id].takeIf { lane.profile?.id in vault.running || on }, vault.exitIps[lane.profile?.id], place) { open(lane) }
+            }
         }
     }
 }
@@ -316,7 +358,7 @@ private fun LaneCard(lane: Lane, look: LaneLook, st: TunnelStatus?, exit: ExitIp
             }
             if (speed != null) Text(formatBytes(speed) + "/s", fontFamily = Mono, fontSize = 11.5.sp, color = look.color, maxLines = 1)
         }
-        if (lane.apps.isNotEmpty()) AppIconStack(lane.apps, max = 8, size = 24.dp)
+        if (lane.apps.isNotEmpty()) AppIconStack(lane.apps, max = 16, size = 24.dp)
         if (lane.sites.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(TnIcons.Route, "Sites", Modifier.size(13.dp), tint = muted)
             Note(lane.sites.joinToString(", "), lines = 1)

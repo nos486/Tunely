@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -93,11 +92,6 @@ class ScreensTest {
         host.vpnUp(list[1], 52012)
         LogBus.ok(list[1], "Tunnel up, 0 of 0 forwards ready")
         Store.putExitIp(list[1], ExitIp("198.51.100.24", "DE", System.currentTimeMillis()))
-        Store.setRule("s-youtube", list[0].id)
-        Store.putOwnRule(OwnRule(name = "Office network", sites = listOf("10.20.0.0/16", "company.com"), target = list[0].id))
-        Store.putOwnRule(OwnRule(sites = listOf("bank.example"), target = AppRoutes.DIRECT))
-        Store.setApp("/Applications/Google Chrome.app", list[0].id)
-        Store.setApp("/Applications/Steam.app", AppRoutes.DIRECT)
         for (i in 0..59) Traffic.sample(
             TunnelHub.status.value.mapValues { (_, s) -> s.copy(sent = s.sent + i * i * 900L, received = s.received + (i * 80_000L) + (i % 9) * (i % 7) * 60_000L) },
             now = System.currentTimeMillis() - (60 - i) * 1000,
@@ -118,9 +112,20 @@ class ScreensTest {
             }.toComposeImageBitmap()
         }
         val out = File(System.getProperty("tunely.screens")).apply { mkdirs() }
-        Store.setApp("/Applications/Weather.app", AppRoutes.BLOCK)
-        (Usage.history.value.last.keys + Store.vault.value.appRoutes.apps.keys).forEach { AppIcons.icon(it) }
+        Usage.history.value.last.keys.forEach { AppIcons.icon(it) }
         val tunnels = Tunnels(host)
+        // With few ways, before there are any rules.
+        host.setWholeMac(true)
+        Store.setTheme(2)
+        for (width in listOf(820, 1240, 1800)) draw(File(out, "home-few-$width.png"), 1000, width) { App(host, tunnels) }
+        host.setWholeMac(false)
+        Store.setRule("s-youtube", list[0].id)
+        Store.putOwnRule(OwnRule(name = "Office network", sites = listOf("10.20.0.0/16", "company.com"), target = list[0].id))
+        Store.putOwnRule(OwnRule(sites = listOf("bank.example"), target = AppRoutes.DIRECT))
+        Store.setApp("/Applications/Google Chrome.app", list[0].id)
+        Store.setApp("/Applications/Steam.app", AppRoutes.DIRECT)
+        Store.setApp("/Applications/Weather.app", AppRoutes.BLOCK)
+        Store.vault.value.appRoutes.apps.keys.forEach { AppIcons.icon(it) }
         for (mode in 1..2) {
             Store.setTheme(mode)
             for (page in Page.entries) {
@@ -134,7 +139,7 @@ class ScreensTest {
             Store.setTheme(mode)
             draw(File(out, "home-whole-$mode.png"), 1000) { App(host, tunnels) }
         }
-        draw(File(out, "home-narrow.png"), 1200) { Box(Modifier.width(820.dp)) { App(host, tunnels) } }
+        for (width in listOf(820, 1240, 1800)) draw(File(out, "home-many-$width.png"), 1000, width) { App(host, tunnels) }
         draw(File(out, "app-sheet.png"), 900) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("Telegram", {}) { AppSheetContent("/Applications/Telegram.app", host, Actions(tunnels)) } } } }
         draw(File(out, "pick-apps.png")) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("Direct, without VPN", {}) { PickApps("They go around the VPN.", setOf("/Applications/Steam.app")) {} } } } }
         Store.setTheme(1)
@@ -191,11 +196,13 @@ class ScreensTest {
 
     /** In the thread that also draws the real window: Compose is not made for two. */
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun draw(to: File, height: Int = 760, content: @Composable () -> Unit): ByteArray {
+    private fun draw(to: File, height: Int = 760, width: Int = 1040, content: @Composable () -> Unit): ByteArray {
         lateinit var png: ByteArray
         SwingUtilities.invokeAndWait {
-            val scene = ImageComposeScene(1040, height, Density(1f)) { content() }
+            val scene = ImageComposeScene(width, height, Density(1f)) { content() }
             scene.render(0)
+            // What is laid out by the size that something got takes another.
+            scene.render(1_000_000_000)
             png = scene.render(2_000_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes
             scene.close()
         }

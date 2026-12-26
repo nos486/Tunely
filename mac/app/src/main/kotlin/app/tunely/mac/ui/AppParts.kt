@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -31,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,12 +80,20 @@ private fun AppImage(image: ImageBitmap?, size: Dp) {
     }
 }
 
-/** The icons of [apps], at most [max], then how many more there are. */
+/** The icons of [apps], as many as there is room for and at most [max], then how many more there are. */
 @Composable
 fun AppIconStack(apps: List<String>, max: Int, size: Dp) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        apps.take(max).forEach { AppIcon(it, size) }
-        if (apps.size > max) Note("+${apps.size - max}")
+    var width by remember { mutableIntStateOf(0) }
+    val room = with(LocalDensity.current) {
+        val one = (size + 4.dp).toPx()
+        // The number at the end takes about one and a half of them.
+        val all = ((width + 4.dp.toPx()) / one).toInt()
+        if (all >= apps.size) all else (all - 1.5f).toInt()
+    }
+    val shown = if (width == 0) minOf(max, 6) else room.coerceIn(1, max)
+    Row(Modifier.fillMaxWidth().onSizeChanged { width = it.width }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        apps.take(shown).forEach { AppIcon(it, size) }
+        if (apps.size > shown) Note("+${apps.size - shown}", lines = 1)
     }
 }
 
