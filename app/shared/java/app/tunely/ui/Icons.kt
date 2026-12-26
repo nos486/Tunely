@@ -70,6 +70,13 @@ object TnIcons {
         }
     }
 
+    /** Reports: bars of different heights over a line. */
+    val Chart by lazy {
+        icon("chart") {
+            line(4f, 19.5f, 20f, 19.5f); line(7f, 15.5f, 7f, 11f); line(12f, 15.5f, 12f, 4.5f); line(17f, 15.5f, 17f, 8f)
+        }
+    }
+
     /** Export: an arrow out of a tray. */
     val Export by lazy {
         icon("export") {

@@ -96,9 +96,9 @@ class MainActivity : ComponentActivity() {
 /** The parts of the app, in the bar at the bottom. */
 enum class Tab(val title: String, val icon: ImageVector) {
     HOME("Home", TnIcons.Home),
-    CONNECTIONS("Connections", TnIcons.Servers),
-    APPS("Apps", TnIcons.Apps),
-    RULES("Rules", TnIcons.Route),
+    VPN("VPN", TnIcons.Servers),
+    FIREWALL("Firewall", TnIcons.Shield),
+    REPORTS("Reports", TnIcons.Chart),
     SETTINGS("Settings", TnIcons.Settings),
 }
 
@@ -125,11 +125,9 @@ sealed interface Screen {
     data class Subscription(val id: String) : Screen
     /** Keyhan Enterprise VPN: its licence file, password and connection. */
     data object Keyhan : Screen
-    /** What holds while Tunely is on, with a VPN connection or without. */
-    data object Firewall : Screen
     data object Ads : Screen
-    /** Where [app], or every app, connects to. */
-    data class Requests(val app: String?) : Screen
+    /** Where [app] connects to. */
+    data class Requests(val app: String) : Screen
     /** Choose an app to look at its requests. */
     data object PickRequests : Screen
 }
@@ -137,6 +135,8 @@ sealed interface Screen {
 @Composable
 fun AppRoot(start: Tab = Tab.HOME) {
     var tab by rememberSaveable { mutableStateOf(start) }
+    /** The part of the Firewall tab that is open. */
+    var part by rememberSaveable { mutableStateOf(FirewallPart.OVERVIEW) }
     val stack = remember { mutableStateListOf<Screen>() }
     val kept = rememberSaveableStateHolder()
     /** The app whose connection is being chosen. */
@@ -151,6 +151,8 @@ fun AppRoot(start: Tab = Tab.HOME) {
     }
     val go: (Screen) -> Unit = { stack.add(it) }
     val back: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    /** Opens a routing profile, or with null makes one. */
+    val onProfile: (String?) -> Unit = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) }
     val show: (Tab) -> Unit = {
         stack.clear()
         tab = it
@@ -178,16 +180,27 @@ fun AppRoot(start: Tab = Tab.HOME) {
                 when (tab) {
                     Tab.HOME -> HomeScreen(
                         onDetails = { go(Screen.Detail(it)) }, onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) }, onSites = { go(Screen.Sites(it)) },
-                        onConnections = { show(Tab.CONNECTIONS) }, onApps = { show(Tab.APPS) }, onSettings = { show(Tab.SETTINGS) }, onLogs = { go(Screen.Logs) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) },
-                        onFirewall = { go(Screen.Firewall) },
+                        onConnections = { show(Tab.VPN) }, onApps = { show(Tab.REPORTS) }, onSettings = { show(Tab.SETTINGS) }, onLogs = { go(Screen.Logs) }, onProfile = onProfile,
+                        onFirewall = {
+                            part = FirewallPart.OVERVIEW
+                            show(Tab.FIREWALL)
+                        },
                     )
-                    Tab.CONNECTIONS -> ConnectionsScreen(
+                    Tab.VPN -> ConnectionsScreen(
                         onDetails = { go(Screen.Detail(it)) }, onAdd = { go(Screen.Edit(null, it)) },
                         onSubscription = { go(Screen.Subscription(it)) }, onAddSubscription = { addingSub = true }, onKeyhan = { go(Screen.Keyhan) },
                     )
-                    Tab.APPS -> AppsScreen(onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) })
-                    Tab.RULES -> RulesScreen(onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) }, onOwn = { go(Screen.OwnRule(it)) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) })
-                    Tab.SETTINGS -> SettingsScreen(onDns = { go(Screen.Dns) }, onAds = { go(Screen.Ads) }, onLogs = { go(Screen.Logs) }, onKeyhan = { go(Screen.Keyhan) })
+                    Tab.FIREWALL -> FirewallScreen(
+                        part, { part = it },
+                        FirewallLinks(
+                            onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) },
+                            onAddRule = { go(Screen.AddRule) }, onRule = { go(Screen.Rule(it)) }, onOwnRule = { go(Screen.OwnRule(it)) },
+                            onRequests = { go(Screen.Requests(it)) }, onPickRequests = { go(Screen.PickRequests) },
+                            onAds = { go(Screen.Ads) }, onDns = { go(Screen.Dns) }, onProfile = onProfile,
+                        ),
+                    )
+                    Tab.REPORTS -> ReportsScreen(onApp = { app = it }, onLogs = { go(Screen.Logs) })
+                    Tab.SETTINGS -> SettingsScreen(onKeyhan = { go(Screen.Keyhan) })
                 }
             }
         }
@@ -234,7 +247,7 @@ private fun Page(s: Screen, stack: MutableList<Screen>, go: (Screen) -> Unit, ba
                 else -> EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
             }
         }
-        is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onUsage = { show(Tab.APPS) }, onEdit = {
+        is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onUsage = { show(Tab.REPORTS) }, onEdit = {
             val editor = if (Store.profile(s.id)?.isKeyhan == true) Screen.Keyhan else Screen.Edit(s.id)
             if (before() == editor) back() else go(editor)
         })
@@ -258,7 +271,6 @@ private fun Page(s: Screen, stack: MutableList<Screen>, go: (Screen) -> Unit, ba
         is Screen.OwnRule -> OwnRuleScreen(id = s.id, onBack = back)
         is Screen.Rule -> RuleScreen(key = s.key, onBack = back, onDns = { go(Screen.Dns) })
         is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
-        Screen.Firewall -> FirewallScreen(onBack = back, onPickApps = { go(Screen.PickApps(it)) }, onRequests = { go(Screen.Requests(null)) }, onAds = { go(Screen.Ads) })
         is Screen.Requests -> RequestsScreen(app = s.app, onBack = back, onApp = { go(Screen.Requests(it)) }, onPick = { go(Screen.PickRequests) })
         // Its place is taken by the app's page.
         Screen.PickRequests -> PickRequestsScreen(onBack = back, onPick = { stack[stack.lastIndex] = Screen.Requests(it) })

@@ -27,16 +27,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,16 +77,15 @@ fun HomeHeader(
     onVpn: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val power = rememberPower()
-    var ending by remember { mutableStateOf(false) }
+    val switch = rememberFirewallSwitch(vault)
     val connected = vault.chain.isNotEmpty()
     val broken = firewallProblem(vault) != null
     Panel(padding = PaddingValues(0.dp), spacing = 0.dp) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 6.dp, vertical = 6.dp)) {
             SwitchTile(
                 "Firewall", TnIcons.Shield, if (broken) Mood.BAD else if (vault.on) Mood.ON else Mood.OFF, if (broken) StatusColors.Bad else StatusColors.Good,
-                if (broken) "Not working" else if (vault.on) "On" else "Off", "", if (vault.on) "Turn the firewall off" else "Turn the firewall on", Modifier.weight(1f),
-            ) { if (vault.on && connected) ending = true else power(!vault.on) }
+                if (broken) "Not working" else if (vault.on) "On" else "Off", "", if (vault.on) "Turn the firewall off" else "Turn the firewall on", Modifier.weight(1f), switch,
+            )
             Box(Modifier.padding(vertical = 14.dp).width(1.dp).fillMaxHeight().background(hairline))
             SwitchTile(
                 if (vault.plan.lastOrNull()?.vpn == false) "Proxy" else "VPN", TnIcons.Power, state.mood, state.color,
@@ -118,7 +113,7 @@ fun HomeHeader(
         }
         Line()
         if (p != null) HeaderRow({ Badge(p, vault.exitIps[p.id], 28.dp) }, p.displayName, p.address, 0f, "Choose another", onChoose)
-        else HeaderRow({ Icon(TnIcons.Servers, null, Modifier.size(20.dp), tint = cs.primary) }, "Add your first connection", "A V2Ray link, an OpenVPN or WireGuard file, or a server to sign in to", -90f, "Go to Connections", onAdd)
+        else HeaderRow({ Icon(TnIcons.Servers, null, Modifier.size(20.dp), tint = cs.primary) }, "Add your first connection", "A V2Ray link, an OpenVPN or WireGuard file, or a server to sign in to", -90f, "Go to VPN", onAdd)
         Line()
         val sum = vault.appRoutes.firewallSummary
         HeaderRow(
@@ -132,20 +127,6 @@ fun HomeHeader(
             -90f, "Open the firewall", onFirewall,
         )
     }
-
-    if (ending) AlertDialog(
-        onDismissRequest = { ending = false },
-        properties = SafeDialog,
-        title = { Text("Turn off the VPN too?") },
-        text = { Text("The VPN runs behind the firewall, so without the firewall it ends as well. To end only the VPN, use its own button.") },
-        confirmButton = {
-            GhostButton(onClick = {
-                ending = false
-                power(false)
-            }) { Text("Turn off both", color = StatusColors.Bad) }
-        },
-        dismissButton = { GhostButton(onClick = { ending = false }) { Text("Cancel") } },
-    )
 }
 
 /** While the VPN is off: that it still is there for the apps that may use nothing else. */
