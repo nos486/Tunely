@@ -426,9 +426,18 @@ data class Vault(
 
     /** The apps among [known] that go through the VPN's own connection: when [allUseVpn] nearly all, otherwise those sent there. */
     fun vpnApps(known: Collection<String>): Set<String> {
-        val ways = setOf(SiteRules.VPN, plan.lastOrNull()?.id)
+        val ways = waysOf(SiteRules.VPN)
         return known.filterTo(LinkedHashSet()) { (if (allUseVpn) wayOfApp(it) else appRoutes.apps[it]) in ways }
     }
+
+    /** What [target] stands for: itself, and for the VPN also the connection that has it. */
+    private fun waysOf(target: String): Set<String?> = if (target == SiteRules.VPN) setOf(target, plan.lastOrNull()?.id) else setOf(target)
+
+    /** The user's own lists of sites that go [target]: a connection's id, or what [AppRoutes] and [SiteRules] have for it. */
+    fun ownRulesTo(target: String): List<OwnRule> = waysOf(target).let { ways -> ownRules.filter { it.on && it.target in ways } }
+
+    /** The countries and services whose sites go [target]. */
+    fun rulesTo(target: String): List<String> = waysOf(target).let { ways -> rules.filterValues { it in ways }.keys.toList() }
 
     /** Puts the apps [on] into the VPN and takes [off] out of it. What was chosen for all others stays as it is. */
     fun withVpnApps(on: Collection<String>, off: Collection<String>): Vault {

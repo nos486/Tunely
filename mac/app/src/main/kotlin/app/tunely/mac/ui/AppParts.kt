@@ -221,9 +221,23 @@ internal fun WayIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, colo
 internal fun PickAppsSheet(target: String, actions: Actions, onClose: () -> Unit) {
     val vault by Store.vault.collectAsState()
     val routes = vault.appRoutes
-    val before = remember(target) { routes.appsOf(target).toSet() }
-    var picked by remember(target) { mutableStateOf(before) }
+    val vpn = target == SiteRules.VPN
+    /** All apps are in the VPN, and one that is not ticked goes around it. Otherwise only those sent there are. */
+    val everyone = vpn && vault.allUseVpn
+    val known = remember(target) { routes.apps.keys + Usage.history.value.last.keys }
+    val all = rememberApps(known)
+    val before = remember(target, all) { if (vpn) vault.vpnApps((known + all.orEmpty()).filterNot(::isNoApp)) else routes.appsOf(target).toSet() }
+    /** Null as long as nothing was changed. */
+    var ticks by remember(target) { mutableStateOf<Set<String>?>(null) }
+    val picked = ticks ?: before
     val name = vault.profiles.firstOrNull { it.id == target }?.displayName
+    val uses = if (vpn) vault.plan.lastOrNull()?.id else target
+    val connection = vault.profiles.firstOrNull { it.id == uses }
+    val sites = vault.ownRulesTo(target).map { it.displayName } + vault.rulesTo(target).map { SiteRules.name(it).substringBefore(':') }
+    fun save() {
+        if (picked == before) return
+        actions.save { if (vpn) Store.setVpnApps(picked - before, before - picked) else Store.setApps(target, picked) }
+    }
     val title = when (target) {
         AppRoutes.DIRECT -> "Direct, without VPN"
         AppRoutes.BLOCK -> "Blocked apps"
@@ -233,17 +247,28 @@ internal fun PickAppsSheet(target: String, actions: Actions, onClose: () -> Unit
     val what = when (target) {
         AppRoutes.DIRECT -> "They go around the VPN, over this Mac's own internet."
         AppRoutes.BLOCK -> "They have no internet while the VPN is on."
-        SiteRules.VPN -> if (routes.othersBlocked) "They use the VPN. All others are blocked." else "They use the VPN's connection, whatever all other apps do."
+        SiteRules.VPN -> if (routes.othersBlocked) "They use the VPN. All others are blocked." else if (everyone) "They use the VPN, and so do new ones. One that isn't ticked goes around it." else "They use the VPN's connection, whatever all other apps do."
         else -> "They always use this connection while the VPN is on."
     }
-    Sheet(title, onClose, {
+    // A click beside the sheet closes it, but not when that would lose what was ticked.
+    Sheet(title, { if (picked == before) onClose() }, {
         Action("Cancel", onClick = onClose)
         Action("Save", strong = true, enabled = picked != before) {
-            actions.save { Store.setApps(target, picked) }
+            save()
             onClose()
         }
     }) {
-        PickApps(what, picked, first = before) { picked = it }
+        // What was ticked is saved before the way to another page.
+        if (connection != null) Lead(TnIcons.Servers, connection.displayName, "Connection status and settings") {
+            save()
+            onClose()
+            actions.open(Over.Details(connection.id))
+        }
+        if (sites.isNotEmpty()) Lead(TnIcons.Route, "Sites that go this way too", sites.joinToString(", ")) {
+            save()
+            actions.go(Page.RULES)
+        }
+        PickApps(what, picked, first = before) { ticks = it }
     }
 }
 
