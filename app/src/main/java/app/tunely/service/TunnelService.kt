@@ -136,7 +136,7 @@ class TunnelService : Service() {
             VpnBridge.state.map { it.takenAway }.distinctUntilChanged().drop(1).collect { main.post { stopIfIdle() } }
         }
         scope.launch {
-            Store.vault.map { it.on }.distinctUntilChanged().drop(1).collect { main.post { if (running && !stopIfIdle()) updateNotification() } }
+            Store.vault.map { it.on to it.keepVpn }.distinctUntilChanged().drop(1).collect { main.post { if (running && !stopIfIdle()) updateNotification() } }
         }
         scope.launch {
             // Apps or sites were given to other connections: start or stop those, then rebuild the VPN, which
@@ -144,7 +144,10 @@ class TunnelService : Service() {
             Store.vault.map { it.appRoutes to it.routing }.distinctUntilChanged().drop(1).collect {
                 main.post {
                     if (stopIfIdle()) return@post
-                    if (runners.isEmpty()) return@post updateNotification()
+                    if (runners.isEmpty()) {
+                        VpnBridge.reloadDns()
+                        return@post updateNotification()
+                    }
                     gaveUp.clear()
                     syncRunners()
                     VpnBridge.reloadDns()
@@ -413,16 +416,16 @@ class TunnelService : Service() {
         val active = Store.chain.mapNotNull { Store.profile(it.id) }
         val up = active.count { statuses[it.id]?.phase == Phase.CONNECTED }
 
-        val guard = Store.vault.value.takeIf { active.isEmpty() && AppRouter.supported && it.guards }?.appRoutes
+        val guard = Store.vault.value.takeIf { active.isEmpty() && AppRouter.supported && it.stays }?.appRoutes
 
         val title = when {
-            guard != null -> "Firewall is on"
+            guard != null -> if (guard.guards) "Firewall is on" else "Tunely is on"
             active.isEmpty() -> "Tunely"
             active.size == 1 -> active[0].displayName
             else -> "Chain: $up of ${active.size} up"
         }
         val text = when {
-            guard != null -> guard.firewallSummary + " · VPN not connected"
+            guard != null -> listOf(guard.firewallSummary, "No connection").filter { it.isNotEmpty() }.joinToString(" · ")
             active.isEmpty() -> "VPN not connected"
             active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
                 if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""

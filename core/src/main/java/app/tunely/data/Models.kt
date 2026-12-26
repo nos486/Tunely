@@ -286,6 +286,11 @@ data class Vault(
     val keyhanOn: Boolean = false,
     /** Android: whether Tunely is on, as last chosen. Null until it was; read [on] instead. */
     val power: Boolean? = null,
+    /**
+     * Android: its VPN stays up for as long as Tunely is on, whether or not a connection has it. Without one,
+     * Tunely sends everything on directly, and on the way to one, nothing goes out.
+     */
+    val keepVpn: Boolean = false,
 ) {
     /**
      * Tunely is on: its firewall holds ([AppRoutes.blocked] and [AppRoutes.kept]), whether or not a
@@ -295,6 +300,9 @@ data class Vault(
 
     /** The firewall has something to do, now or once the phone is on another network. */
     val guards: Boolean get() = on && appRoutes.guards
+
+    /** Something has to be there while Tunely is on, without a connection too. */
+    val stays: Boolean get() = guards || on && keepVpn
 
     /** See [AppRoutes.wall]. */
     fun wall(current: NetPin): Wall? = if (on) appRoutes.wall(current) else null

@@ -56,7 +56,7 @@ private fun firewallProblem(vault: Vault): String? {
     val vpn by VpnBridge.state.collectAsState()
     var late by remember { mutableStateOf(false) }
     val carried = vault.chain.lastOrNull()?.vpn == true
-    val missing = AppRouter.supported && vault.guards && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.wall(Net.current) != null)
+    val missing = AppRouter.supported && vault.stays && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.keepVpn || vault.wall(Net.current) != null)
     LaunchedEffect(missing) {
         late = false
         // It takes a moment to start.
@@ -152,6 +152,14 @@ fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit) {
             }
             Group("Wi-Fi only", "Never uses your mobile data. No internet without Wi-Fi.", routes.pinned.filterValues { it == NetPin.WIFI }.keys, onClick = { onPickApps(targetOf(NetPin.WIFI)) })
             Group("Mobile data only", "Goes over mobile data even while the phone is on Wi-Fi. No internet without it.", routes.pinned.filterValues { it == NetPin.MOBILE }.keys, onClick = { onPickApps(targetOf(NetPin.MOBILE)) })
+            Panel {
+                ListRow(
+                    "Keep Android's VPN up",
+                    "It stays up for as long as Tunely is on, and connecting, switching or disconnecting doesn't touch it. " +
+                        "Nothing goes out while a connection is starting. Without one, apps use the phone's own internet through Tunely, which takes more battery.",
+                    trailing = { Toggle(vault.keepVpn, Store::setKeepVpn, Modifier.semantics { contentDescription = "Keep Android's VPN up" }) },
+                )
+            }
             Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Muted("Battery: blocking and \"Wi-Fi only\" cost practically nothing. On Wi-Fi, mobile data is switched on while a \"Mobile data only\" app uses the internet, and that takes some.")
                 Muted("Android shows the VPN key while the firewall has something to stop, also without a VPN connection.")

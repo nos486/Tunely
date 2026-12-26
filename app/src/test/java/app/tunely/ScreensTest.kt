@@ -484,6 +484,8 @@ class ScreensTest {
         tap("Save")
         assertEquals(mapOf("com.maps" to NetPin.MOBILE, "com.video" to NetPin.WIFI), Store.vault.value.appRoutes.pinned)
         assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data", Store.vault.value.appRoutes.firewallSummary)
+        tap("Keep Android's VPN up")
+        assertEquals(true, Store.vault.value.keepVpn)
         shoot("firewall")
         tap("Block all other apps")
         assertEquals(true, Store.vault.value.appRoutes.othersBlocked)
@@ -493,6 +495,7 @@ class ScreensTest {
         tap("Tunely on or off")
         assertEquals(false, Store.vault.value.on)
         assertEquals(emptyList<ChainEntry>(), Store.bootChain())
+        assertEquals(false, Store.vault.value.stays)
         shoot("home-tunely-off")
     }
 

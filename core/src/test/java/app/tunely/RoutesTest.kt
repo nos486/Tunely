@@ -59,6 +59,10 @@ class RoutesTest {
         assertTrue(Vault(appRoutes = r.copy(keepBlocked = true)).guards)
         assertFalse(Vault(appRoutes = r.copy(keepBlocked = true), power = false).guards)
         assertFalse(Vault(appRoutes = AppRoutes(mapOf("bank" to AppRoutes.DIRECT)), power = true).guards)
+        // The VPN can be there without anything to stop, but never while Tunely is off.
+        assertTrue(Vault(power = true, keepVpn = true).stays)
+        assertFalse(Vault(power = true).stays)
+        assertFalse(Vault(power = false, keepVpn = true).stays)
     }
 
     @Test
