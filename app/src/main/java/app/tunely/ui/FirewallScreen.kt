@@ -51,7 +51,7 @@ internal fun firewallProblem(vault: Vault): String? {
     val vpn by VpnBridge.state.collectAsState()
     var late by remember { mutableStateOf(false) }
     val carried = vault.chain.lastOrNull()?.vpn == true
-    val missing = AppRouter.supported && vault.stays && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.keepVpn || vault.namesHere || vault.wall(Net.current) != null)
+    val missing = AppRouter.supported && vault.stays && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.keepVpn || vault.namesHere || vault.looksAtAll || vault.wall(Net.current) != null)
     LaunchedEffect(missing) {
         late = false
         // It takes a moment to start.
@@ -79,7 +79,7 @@ fun FirewallHint(vault: Vault) {
 
 /** Everything that holds without a VPN too: who has no internet, and who only on one kind of network. */
 @Composable
-fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit, onAds: () -> Unit) {
+fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit, onRequests: () -> Unit, onAds: () -> Unit) {
     val vault by Store.vault.collectAsState()
     val routes = vault.appRoutes
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackTopBar("Firewall", onBack) }) { pad ->
@@ -107,6 +107,15 @@ fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit, onAds: () -
                 ListRow("Ad blocker", adsSummary(vault), trailing = {
                     Icon(TnIcons.ChevronDown, null, Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 })
+            }
+            Panel(onClick = onRequests, spacing = 10.dp) {
+                ListRow("Requests", "See where an app connects to, block single addresses, sites or ports, or save its traffic to a file", trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (vault.looks) Muted(if (vault.looksAtAll) "All apps" else "${vault.looked.size}")
+                        Icon(TnIcons.ChevronDown, null, Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                })
+                if (vault.looked.isNotEmpty()) AppIconStack(vault.looked.toList(), max = 8, size = 28.dp)
             }
             Panel {
                 ListRow(

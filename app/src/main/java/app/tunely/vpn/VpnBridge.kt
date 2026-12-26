@@ -134,7 +134,10 @@ object VpnBridge {
     /** Names have to come to Tunely without a connection too; see [app.tunely.data.Vault.namesHere]. */
     fun names(): Boolean = guards() && Store.vault.value.namesHere
 
-    private fun needed(): Boolean = keeps() || names() || walled() != null
+    /** Without a connection, everything passes through Tunely all the same: to stay up, or to be looked at. */
+    fun carriesAll(): Boolean = keeps() || guards() && Store.vault.value.looksAtAll
+
+    private fun needed(): Boolean = carriesAll() || names() || walled() != null
 
     /**
      * Raises, changes or drops the VPN that is there without a connection. True while there is something for

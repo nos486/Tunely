@@ -107,7 +107,7 @@ class TunelyVpnService : VpnService() {
         // On the way from one connection to the next, nothing goes out around them. Before the first one, only if the user wants that.
         if (vault.chain.lastOrNull()?.vpn == true && !VpnBridge.state.value.takenAway && (keeps || whole && carry != Carry.Direct))
             return Plan(wholeShape(), Carry.Nobody, whole = true)
-        if (keeps) return Plan(wholeShape(), Carry.Direct, whole = true)
+        if (VpnBridge.carriesAll()) return Plan(wholeShape(), Carry.Direct, whole = true)
         val wall = VpnBridge.walled()
         val apps = installed(wall?.apps.orEmpty())
         // With none of them installed, an empty list would mean every app.
@@ -117,9 +117,8 @@ class TunelyVpnService : VpnService() {
         val lockdown = Build.VERSION.SDK_INT >= 29 && isLockdownEnabled
         if (VpnBridge.names()) return if (walls || lockdown) Plan(wholeShape(), Carry.Direct, whole = true) else Plan(namesShape(), Carry.Names, whole = false)
         if (wall == null || !walls) return null
-        val mobile = wall.mobile.isNotEmpty()
         // Metered, so that apps on mobile data don't take it for Wi-Fi, and download what can wait.
-        return Plan(Shape(if (wall.allBut) apps + packageName else apps, wall.allBut, metered = mobile), if (mobile) Carry.Direct else Carry.Nobody, whole = false)
+        return Plan(Shape(if (wall.allBut) apps + packageName else apps, wall.allBut, metered = wall.mobile.isNotEmpty()), if (wall.carries) Carry.Direct else Carry.Nobody, whole = false)
     }
 
     private fun follow(again: Boolean = false) {
@@ -240,11 +239,13 @@ class TunelyVpnService : VpnService() {
         // ask for a network, which is nearly all traffic, still go into the VPN.
         // While only some apps have internet, nobody may go around.
         val bypass = vault.bypassLan && !routes.othersBlocked
+        // Those that the user looks at are in it whichever way they go: AppRouter sends the direct ones on directly.
+        val looked = if (AppRouter.supported) vault.looked else emptySet()
         if (routes.onlyListed && AppRouter.supported) {
             // With none of them installed, an empty list would mean every app, Tunely included.
-            installed(routes.inside).takeIf { it.isNotEmpty() }?.let { return Shape(it, allBut = false, skip, bypass) }
+            installed(routes.inside + looked).takeIf { it.isNotEmpty() }?.let { return Shape(it, allBut = false, skip, bypass) }
         }
-        return Shape(installed(routes.outside(vault.bypassLan)) + packageName, allBut = true, skip, bypass)
+        return Shape(installed(routes.outside(vault.bypassLan) - looked) + packageName, allBut = true, skip, bypass)
     }
 
     /** Android refuses the names of others. */
@@ -255,7 +256,7 @@ class TunelyVpnService : VpnService() {
         val ownDns = Store.effectiveDns().route != DnsRoute.REMOTE
         // The front answers DNS (own DNS) and sends sites where the rules say.
         // It also sends apps to their own connections, and refuses blocked ones, when some were chosen.
-        val routing = AppRouter.supported && Store.vault.value.splitsApps
+        val routing = AppRouter.supported && Store.vault.value.let { it.splitsApps || it.looks }
         val useFront = ownDns || Store.vault.value.hasRules || routing || AdBlock.on
         GeoRules.sync()
         IranianApps.sync()
@@ -318,6 +319,7 @@ class TunelyVpnService : VpnService() {
         if (m != null && AppMeter.supported) runCatching { m.stop() }
         front?.close()
         front = null
+        Requests.save()
         runCatching { Flows.track(false) }
     }
 

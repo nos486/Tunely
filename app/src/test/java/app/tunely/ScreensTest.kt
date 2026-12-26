@@ -33,6 +33,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.tunely.data.AdList
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
+import app.tunely.data.Denial
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.NetPin
@@ -58,6 +59,7 @@ import app.tunely.ui.MainActivity
 import app.tunely.ui.netProblem
 import app.tunely.ui.Traffic
 import app.tunely.vpn.AppMeter
+import app.tunely.vpn.Requests
 import app.tunely.vpn.VpnBridge
 import app.tunely.vpn.VpnState
 import java.io.File
@@ -396,9 +398,31 @@ class ScreensTest {
         tap("Choose")
         shoot("direct-iranian")
         tap("Tick all")
-        compose.onAllNodesWithText("3 chosen").onFirst().assertExists()
+        compose.onAllNodes(hasText("3 chosen", substring = true)).onFirst().assertExists()
+        // Back is as good as "Done".
+        tap("Back")
+        assertEquals(AppRoutes.DIRECT, Store.vault.value.appRoutes.apps["ir.divar"])
+        Store.setApp("ir.divar", null)
+        Store.setApp("cab.snapp.passenger", null)
+        settle()
+        // The user has decided about them, so they are not suggested again.
+        compose.onAllNodesWithText("Send all direct").assertCountEquals(0)
+    }
+
+    @Test fun iranianAppsAreSuggestedUntilTheUserDecides() {
+        fill()
+        listOf(Triple("ir.divar", "Divar", 0xFFA62626), Triple("cab.snapp.passenger", "Snapp", 0xFF21AA58), Triple("com.digikala", "Digikala", 0xFFEF4056)).forEach { (pkg, name, color) -> install(pkg, name, color) }
+        Store.setApp("com.digikala", wireGuard.id)
+        connect()
+        open()
+        tap("Apps")
+        await("2 Iranian apps use the VPN")
+        // Only looked at.
+        tap("Choose")
         tap("Back")
         assertNull(Store.vault.value.appRoutes.apps["ir.divar"])
+        // The page looks for the phone's apps again.
+        await("Send all direct")
         tap("Send all direct")
         val apps = Store.vault.value.appRoutes.apps
         assertEquals(listOf(AppRoutes.DIRECT, AppRoutes.DIRECT, wireGuard.id), listOf(apps["ir.divar"], apps["cab.snapp.passenger"], apps["com.digikala"]))
@@ -458,20 +482,46 @@ class ScreensTest {
         await("Video")
         shoot("vpn-apps")
         tap("Video")
-        compose.onAllNodesWithText("Goes direct once you save").assertCountEquals(1)
+        compose.onAllNodesWithText("Goes direct from now on").assertCountEquals(1)
         shoot("vpn-apps-unticked")
-        // A look at the connection, which has its own row, doesn't lose the ticks.
+        // The connection has its own row. To go there is to leave the page, which saves.
         tap("Frankfurt")
         compose.onAllNodesWithText("Uptime").onFirst().assertExists()
+        assertEquals(AppRoutes.DIRECT, Store.vault.value.appRoutes.apps["com.video"])
         tap("Back")
-        await("Goes direct once you save")
-        scrollTo("Game")
+        await("Game")
         tap("Game")
-        assertNull(Store.vault.value.appRoutes.apps["com.video"])
-        tap("Save")
+        assertEquals(AppRoutes.BLOCK, Store.vault.value.appRoutes.apps["com.game"])
+        // As the phone's own back button does.
+        activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
         assertEquals(mapOf("com.bank" to AppRoutes.DIRECT, "com.work" to wireGuard.id, "com.video" to AppRoutes.DIRECT), Store.vault.value.appRoutes.apps)
         compose.onAllNodesWithText("Where traffic goes").onFirst().assertExists()
         shoot("home-vpn-apps")
+    }
+
+    @Test fun aWayThatOnlySitesTakeOpensThoseSites() {
+        fill()
+        connect()
+        open()
+        compose.onAllNodes(hasText("Only these sites", substring = true) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        compose.onAllNodesWithText("Sites for Office server").onFirst().assertExists()
+        shoot("sites")
+        tap("Apps")
+        compose.onAllNodesWithText("Apps for Office server").onFirst().assertExists()
+        tap("Back")
+        tap("Office network")
+        tap("Direct")
+        tap("Save")
+        compose.onAllNodesWithText("Office network").assertCountEquals(0)
+        tap("Back")
+        // Direct has an app and sites: its apps open, with a row for the sites.
+        tap("Direct")
+        await("Sites that go this way too")
+        shoot("direct-apps")
+        tap("Sites that go this way too")
+        compose.onAllNodesWithText("Office network").onFirst().assertExists()
     }
 
     /** Samsung's weather app, for one, has no icon among the apps. */
@@ -493,7 +543,7 @@ class ScreensTest {
         val started = generateSequence { shadowOf(ctx as Application).nextStartedService }.map { it.action }.filter { it != TunnelService.ACTION_METER }.toList()
         assertEquals(listOf(TunnelService.ACTION_WALL), started)
         tap("Weather")
-        tap("Save")
+        tap("Done")
         assertEquals(listOf("com.game"), Store.vault.value.appRoutes.appsOf(AppRoutes.BLOCK))
     }
 
@@ -511,10 +561,10 @@ class ScreensTest {
         tap("Firewall rules")
         tap("Mobile data only")
         tap("Maps")
-        tap("Save")
+        tap("Done")
         tap("Wi-Fi only")
         tap("Video")
-        tap("Save")
+        tap("Done")
         assertEquals(mapOf("com.maps" to NetPin.MOBILE, "com.video" to NetPin.WIFI), Store.vault.value.appRoutes.pinned)
         assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data", Store.vault.value.appRoutes.firewallSummary)
         tap("Block")
@@ -617,6 +667,47 @@ class ScreensTest {
         Store.setPower(true)
         look()
         assertEquals(0, shown.size())
+    }
+
+    @Test fun showsWhereAnAppConnectsToAndBlocksSomeOfIt() {
+        ShadowVpnService.setPrepareResult(null)
+        fill()
+        Requests.clear()
+        Store.setPower(true)
+        open()
+        tap("Firewall rules")
+        tap("Requests")
+        shoot("requests-none")
+        tap("Check one app")
+        tap("Chat")
+        assertEquals(setOf("com.chat"), Store.vault.value.watched)
+        assertEquals(true, Store.vault.value.stays)
+        fun ask(host: String, port: Int, tcp: Boolean, up: Int, down: Int, ip: String? = null) = Requests.begin("com.chat", tcp, host, port)!!.also { r ->
+            ip?.let(r::at)
+            if (up > 0) r.sent(ByteArray(up), up)
+            r.got(ByteArray(down), down)
+        }
+        repeat(3) { ask("api.chat.example.com", 443, true, 2_100, 48_000, "203.0.113.20").end() }
+        ask("media.chat.example.com", 443, true, 900, 2_300_000, "203.0.113.21")
+        ask("198.51.100.7", 5222, true, 640, 1_200)
+        ask("stun.example.org", 3478, false, 120, 180, "192.0.2.44").end()
+        repeat(2) { ask("track.ads.example.net", 443, true, 0, 0).refuse(Requests.Why.AD) }
+        val http = "GET /config?v=7 HTTP/1.1\r\nHost: old.example.com\r\n\r\n".toByteArray()
+        Requests.begin("com.chat", true, "203.0.113.80", 80)!!.run { sent(http, http.size); end() }
+        settle(1_500)
+        await("api.chat.example.com")
+        shoot("requests-places")
+        tap("Requests")
+        await("GET /config?v=7")
+        shoot("requests-list")
+        tap("198.51.100.7")
+        shoot("requests-sheet")
+        tap("198.51.100.7", sheet = true)
+        assertEquals(listOf(Denial("198.51.100.7")), Store.vault.value.appRoutes.denied["com.chat"])
+        tap("For all apps", sheet = true)
+        tap("Port 5222", sheet = true)
+        assertEquals(listOf(Denial(port = 5222)), Store.vault.value.appRoutes.denied[AppRoutes.EVERY])
+        assertEquals(9L to 2L, Requests.count(1, "com.chat").let { it.all to it.blocked })
     }
 
     @Test fun choosesAnotherConnectionWhileOff() {
