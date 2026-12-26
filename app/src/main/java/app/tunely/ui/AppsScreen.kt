@@ -123,9 +123,6 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
             state = list,
             contentPadding = PaddingValues(start = Ds.screen, end = Ds.screen, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 24.dp),
         ) {
-            if (suggested.isNotEmpty()) item(key = "iranian") {
-                IranianSuggestion(suggested, Modifier.animateItem().padding(bottom = Ds.gapXl)) { onPickApps(AppRoutes.DIRECT) }
-            }
             if (!AppMeter.supported) item(key = "old") {
                 Note("Seeing what each app uses, and giving one a connection of its own, needs Android 10 or newer. On this phone, apps can only be kept out of the VPN.")
             } else {
@@ -139,6 +136,10 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
                         }
                     }
                 }
+            }
+            // Not the first item: it arrives after the others, and the list would keep it out of sight above them.
+            if (suggested.isNotEmpty()) item(key = "iranian") {
+                IranianSuggestion(suggested, Modifier.animateItem().padding(top = Ds.gapXl)) { onPickApps(AppRoutes.DIRECT) }
             }
             item(key = "ways") {
                 Column(Modifier.padding(top = Ds.gapXl), verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {

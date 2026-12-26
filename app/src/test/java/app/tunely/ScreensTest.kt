@@ -14,6 +14,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.PowerManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -295,7 +296,7 @@ class ScreensTest {
         connect()
         open()
         tap("Apps")
-        compose.onAllNodesWithText("2 Iranian apps use the VPN").onFirst().assertExists()
+        compose.onAllNodesWithText("2 Iranian apps use the VPN").onFirst().assertIsDisplayed()
         shoot("apps-iranian")
         tap("Choose")
         shoot("direct-iranian")
