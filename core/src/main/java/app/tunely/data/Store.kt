@@ -371,6 +371,10 @@ object Store {
         save(v.copy(appRoutes = v.appRoutes.assign(target, pkgs)))
     }
 
+    /** Puts the apps [on] into the VPN and takes [off] out of it; see [Vault.withVpnApps]. */
+    @Synchronized
+    fun setVpnApps(on: Collection<String>, off: Collection<String>) = save(_vault.value.withVpnApps(on, off))
+
     /** The answer to "send these apps direct?". They aren't suggested again. */
     @Synchronized
     fun answerDirect(asked: Set<String>, yes: Boolean) {

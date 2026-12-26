@@ -446,6 +446,33 @@ class ScreensTest {
         assertEquals(listOf("Default"), Store.vault.value.routeProfiles.map { it.name })
     }
 
+    @Test fun theAppsOfTheVpnAreChosenLikeThoseOfAnyOtherWay() {
+        fill()
+        connect()
+        open()
+        // The connection on the way of the VPN; the first one with this name is in the big card.
+        compose.onAllNodes(hasText("All other apps", substring = true) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        compose.onAllNodesWithText("Apps that use the VPN").onFirst().assertExists()
+        await("Video")
+        shoot("vpn-apps")
+        tap("Video")
+        compose.onAllNodesWithText("Goes direct once you save").assertCountEquals(1)
+        shoot("vpn-apps-unticked")
+        // A look at the connection, which has its own row, doesn't lose the ticks.
+        tap("Frankfurt")
+        compose.onAllNodesWithText("Uptime").onFirst().assertExists()
+        tap("Back")
+        await("Goes direct once you save")
+        scrollTo("Game")
+        tap("Game")
+        assertNull(Store.vault.value.appRoutes.apps["com.video"])
+        tap("Save")
+        assertEquals(mapOf("com.bank" to AppRoutes.DIRECT, "com.work" to wireGuard.id, "com.video" to AppRoutes.DIRECT), Store.vault.value.appRoutes.apps)
+        compose.onAllNodesWithText("Where traffic goes").onFirst().assertExists()
+        shoot("home-vpn-apps")
+    }
+
     /** Samsung's weather app, for one, has no icon among the apps. */
     @Test fun aBlockedAppWithoutALauncherIconCanBeFoundAndKeptBlocked() {
         // Android was told before that Tunely may have the VPN.
@@ -473,14 +500,14 @@ class ScreensTest {
         ShadowVpnService.setPrepareResult(null)
         fill()
         open()
-        compose.onAllNodesWithText("Tunely is off").onFirst().assertExists()
-        tap("Tunely on or off")
+        compose.onAllNodes(hasText("Tunely is off", substring = true)).onFirst().assertExists()
+        tap("Turn the firewall on")
         assertEquals(true, Store.vault.value.on)
         assertEquals(emptyList<ChainEntry>(), Store.chain)
-        compose.onAllNodesWithText("Tunely is on").onFirst().assertExists()
+        compose.onAllNodesWithText("The firewall works without the VPN too.").onFirst().assertExists()
         vpnState().value = VpnState(walled = true)
         shoot("home-firewall")
-        tap("Firewall")
+        tap("Firewall rules")
         tap("Mobile data only")
         tap("Maps")
         tap("Save")
@@ -499,11 +526,26 @@ class ScreensTest {
         tap("Block all other apps")
         assertEquals(SiteRules.VPN, Store.vault.value.appRoutes.others)
         tap("Back")
-        tap("Tunely on or off")
+        tap("Turn the firewall off")
         assertEquals(false, Store.vault.value.on)
         assertEquals(emptyList<ChainEntry>(), Store.bootChain())
         assertEquals(false, Store.vault.value.stays)
         shoot("home-tunely-off")
+    }
+
+    @Test fun theFirewallEndsTheVpnOnlyWhenTheUserSaysSo() {
+        fill()
+        connect()
+        open()
+        tap("Turn the firewall off")
+        shoot("home-end-both")
+        assertEquals(true, Store.vault.value.on)
+        tap("Cancel", sheet = true)
+        assertEquals(2, Store.chain.size)
+        tap("Turn the firewall off")
+        tap("Turn off both", sheet = true)
+        assertEquals(false, Store.vault.value.on)
+        assertEquals(emptyList<ChainEntry>(), Store.chain)
     }
 
     @Test fun aNewAppIsAskedAboutAndCanBeBlockedFromTheNotification() {
