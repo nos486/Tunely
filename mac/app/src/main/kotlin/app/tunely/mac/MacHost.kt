@@ -3,11 +3,13 @@ package app.tunely.mac
 import app.tunely.Background
 import app.tunely.Host
 import app.tunely.XrayCore
+import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
 import app.tunely.data.LogBus
 import app.tunely.data.Net
 import app.tunely.data.Profile
+import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.geo.GeoRules
 import app.tunely.keyhan.KeyhanException
@@ -241,7 +243,10 @@ class MacHost(
 
     /** The programs with a rule of their own, by their target's place in [appTargets]. */
     private fun apps(): Map<Int, List<String>> {
-        val all = Store.vault.value.appRoutes.apps
+        val routes = Store.vault.value.appRoutes
+        // Tunely looks for new versions of itself and of its lists, also while all others are blocked.
+        val self = if (routes.othersBlocked) Updates.runningApp()?.path else null
+        val all = (if (self == null) emptyMap() else mapOf(self to SiteRules.VPN)) + routes.apps
         val targets = all.values.distinct().sorted().take(MAX_TARGETS)
         appTargets = targets
         return targets.withIndex().associate { (i, t) -> i + 1 to all.filterValues { it == t }.keys.sorted().flatMap(MacApps::programs).distinct() }
@@ -303,7 +308,13 @@ class MacHost(
     }.getOrDefault(false)
 
     private fun newFront(socksPort: Int) =
-        DnsFront(socksPort, listenPort = if (wholeMac.value) vpn.port else 0, appTarget = { appTargets.getOrNull(it.toInt() - 1) })
+        DnsFront(socksPort, listenPort = if (wholeMac.value) vpn.port else 0, appTarget = { appTargets.getOrNull(it.toInt() - 1) }, othersTarget = ::othersTarget)
+
+    /** Where apps go that nothing was chosen for. Null for the usual way, and while apps can't be told apart. */
+    private fun othersTarget(): String? {
+        val routes = Store.vault.value.appRoutes
+        return if (!wholeMac.value) null else if (routes.othersBlocked) AppRoutes.BLOCK else if (routes.onlyListed) AppRoutes.DIRECT else null
+    }
 
     private fun lost(p: Profile, why: String) {
         LogBus.e(p, "This Mac no longer goes through this connection. $why")

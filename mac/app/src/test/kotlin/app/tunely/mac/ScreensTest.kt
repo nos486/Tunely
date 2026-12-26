@@ -18,6 +18,8 @@ import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.OwnRule
 import app.tunely.data.Profile
+import app.tunely.data.RouteProfile
+import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Usage
 import app.tunely.data.UsageHistory
@@ -29,6 +31,7 @@ import app.tunely.mac.ui.App
 import app.tunely.mac.ui.Field
 import app.tunely.mac.ui.KeyhanEditor
 import app.tunely.mac.ui.Look
+import app.tunely.mac.ui.NewProfile
 import app.tunely.mac.ui.Option
 import app.tunely.mac.ui.Over
 import app.tunely.mac.ui.Page
@@ -130,6 +133,10 @@ class ScreensTest {
             draw(File(out, "update-${page.name.lowercase()}.png")) { App(host, tunnels, first = page, updates = updates, login = LoginItem(File(dir, "Tunely.app"), dir)) }
         }
         draw(File(out, "keyhan-light.png")) { Look(1) { KeyhanEditor(list[3], Actions(tunnels)) {} } }
+        draw(File(out, "profile-new.png")) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("New profile", {}) { NewProfile(host, Actions(tunnels)) } } } }
+        Store.addRoutes(RouteProfile(name = "Only Chrome", appRoutes = AppRoutes(mapOf("/Applications/Google Chrome.app" to SiteRules.VPN), othersBlocked = true)))
+        draw(File(out, "profile-rules.png")) { App(host, tunnels, first = Page.RULES) }
+        Store.useRoutes(RouteProfile.FIRST)
         draw(File(out, "question.png")) {
             Look(2) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {

@@ -301,16 +301,16 @@ class TunnelService : Service() {
         val active = Store.chain.mapNotNull { Store.profile(it.id) }
         val up = active.count { statuses[it.id]?.phase == Phase.CONNECTED }
 
-        val walled = Store.vault.value.appRoutes.walled.size.takeIf { active.isEmpty() && it > 0 }
+        val walled = Store.vault.value.appRoutes.wall.takeIf { active.isEmpty() }
 
         val title = when {
-            walled != null -> if (walled == 1) "1 app stays blocked" else "$walled apps stay blocked"
+            walled != null -> if (walled.allBut) "Only apps you chose have internet" else if (walled.apps.size == 1) "1 app stays blocked" else "${walled.apps.size} apps stay blocked"
             active.isEmpty() -> "Tunely"
             active.size == 1 -> active[0].displayName
             else -> "Chain: $up of ${active.size} up"
         }
         val text = when {
-            walled != null -> "Not connected. All other apps use the internet as usual"
+            walled != null -> if (walled.allBut) "Not connected. All other apps stay blocked" else "Not connected. All other apps use the internet as usual"
             active.isEmpty() -> "Starting…"
             active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
                 if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""

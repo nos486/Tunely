@@ -33,6 +33,7 @@ import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.OwnRule
 import app.tunely.data.Profile
+import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Usage
 import app.tunely.data.UsageHistory
@@ -312,6 +313,44 @@ class ScreensTest {
         Store.setApp("ir.divar", null)
         settle()
         compose.onAllNodesWithText("Send all direct").assertCountEquals(0)
+    }
+
+    @Test fun profilesAreMadeAndSwitched() {
+        fill()
+        connect()
+        open()
+        tap("Default")
+        shoot("profiles-one")
+        tap("New profile", sheet = true)
+        shoot("profile-new")
+        tap("Only some apps have internet")
+        tap("Choose apps")
+        tap("Chat")
+        shoot("profile-apps")
+        // Nothing changes before that.
+        assertEquals("Default", Store.vault.value.currentRoutes.name)
+        tap("Create")
+        val made = Store.vault.value
+        assertEquals("Profile 2", made.currentRoutes.name)
+        assertEquals(listOf(SiteRules.VPN, AppRoutes.BLOCK, AppRoutes.BLOCK), listOf("com.chat", "com.video", "com.bank").map(made::wayOfApp))
+        assertEquals(emptyMap<String, String>(), made.rules)
+        shoot("home-profile")
+        tap("Apps")
+        scrollTo("All other apps")
+        shoot("apps-profile")
+        tap("Rules")
+        shoot("rules-profile")
+        tap("Profile 2")
+        shoot("profiles")
+        tap("Default", sheet = true)
+        assertEquals(listOf(SiteRules.VPN, AppRoutes.DIRECT, wireGuard.id), listOf("com.video", "com.bank", "com.work").map(Store.vault.value::wayOfApp))
+        assertEquals(1, Store.vault.value.ownRules.size)
+        tap("Default")
+        tap("Edit Profile 2", sheet = true)
+        shoot("profile-edit")
+        tap("Delete this profile")
+        tap("Delete", sheet = true)
+        assertEquals(listOf("Default"), Store.vault.value.routeProfiles.map { it.name })
     }
 
     /** Samsung's weather app, for one, has no icon among the apps. */

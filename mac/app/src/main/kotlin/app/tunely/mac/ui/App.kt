@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tunely.Attention
 import app.tunely.data.Profile
+import app.tunely.data.RouteProfile
 import app.tunely.data.Store
 import app.tunely.mac.LoginItem
 import app.tunely.mac.MacHost
@@ -89,6 +90,10 @@ class Actions(val tunnels: Tunnels, first: Over? = null) {
 
     /** A connection that the user started, and could go through others that run: which way? */
     internal var asking by mutableStateOf<Pair<Profile, Boolean>?>(null)
+
+    /** A new routing profile is being made. */
+    internal var newProfile by mutableStateOf(false)
+    internal var editingProfile by mutableStateOf<RouteProfile?>(null)
 
     /** The connection that the big button is about, if the user chose one. */
     internal var chosen by mutableStateOf<String?>(null)
@@ -180,7 +185,7 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
     Look(theme) {
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize()) {
-                Sidebar(page, host, ::go)
+                Sidebar(page, host, actions, ::go)
                 Box(Modifier.fillMaxHeight().width(1.dp).background(hairline))
                 Column(Modifier.weight(1f)) {
                     if (problem != null) Box(Modifier.padding(start = 28.dp, end = 28.dp, top = 30.dp)) {
@@ -212,6 +217,8 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
         }
         KeepFlags()
         actions.WaySheet()
+        if (actions.newProfile) NewProfileSheet(host, actions)
+        actions.editingProfile?.let { EditProfileSheet(it, actions) }
         actions.sure?.let { s ->
             Sheet(s.title, { actions.sure = null }, {
                 Action("Cancel") { actions.sure = null }
@@ -226,17 +233,18 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
 }
 
 @Composable
-private fun Sidebar(page: Page, host: MacHost, onGo: (Page) -> Unit) {
+private fun Sidebar(page: Page, host: MacHost, actions: Actions, onGo: (Page) -> Unit) {
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
     val route by host.route.collectAsState()
     Column(Modifier.width(208.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp)) {
         // The window's own buttons are at the top.
-        Row(Modifier.padding(start = 8.dp, top = 48.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(start = 8.dp, top = 48.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Image(TunnelIcon.painter(accent), null, Modifier.size(22.dp))
             Text("Tunely", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Page.entries.forEach { SideItem(it, it == page) { onGo(it) } } }
+        ProfileMenu(actions)
+        Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { Page.entries.forEach { SideItem(it, it == page) { onGo(it) } } }
         Spacer(Modifier.weight(1f))
         val top = vault.vpnEntry?.let { Store.profile(it.id) }
         val state = stateOf(top, vault, statuses, route)
