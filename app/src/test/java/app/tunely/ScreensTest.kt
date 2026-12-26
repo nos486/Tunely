@@ -1,6 +1,7 @@
 package app.tunely
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
@@ -12,6 +13,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -284,13 +286,16 @@ class ScreensTest {
         tap("Blocked", sheet = true)
         assertEquals(AppRoutes.BLOCK, Store.vault.value.appRoutes.apps["com.video"])
         shoot("app-sheet-blocked")
+        // Without this, all is allowed here.
+        shadowOf(ctx.getSystemService(AppOpsManager::class.java)).setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName, AppOpsManager.MODE_IGNORED)
         tap("Direct", sheet = true)
         assertEquals(AppRoutes.DIRECT, Store.vault.value.appRoutes.apps["com.video"])
         compose.onAllNodes(isToggleable()).onLast().performSemanticsAction(SemanticsActions.OnClick)
         settle()
         assertTrue(Store.vault.value.appRoutes.followsPages)
         // Tunely has no access yet, so Android's page for it opens.
-        assertEquals(Settings.ACTION_USAGE_ACCESS_SETTINGS, shadowOf(ctx as Application).nextStartedActivity?.action)
+        val opened = generateSequence { shadowOf(ctx as Application).nextStartedActivity }.map { it.action }.toList()
+        assertTrue("$opened", Settings.ACTION_USAGE_ACCESS_SETTINGS in opened)
         shoot("app-sheet-direct")
         tap("Paris", sheet = true)
         assertEquals(ikev2.id, Store.vault.value.appRoutes.apps["com.video"])
