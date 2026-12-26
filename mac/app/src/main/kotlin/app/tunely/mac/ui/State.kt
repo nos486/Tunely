@@ -20,6 +20,12 @@ import kotlinx.coroutines.flow.collectLatest
 /** The connection with this Mac's traffic. */
 val Vault.vpnEntry: ChainEntry? get() = chain.lastOrNull()?.takeIf { it.vpn }
 
+/** [Vault.plan] with [p] at its end, as what has the Mac's traffic. Keyhan carries no other connection, and goes through none. */
+fun Vault.planTo(p: Profile): List<ChainEntry> {
+    val before = if (p.isKeyhan) emptyList() else plan.dropLast(1).filter { e -> e.id != p.id && shownProfiles.any { it.id == e.id && !it.isKeyhan } }
+    return before.map { it.copy(vpn = false) } + ChainEntry(p.id, vpn = true)
+}
+
 enum class Mood { OFF, BUSY, ON, BAD }
 
 /** How a connection is doing, in words and a color. */

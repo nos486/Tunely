@@ -32,7 +32,7 @@ fun LogPage(actions: Actions) {
     var problems by remember { mutableStateOf(false) }
     val lines = if (problems) all.filter { it.level == Level.WARN || it.level == Level.ERROR } else all
     val clock = remember { SimpleDateFormat("HH:mm:ss") }
-    PageFrame("Log", actions = {
+    PageFrame("Logs", onBack = actions::back, actions = {
         Choice(listOf(false to "All", true to "Problems"), problems) { problems = it }
         Action("Copy", enabled = lines.isNotEmpty(), icon = TnIcons.Copy) {
             actions.copy(lines.joinToString("\n") { "${clock.format(Date(it.time))} ${it.profileName?.let { n -> "$n: " }.orEmpty()}${it.text}" })

@@ -61,7 +61,7 @@ fun DetailsPage(id: String, host: MacHost, actions: Actions) {
             }
             else -> {
                 Action("Proxy only") { actions.start(p, system = false) }
-                Action("Connect", strong = true) { actions.start(p, system = true) }
+                Action("Connect", strong = true) { actions.use(p) }
             }
         }
         IconAction(TnIcons.Edit, "Edit") { actions.edit(p) }

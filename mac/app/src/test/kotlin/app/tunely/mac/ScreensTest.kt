@@ -2,13 +2,16 @@ package app.tunely.mac
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.tunely.Host
 import app.tunely.data.AppRoutes
 import app.tunely.data.ExitIp
@@ -28,6 +31,7 @@ import app.tunely.geo.GeoRules
 import app.tunely.mac.ui.Action
 import app.tunely.mac.ui.Actions
 import app.tunely.mac.ui.App
+import app.tunely.mac.ui.AppSheetContent
 import app.tunely.mac.ui.Field
 import app.tunely.mac.ui.KeyhanEditor
 import app.tunely.mac.ui.Look
@@ -35,6 +39,7 @@ import app.tunely.mac.ui.NewProfile
 import app.tunely.mac.ui.Option
 import app.tunely.mac.ui.Over
 import app.tunely.mac.ui.Page
+import app.tunely.mac.ui.PickApps
 import app.tunely.mac.ui.SheetCard
 import app.tunely.mac.ui.Span
 import app.tunely.mac.ui.Status
@@ -45,6 +50,8 @@ import kotlinx.serialization.json.Json
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.awt.Color
+import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
@@ -96,7 +103,19 @@ class ScreensTest {
         Usage.report(emptyMap(), now = start)
         Usage.report(mapOf("/Applications/Google Chrome.app" to Used(41_000, 2_300_000), "/Applications/Telegram.app" to Used(3_000, 120_000)), now = start + 1_000)
 
+        // Tiles for icons: those of the apps are only on a Mac.
+        AppIcons.read = { app ->
+            BufferedImage(96, 96, BufferedImage.TYPE_INT_ARGB).apply {
+                createGraphics().apply {
+                    color = Color.getHSBColor((app.hashCode() and 0xFFFF) / 65536f, 0.65f, 0.9f)
+                    fillRoundRect(8, 8, 80, 80, 36, 36)
+                    dispose()
+                }
+            }.toComposeImageBitmap()
+        }
         val out = File(System.getProperty("tunely.screens")).apply { mkdirs() }
+        Store.setApp("/Applications/Weather.app", AppRoutes.BLOCK)
+        (Usage.history.value.last.keys + Store.vault.value.appRoutes.apps.keys).forEach { AppIcons.icon(it) }
         val tunnels = Tunnels(host)
         for (mode in 1..2) {
             Store.setTheme(mode)
@@ -105,11 +124,21 @@ class ScreensTest {
                 assertTrue(png.size > 5_000)
             }
         }
+        // All of the first page, and as in a narrow window.
+        host.setWholeMac(true)
+        for (mode in 1..2) {
+            Store.setTheme(mode)
+            draw(File(out, "home-whole-$mode.png"), 1000) { App(host, tunnels) }
+        }
+        draw(File(out, "home-narrow.png"), 1200) { Box(Modifier.width(820.dp)) { App(host, tunnels) } }
+        draw(File(out, "app-sheet.png"), 900) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("Telegram", {}) { AppSheetContent("/Applications/Telegram.app", host, Actions(tunnels)) } } } }
+        draw(File(out, "pick-apps.png")) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("Direct, without VPN", {}) { PickApps("They go around the VPN.", setOf("/Applications/Steam.app")) {} } } } }
         Store.setTheme(1)
-        for (span in Span.entries) draw(File(out, "usage-${span.name.lowercase()}.png")) { App(host, tunnels, first = Page.USAGE, span = span) }
+        for (span in Span.entries) draw(File(out, "apps-${span.name.lowercase()}.png")) { App(host, tunnels, first = Page.APPS, span = span) }
         Store.setTheme(2)
         val own = Store.vault.value.ownRules[0].id
         val overs = mapOf(
+            "dns" to Over.Dns, "log" to Over.Log,
             "details" to Over.Details(list[1].id), "details-ssh" to Over.Details(list[0].id),
             "edit-ssh" to Over.Edit(list[0]), "edit-v2ray" to Over.Edit(list[1]), "list" to Over.OwnList(own),
             "edit-openvpn" to Over.Edit(Profile(kind = Kind.OPENVPN, vpnConfig = "client\nremote vpn.example.com 1194 udp\nauth-user-pass\nca ca.crt\n")),
@@ -157,10 +186,10 @@ class ScreensTest {
 
     /** In the thread that also draws the real window: Compose is not made for two. */
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun draw(to: File, content: @Composable () -> Unit): ByteArray {
+    private fun draw(to: File, height: Int = 760, content: @Composable () -> Unit): ByteArray {
         lateinit var png: ByteArray
         SwingUtilities.invokeAndWait {
-            val scene = ImageComposeScene(980, 700, Density(1f)) { content() }
+            val scene = ImageComposeScene(1040, height, Density(1f)) { content() }
             scene.render(0)
             png = scene.render(2_000_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes
             scene.close()

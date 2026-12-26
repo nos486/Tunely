@@ -14,6 +14,7 @@ import app.tunely.data.Store
 import app.tunely.mac.LoginItem
 import app.tunely.mac.MacHost
 import app.tunely.mac.Updates
+import app.tunely.ui.TnIcons
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 
@@ -24,6 +25,10 @@ fun SettingsPage(host: MacHost, actions: Actions, updates: Updates?, login: Logi
     val whole by host.wholeMac.collectAsState()
     var atLogin by remember { mutableStateOf(login?.on == true) }
     PageFrame("Settings") {
+        Rows(
+            { Lead(TnIcons.Globe, "DNS server", dnsSummary(vault.dns)) { actions.open(Over.Dns) } },
+            { Lead(TnIcons.Logs, "Logs", "What each connection did, and why it failed") { actions.open(Over.Log) } },
+        )
         Caption("General")
         Rows(
             *listOfNotNull<@Composable () -> Unit>(

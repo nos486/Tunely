@@ -34,6 +34,7 @@ import app.tunely.mac.MacHost
 import app.tunely.mac.Tunnels
 import app.tunely.service.ConnectionTests
 import app.tunely.service.IpChecks
+import app.tunely.service.SubscriptionUpdater
 import app.tunely.service.TestResult
 import app.tunely.service.TunnelHub
 import app.tunely.ui.Badge
@@ -49,7 +50,10 @@ fun ConnectionsPage(host: MacHost, actions: Actions) {
     val vault by Store.vault.collectAsState()
     val testing by ConnectionTests.running.collectAsState()
     val checking by IpChecks.checking.collectAsState()
+    val updating by SubscriptionUpdater.updating.collectAsState()
     var search by remember { mutableStateOf("") }
+    var sorting by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     val shown = vault.profiles.filter { p -> search.isBlank() || listOf(p.displayName, p.address, kindName(p)).any { it.contains(search.trim(), ignoreCase = true) } }
     val testable = vault.profiles.filter { Tunnels.supported(it) && !it.isKeyhan }
     val count = vault.profiles.size
@@ -64,25 +68,38 @@ fun ConnectionsPage(host: MacHost, actions: Actions) {
                     MenuChoice(if (checking.isNotEmpty()) "Checking…" else "Check exit addresses", "Which country each one comes out in", TnIcons.Globe, enabled = checking.isEmpty()) { IpChecks.runFor(testable) },
                 )
             }) { open -> Action("Test", icon = TnIcons.Pulse, onClick = open) }
-            AddMenu(host, actions, strong = true)
+            AddMenu(host, actions, strong = true) { adding = true }
         },
         scroll = false,
     ) {
-        if (count == 0) {
+        if (count == 0 && vault.subscriptions.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(TnIcons.Servers, null, Modifier.size(40.dp), tint = accent)
                 Heading("No connections yet")
                 Note("Copy links on your phone or from your provider, and choose Paste links.")
                 Box(Modifier.padding(top = 8.dp)) { Action("Paste links", strong = true, icon = TnIcons.Paste) { pasteLinks(actions) } }
+                Action("Add a V2Ray subscription") { adding = true }
             }
             return@PageFrame
         }
-        if (count > 6) Field("", search, { search = it }, Modifier.fillMaxWidth(), hint = "Search by name, server or kind", icon = TnIcons.Search)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(shown, key = { it.id }) { ConnectionRow(it, host, actions) }
-            if (shown.isEmpty()) item { Note("Nothing matches \"${search.trim()}\"") }
+            if (count > 0) item(key = "order") { OrderCard(host, actions) }
+            if (count > 0) item(key = "saved") {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { Caption("Saved") }
+                    if (count > 1) Action(if (sorting) "Done" else "Sort") { sorting = !sorting }
+                }
+            }
+            if (sorting) item(key = "sort") { SortCard(vault, actions) }
+            else {
+                if (count > 6) item(key = "search") { Field("", search, { search = it }, Modifier.fillMaxWidth(), hint = "Search by name, server or kind", icon = TnIcons.Search) }
+                items(shown, key = { it.id }) { ConnectionRow(it, host, actions) }
+                if (shown.isEmpty() && count > 0) item { Note("Nothing matches \"${search.trim()}\"") }
+            }
+            subscriptions(vault, updating, actions) { adding = true }
         }
     }
+    if (adding) NewSubscription(actions) { adding = false }
 }
 
 fun pasteLinks(actions: Actions) {
@@ -122,12 +139,13 @@ fun pickFiles(title: String, save: String? = null, several: Boolean = true): Lis
 }
 
 @Composable
-private fun AddMenu(host: MacHost, actions: Actions, strong: Boolean) {
+private fun AddMenu(host: MacHost, actions: Actions, strong: Boolean, onSubscription: () -> Unit) {
     val scope = rememberCoroutineScope()
     MenuOf({
         listOfNotNull(
             MenuChoice("Paste links", "From the clipboard: V2Ray, WireGuard, Tunely", TnIcons.Paste) { pasteLinks(actions) },
             MenuChoice("Open a file", "An .ovpn or .conf file, or an export from Tunely", TnIcons.Export) { importFile(actions) },
+            MenuChoice("V2Ray subscription", "A link from your provider with all of its servers", TnIcons.Stack, onClick = onSubscription),
         ) + null + listOfNotNull(
             MenuChoice("V2Ray", "VLESS, VMess, Trojan, Shadowsocks") { actions.edit(Profile(kind = Kind.XRAY, xrayLink = clipboard().trim().takeIf(app.tunely.xray.XrayLinks::looksLikeLink).orEmpty())) },
             MenuChoice("SSH", "With a password or a key") { actions.edit(Profile(kind = Kind.SSH)) },
@@ -181,13 +199,12 @@ private fun ConnectionRow(p: Profile, host: MacHost, actions: Actions) {
             when {
                 !runnable(p, host) -> Tag("Not in this build")
                 runs -> Action("Stop", color = Status.Bad) { actions.tunnels.stop(p.id) }
-                else -> Action("Connect", color = accent) {
-                    actions.chosen = p.id
-                    actions.start(p, system = true)
-                }
+                else -> Action(if (vault.vpnEntry == null) "Connect" else "Switch", color = accent) { actions.use(p) }
             }
             MenuOf({ choices(p, host, actions, runs) }) { open -> IconAction(TnIcons.More, "More", onClick = open) }
         }
+        val apps = vault.appRoutes.appsOf(p.id)
+        if (apps.isNotEmpty()) AppIconStack(apps, max = 10, size = 22.dp)
     }
 }
 
@@ -198,6 +215,7 @@ fun choices(p: Profile, host: MacHost, actions: Actions, runs: Boolean, details:
     return listOfNotNull(
         if (can && !runs) MenuChoice("Start as a proxy only", "Nothing changes on this Mac", TnIcons.Servers) { actions.start(p, system = false) } else null,
         if (can && runs && !hasMac) MenuChoice("Use for this Mac", "All traffic goes through it", TnIcons.Laptop) { actions.start(p, system = true) } else null,
+        MenuChoice("Choose apps for it", "They always use it while the VPN is on", TnIcons.Apps) { actions.picking = p.id }.takeIf { can && host.wholeMac.value },
         if (runs) MenuChoice("Reconnect", icon = TnIcons.Refresh) { actions.tunnels.kick(p.id) } else null,
         if (can && !p.isKeyhan) MenuChoice("Test", icon = TnIcons.Pulse) { ConnectionTests.runFor(listOf(p)) } else null,
     ) + null + listOfNotNull(

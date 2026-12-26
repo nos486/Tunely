@@ -1,33 +1,26 @@
 package app.tunely.mac.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,20 +35,14 @@ import app.tunely.data.Store
 import app.tunely.data.Vault
 import app.tunely.geo.GeoRules
 import app.tunely.geo.GeoStatus
-import app.tunely.mac.MacApps
-import app.tunely.mac.MacHost
 import app.tunely.mac.Tunnels
 import app.tunely.ui.TnIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.awt.image.BufferedImage
-import java.io.File
-import javax.swing.filechooser.FileSystemView
 
 private fun title(key: String): String = if (SiteRules.isCountry(key)) "${ExitIp("", key.uppercase()).flag}  ${SiteRules.name(key)}" else SiteRules.name(key)
 
-private fun targetName(target: String, vault: Vault): String = when (target) {
+internal fun targetName(target: String, vault: Vault): String = when (target) {
     AppRoutes.DIRECT -> "Direct"
     AppRoutes.BLOCK -> "Blocked"
     SiteRules.VPN -> "Through the VPN"
@@ -63,7 +50,7 @@ private fun targetName(target: String, vault: Vault): String = when (target) {
 }
 
 /** [own] is for a list the user typed in: only that can lead to Keyhan, a company network with its own DNS. */
-private fun targets(vault: Vault, own: Boolean): List<Profile> = vault.shownProfiles.filter { Tunnels.supported(it) && (own || !it.isKeyhan) }
+internal fun targets(vault: Vault, own: Boolean): List<Profile> = vault.shownProfiles.filter { Tunnels.supported(it) && (own || !it.isKeyhan) }
 
 private fun targetChoices(vault: Vault, own: Boolean, chosen: String?, onChoose: (String) -> Unit): List<MenuChoice?> = listOf(
     MenuChoice("Direct", "Not through the VPN", chosen = chosen == AppRoutes.DIRECT) { onChoose(AppRoutes.DIRECT) },
@@ -74,28 +61,40 @@ private fun targetChoices(vault: Vault, own: Boolean, chosen: String?, onChoose:
 
 /** Where addresses, sites, countries and services go while a connection has this Mac's traffic. */
 @Composable
-fun RulesPage(host: MacHost, actions: Actions) {
+fun RulesPage(actions: Actions) {
     val vault by Store.vault.collectAsState()
     val status by GeoRules.status.collectAsState()
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
-    var addingApp by remember { mutableStateOf(false) }
-    val whole by host.wholeMac.collectAsState()
     LaunchedEffect(vault.rules.keys) { GeoRules.sync(onlyMissing = true) }
     val busy = vault.rules.keys.any { status[it]?.updating == true }
 
-    PageFrame("Rules", "What goes through the VPN and what goes around it", actions = {
+    PageFrame("Rules", "Where sites and addresses go", actions = {
         MenuOf({
             listOf(
                 MenuChoice("IP addresses or sites", "Ranges and names that you type in", TnIcons.Edit) { actions.open(Over.OwnList(null)) },
                 MenuChoice("A service or a country", "Such as YouTube, or sites in Iran", TnIcons.Globe) { adding = true },
-                MenuChoice("An app", "Such as Telegram, through a connection of its own", TnIcons.Laptop) { addingApp = true },
+                MenuChoice("An app", "Such as Telegram, on the Apps page", TnIcons.Apps) { actions.go(Page.APPS) },
             )
         }) { open -> Action("Add a rule", strong = true, icon = TnIcons.Plus, onClick = open) }
     }) {
         Panel {
             Setting("Everything without a rule", if (vault.restDirect) "Only what a rule sends into the VPN uses it" else "All traffic uses the VPN, except what a rule sends elsewhere") {
                 Choice(listOf(false to "Uses the VPN", true to "Goes direct"), vault.restDirect) { actions.save { Store.setRestDirect(it) } }
+            }
+        }
+
+        Panel {
+            val target = vault.rules[SiteRules.IRAN]
+            val st = status[SiteRules.IRAN]
+            Setting(
+                title(SiteRules.IRAN) + ": every .ir site", if (target == null) "Off: they go like all other sites" else "And other Iranian sites: " + summary(st),
+                if (target != null && st?.error != null && !st.updating) Status.Bad else muted,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (target != null) Target(vault, own = false, target) { actions.save { Store.setRule(SiteRules.IRAN, it) } }
+                    Switch(target != null) { on -> actions.save { Store.setRule(SiteRules.IRAN, if (on) AppRoutes.DIRECT else null) } }
+                }
             }
         }
 
@@ -117,41 +116,10 @@ fun RulesPage(host: MacHost, actions: Actions) {
             }
         }.toTypedArray())
 
-        Caption("Apps")
-        Panel {
-            val routes = vault.appRoutes
-            Setting(
-                "All other apps",
-                when {
-                    routes.othersBlocked -> "Only apps in this list have internet"
-                    routes.onlyListed -> "Only apps in this list use the VPN"
-                    routes.othersDirect -> "Add an app that uses the VPN. Until then all apps do"
-                    else -> "Apps that are not in this list"
-                },
-            ) {
-                Choice(listOf(SiteRules.VPN to "VPN", AppRoutes.DIRECT to "Direct", AppRoutes.BLOCK to "Blocked"), routes.others) { actions.save { Store.setOthers(it) } }
-            }
-        }
-        val apps = vault.appRoutes.apps.toList().sortedBy { MacApps.name(it.first).lowercase() }
-        if (apps.isEmpty()) Panel(onClick = { addingApp = true }) {
-            Text("Add an app", fontWeight = FontWeight.Medium, color = accent)
-            Note("For example, your browser through one connection, your mail through another, and games around the VPN.")
-        } else Rows(*apps.map { (app, target) ->
-            @Composable {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppIcon(app)
-                    Text(MacApps.name(app), Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Target(vault, own = true, target) { actions.save { Store.setApp(app, it) } }
-                    IconAction(TnIcons.Trash, "Remove") { actions.save { Store.setApp(app, null) } }
-                }
-            }
-        }.toTypedArray())
-        if ((apps.isNotEmpty() || vault.appRoutes.others != SiteRules.VPN) && !whole) Note("Rules for apps only work while this Mac's traffic goes through the VPN. Choose that in Settings.", Status.Warn)
-        if (apps.any { MacApps.name(it.first) == "Safari" }) Note("macOS loads Safari's pages together with those that other apps show, so this rule holds for some of them too.")
-
+        val listed = vault.rules - SiteRules.IRAN
         Caption("Services and countries")
-        if (vault.rules.isEmpty()) Note("None")
-        else Rows(*vault.rules.toList().map { (key, target) ->
+        if (listed.isEmpty()) Note("None")
+        else Rows(*listed.toList().map { (key, target) ->
             @Composable {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f)) {
@@ -169,11 +137,10 @@ fun RulesPage(host: MacHost, actions: Actions) {
             Action(if (busy) "Updating…" else "Update lists", enabled = !busy) { scope.launch(Dispatchers.IO) { runCatching { GeoRules.updateAll() } } }
         }
         if (vault.effectiveDns.route == DnsRoute.REMOTE && vault.rules.keys.any { SiteRules.isCountry(it) && it != SiteRules.IRAN }) {
-            Note("With DNS at the other end, sites of a country under names like .com are missed. Choose DNS servers of your own on the DNS page to catch them.")
+            Note("With DNS at the other end, sites of a country under names like .com are missed. Choose DNS servers of your own in Settings to catch them.")
         }
         Note("If two rules match, your own lists win, then the app's, then services, then countries. An app that goes direct or is blocked is so for everything. Of two lists, the narrower range or the longer name wins. A connection chosen for a rule runs next to the VPN, and if it is down, its traffic is blocked rather than sent another way.")
     }
-    if (addingApp) AppSheet(vault, actions) { addingApp = false }
     if (adding) AddSheet(vault, { adding = false }) { key, target ->
         adding = false
         actions.save { Store.setRule(key, target) }
@@ -187,7 +154,7 @@ private fun AddSheet(vault: Vault, onClose: () -> Unit, onAdd: (String, String) 
     var countries by remember { mutableStateOf(false) }
     val found = remember(search, countries) {
         val q = search.trim()
-        (if (countries) SiteRules.countries else SiteRules.SERVICES.map { it.key }).filter { it !in vault.rules && (q.isEmpty() || SiteRules.name(it).contains(q, ignoreCase = true)) }
+        (if (countries) SiteRules.countries else SiteRules.SERVICES.map { it.key }).filter { it !in vault.rules && it != SiteRules.IRAN && (q.isEmpty() || SiteRules.name(it).contains(q, ignoreCase = true)) }
     }
     Sheet("A rule for a service or a country", onClose, { Action("Cancel", onClick = onClose) }) {
         Choice(listOf(false to "Services", true to "Countries"), countries) { countries = it }
@@ -200,49 +167,6 @@ private fun AddSheet(vault: Vault, onClose: () -> Unit, onAdd: (String, String) 
                 }
             }
         }
-    }
-}
-
-/** The apps on this Mac without a rule, and where to send the one that is picked. */
-@Composable
-private fun AppSheet(vault: Vault, actions: Actions, onClose: () -> Unit) {
-    var search by remember { mutableStateOf("") }
-    val all by produceState<List<String>?>(null) { value = withContext(Dispatchers.IO) { runCatching { MacApps.installed() }.getOrDefault(emptyList()) } }
-    val found = all.orEmpty().filter { it !in vault.appRoutes.apps && MacApps.name(it).contains(search.trim(), ignoreCase = true) }
-    fun add(app: String, target: String) {
-        onClose()
-        actions.save { Store.setApp(app, target) }
-    }
-    Sheet("A rule for an app", onClose, { Action("Cancel", onClick = onClose) }) {
-        Field("", search, { search = it }, Modifier.fillMaxWidth(), hint = "Search", icon = TnIcons.Search)
-        LazyColumn(Modifier.fillMaxWidth().height(300.dp)) {
-            if (found.isEmpty()) item { Note(if (all == null) "Looking for apps…" else "Nothing found") }
-            items(found, key = { it }) { app ->
-                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppIcon(app)
-                    Text(MacApps.name(app), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    MenuOf({ targetChoices(vault, own = true, chosen = null) { add(app, it) } }) { open -> Action("Send it…", onClick = open) }
-                }
-            }
-        }
-    }
-}
-
-/** The app's own icon, as Finder shows it. */
-@Composable
-internal fun AppIcon(app: String) {
-    val image by produceState<ImageBitmap?>(null, app) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val icon = FileSystemView.getFileSystemView().getSystemIcon(File(app), 32, 32) ?: return@runCatching null
-                BufferedImage(icon.iconWidth, icon.iconHeight, BufferedImage.TYPE_INT_ARGB).also { b ->
-                    b.createGraphics().apply { icon.paintIcon(null, this, 0, 0) }.dispose()
-                }.toComposeImageBitmap()
-            }.getOrNull()
-        }
-    }
-    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-        image?.let { Image(it, null, Modifier.size(24.dp)) } ?: Icon(TnIcons.Laptop, null, Modifier.size(18.dp), tint = muted)
     }
 }
 
