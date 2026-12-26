@@ -60,6 +60,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowVpnService
 import org.robolectric.shadows.ShadowDialog
 
 /** Taps through the app without a phone, and leaves pictures of its pages in build/screens. */
@@ -177,10 +178,10 @@ class ScreensTest {
         )
         if (vpnState().value.up) {
             Usage.started(null)
-            Usage.report(sums, now - 1_000)
+            Usage.report(sums, now = now - 1_000)
             sums = listOf("com.chat" to 2_300_000L, "com.video" to 640_000L, "com.browser" to 120_000L)
                 .associate { (app, more) -> app to (sums[app] ?: Used()) + Used(more / 30, more) }
-            Usage.report(sums, now)
+            Usage.report(sums, now = now)
         }
     }
 
@@ -288,6 +289,8 @@ class ScreensTest {
 
     /** Samsung's weather app, for one, has no icon among the apps. */
     @Test fun aBlockedAppWithoutALauncherIconCanBeFoundAndKeptBlocked() {
+        // Android was told before that Tunely may have the VPN.
+        ShadowVpnService.setPrepareResult(null)
         fill()
         install("com.weather", "Weather", 0xFF1E88E5, launcher = false)
         Store.setApp("com.weather", AppRoutes.BLOCK)

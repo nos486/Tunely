@@ -24,6 +24,6 @@ public final class Meter {
     /** Connection [n] belongs to the app with this [uid]; -1 if that can't be told. */
     public static native void owner(int n, int uid);
 
-    /** For each app since the process started: uid, bytes sent, bytes received. */
+    /** For each app since the process started: uid, bytes sent, bytes received, and when it was last used (seconds since 1970, or 0). */
     public static native long[] read();
 }

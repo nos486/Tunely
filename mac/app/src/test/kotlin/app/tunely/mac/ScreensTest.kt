@@ -90,8 +90,8 @@ class ScreensTest {
         )
 
         val start = System.currentTimeMillis()
-        Usage.report(emptyMap(), start)
-        Usage.report(mapOf("/Applications/Google Chrome.app" to Used(41_000, 2_300_000), "/Applications/Telegram.app" to Used(3_000, 120_000)), start + 1_000)
+        Usage.report(emptyMap(), now = start)
+        Usage.report(mapOf("/Applications/Google Chrome.app" to Used(41_000, 2_300_000), "/Applications/Telegram.app" to Used(3_000, 120_000)), now = start + 1_000)
 
         val out = File(System.getProperty("tunely.screens")).apply { mkdirs() }
         val tunnels = Tunnels(host)
