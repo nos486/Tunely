@@ -110,7 +110,10 @@ sealed interface Screen {
     data object Logs : Screen
     data object Dns : Screen
     /** Pick the apps of [target]: a connection's id, AppRoutes.DIRECT, AppRoutes.BLOCK, SiteRules.VPN, or what targetOf gives for a network. With [make], for this new profile. */
-    data class PickApps(val target: String, val make: RouteProfile? = null) : Screen
+    data class PickApps(val target: String, val make: RouteProfile? = null) : Screen {
+        /** What is ticked but not saved yet, so that it is still there after a look at the connection. */
+        val ticks = mutableStateOf<Set<String>?>(null)
+    }
     /** Name a new routing profile, and choose what it starts with. */
     data object NewProfile : Screen
     data class EditProfile(val id: String) : Screen
@@ -228,7 +231,12 @@ private fun Page(s: Screen, stack: MutableList<Screen>, go: (Screen) -> Unit, ba
         })
         Screen.Logs -> LogsScreen(onBack = back)
         Screen.Dns -> DnsScreen(onBack = back)
-        is Screen.PickApps -> PickAppsScreen(target = s.target, make = s.make, onBack = { if (s.make != null && before() == Screen.NewProfile && Store.vault.value.routeProfile == s.make.id) stack.clear() else back() })
+        is Screen.PickApps -> PickAppsScreen(
+            target = s.target, make = s.make, ticks = s.ticks,
+            // Not from the connection's own pages, which would open each other without end.
+            onDetails = if (before() == null) ({ go(Screen.Detail(it)) }) else null,
+            onBack = { if (s.make != null && before() == Screen.NewProfile && Store.vault.value.routeProfile == s.make.id) stack.clear() else back() },
+        )
         is Screen.EditProfile -> EditProfileScreen(id = s.id, onBack = back)
         Screen.NewProfile -> NewProfileScreen(onBack = back, onPick = { go(Screen.PickApps(SiteRules.VPN, it)) })
         // Its place is taken by the rule's own page, so "back" from there leads to the list.

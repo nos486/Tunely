@@ -39,6 +39,29 @@ class RoutesTest {
     }
 
     @Test
+    fun appsArePutIntoTheVpnAndTakenOut() {
+        val nearby = "com.android.bips"
+        val known = listOf("bank", "game", "tube", "chat", "mail", nearby)
+        val all = v.copy(appRoutes = AppRoutes(mapOf("bank" to AppRoutes.DIRECT, "game" to AppRoutes.BLOCK, "tube" to "b", "mail" to "a")))
+        // "a" is the VPN's connection.
+        assertEquals(setOf("chat", "mail"), all.vpnApps(known))
+        val changed = all.withVpnApps(on = listOf("game", nearby), off = listOf("mail"))
+        assertEquals(mapOf("bank" to AppRoutes.DIRECT, "tube" to "b", nearby to SiteRules.VPN, "mail" to AppRoutes.DIRECT), changed.appRoutes.apps)
+        assertEquals(setOf("game", "chat", nearby), changed.vpnApps(known))
+        // Out again, it is as before: automatic.
+        assertFalse(nearby in changed.withVpnApps(emptyList(), listOf(nearby)).appRoutes.apps)
+
+        // When all others go another way, only what was sent there is in it.
+        for (few in listOf(all.copy(appRoutes = all.appRoutes.copy(othersBlocked = true)), all.copy(appRoutes = all.appRoutes.copy(othersDirect = true)), all.copy(restDirect = true))) {
+            assertEquals(setOf("mail"), few.vpnApps(known))
+            val r = few.withVpnApps(on = listOf("chat"), off = listOf("mail"))
+            assertEquals(setOf("chat"), r.vpnApps(known))
+            assertFalse("mail" in r.appRoutes.apps)
+            assertEquals(SiteRules.VPN, r.wayOfApp("chat"))
+        }
+    }
+
+    @Test
     fun aBlockedAppIsInsideTheVpnButHasNoConnection() {
         val r = AppRoutes(mapOf("game" to AppRoutes.BLOCK), othersDirect = true)
         assertEquals(emptyList<String>(), r.connections)

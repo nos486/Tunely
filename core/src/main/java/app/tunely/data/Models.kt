@@ -421,6 +421,23 @@ data class Vault(
     fun isNearbyApp(app: String): Boolean = bypassLan && app in LocalWifiApps.packages &&
         !appRoutes.othersBlocked && !appRoutes.onlyListed && !restDirect
 
+    /** An app without a choice of its own uses the VPN, so what can be chosen is which ones don't. */
+    val allUseVpn: Boolean get() = appRoutes.others == SiteRules.VPN && !restDirect
+
+    /** The apps among [known] that go through the VPN's own connection: when [allUseVpn] nearly all, otherwise those sent there. */
+    fun vpnApps(known: Collection<String>): Set<String> {
+        val ways = setOf(SiteRules.VPN, plan.lastOrNull()?.id)
+        return known.filterTo(LinkedHashSet()) { (if (allUseVpn) wayOfApp(it) else appRoutes.apps[it]) in ways }
+    }
+
+    /** Puts the apps [on] into the VPN and takes [off] out of it. What was chosen for all others stays as it is. */
+    fun withVpnApps(on: Collection<String>, off: Collection<String>): Vault {
+        // Without a choice they are in it by themselves, except for those that look for devices nearby.
+        val (free, chosen) = on.partition { allUseVpn && !isNearbyApp(it) }
+        val direct = off.filter { allUseVpn && !isNearbyApp(it) }
+        return copy(appRoutes = appRoutes.copy(apps = appRoutes.apps - free.toSet() - off.toSet() + chosen.associateWith { SiteRules.VPN } + direct.associateWith { AppRoutes.DIRECT }))
+    }
+
     /** The network that the traffic of the connection [id] is kept to: that of the first one on its way. */
     fun netOf(id: String): NetPin = (pathOf(id).firstOrNull() ?: id).let { first -> profiles.firstOrNull { it.id == first }?.net } ?: NetPin.ANY
 
