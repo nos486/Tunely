@@ -53,6 +53,7 @@ import app.tunely.data.Usage
 import app.tunely.data.UsageHistory
 import app.tunely.data.Used
 import app.tunely.ssh.formatBytes
+import app.tunely.geo.IranianApps
 import app.tunely.vpn.AppMeter
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +70,7 @@ private val SPANS = listOf("Live" to DAYS_LIVE, "Today" to 1, "7 days" to 7, "30
 
 /** What every app uses, now and before, and which way it goes. A tap on one opens what can be chosen for it. */
 @Composable
-fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) -> Unit) {
+fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) -> Unit, onPickApps: (String) -> Unit) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
     val history by Usage.history.collectAsState()
@@ -84,6 +85,8 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
     var clearing by remember { mutableStateOf(false) }
     val installed by produceState<List<AppInfo>?>(null) { value = withContext(Dispatchers.IO) { InstalledApps.list(ctx) } }
     val labels = remember(installed) { installed.orEmpty().associate { it.pkg to it.label } }
+
+    val suggested = vault.directToSuggest(rememberIranian(installed))
 
     // Only while this is on the screen, so it costs nothing the rest of the time.
     val owner = LocalLifecycleOwner.current
@@ -119,6 +122,9 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
             state = list,
             contentPadding = PaddingValues(start = Ds.screen, end = Ds.screen, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 24.dp),
         ) {
+            if (suggested.isNotEmpty()) item(key = "iranian") {
+                IranianSuggestion(suggested, Modifier.animateItem().padding(bottom = Ds.gapXl)) { onPickApps(AppRoutes.DIRECT) }
+            }
             if (!AppMeter.supported) item(key = "old") {
                 Note("Seeing what each app uses, and giving one a connection of its own, needs Android 10 or newer. On this phone, apps can only be kept out of the VPN.")
             } else {
@@ -192,6 +198,36 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
     )
 }
 
+/** The Iranian ones of [apps]; empty until they are known. */
+@Composable
+private fun rememberIranian(apps: List<AppInfo>?): Set<String> {
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { IranianApps.sync() } }
+    val version by IranianApps.version.collectAsState()
+    val iranian by produceState(emptySet<String>(), apps, version) {
+        value = withContext(Dispatchers.IO) { IranianApps.among(apps.orEmpty().map { it.pkg }) }
+    }
+    return iranian
+}
+
+/** Offers to send [apps] direct. */
+@Composable
+private fun IranianSuggestion(apps: Set<String>, modifier: Modifier, onChoose: () -> Unit) {
+    val one = apps.size == 1
+    Panel(modifier, spacing = 10.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(if (one) "1 Iranian app uses the VPN" else "${apps.size} Iranian apps use the VPN", fontWeight = FontWeight.Medium, fontSize = Ds.textName)
+            Muted("Many Iranian apps don't work from abroad. Direct, they skip the VPN and use your own internet.")
+        }
+        AppIconStack(apps.toList(), max = 7, size = 28.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton(onClick = { Store.answerDirect(apps, yes = true) }) { Text(if (one) "Send direct" else "Send all direct") }
+            GhostButton(onClick = onChoose) { Text("Choose") }
+            Spacer(Modifier.weight(1f))
+            GhostButton(onClick = { Store.answerDirect(apps, yes = false) }) { Text("No") }
+        }
+    }
+}
+
 /** A titled run of [rows] that looks like one card. Nothing when there are none. */
 private fun <T> LazyListScope.group(title: String, rows: List<T>, id: (T) -> String, row: @Composable (T, Modifier) -> Unit) {
     if (rows.isEmpty()) return
@@ -251,12 +287,18 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
         // The ones already chosen come first, and stay there while ticks change.
         value = withContext(Dispatchers.IO) { InstalledApps.list(ctx).sortedBy { it.pkg !in before } }
     }
+    val iranian = if (direct) rememberIranian(apps) else emptySet()
+    /** Those that can be ticked in one go: not the ones the user gave another way. */
+    val toTick = iranian.filter { it !in chosen && (routes.apps[it] ?: target) == target }
     val shown = apps.orEmpty().filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
+        .sortedBy { if (it.pkg in before) 0 else if (it.pkg in iranian) 1 else 2 }
 
     fun save() {
         val installed = apps ?: return
         val pick = installed.map { it.pkg }.filter { it in chosen }
         if (pick.toSet() != before) Store.setApps(target, pick)
+        // They were at the top of this list, so the user has decided about them.
+        if (iranian.isNotEmpty()) Store.answerDirect(iranian, yes = false)
         onBack()
     }
 
@@ -275,6 +317,13 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
             ) {
                 if (!direct && !AppRouter.supported) Note((if (block) "Blocking an app" else "Choosing a connection for an app") + " needs Android 10 or newer.")
                 SearchField(query, "Search apps") { query = it }
+                if (toTick.isNotEmpty()) Panel {
+                    ListRow(
+                        if (toTick.size == 1) "1 Iranian app" else "${toTick.size} Iranian apps",
+                        "Many don't work through a VPN abroad",
+                        trailing = { TonalButton(onClick = { chosen = chosen + toTick }) { Text("Tick all") } },
+                    )
+                }
                 Caption(
                     if (chosen.isEmpty()) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet while the VPN is on" else "use this connection")
                     else "${chosen.size} chosen",

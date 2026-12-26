@@ -10,6 +10,7 @@ import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
 import app.tunely.data.Store
 import app.tunely.geo.GeoRules
+import app.tunely.geo.IranianApps
 import app.tunely.ui.MainActivity
 import java.io.File
 import java.util.concurrent.Executors
@@ -109,6 +110,7 @@ class TunelyVpnService : VpnService() {
         val routing = AppRouter.supported && Store.vault.value.appRoutes.splits
         val useFront = ownDns || Store.vault.value.hasRules || routing
         GeoRules.sync()
+        IranianApps.sync()
         val started = try {
             val route = if (routing) routeByApp(port) else null
             val enginePort = if (useFront) DnsFront(port, route = route).start().also { front = it }.port else port
