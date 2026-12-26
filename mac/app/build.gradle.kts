@@ -103,7 +103,11 @@ dependencies {
     testImplementation(libs.junit)
 }
 
+// For the icons of apps (AppIcons.kt).
+val macIcons = "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED"
+
 tasks.test {
+    if (mac) jvmArgs(macIcons)
     dependsOn(xray, netstack)
     // The saved data is one for a whole program, so each test class gets its own.
     forkEvery = 1
@@ -117,9 +121,6 @@ tasks.test {
         showStandardStreams = System.getenv("TUNELY_VPN_TEST") != null
     }
 }
-
-// For the icons of apps (AppIcons.kt).
-val macIcons = "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED"
 
 compose.desktop.application {
     mainClass = "app.tunely.mac.MainKt"
