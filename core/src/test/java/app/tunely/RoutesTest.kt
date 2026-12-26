@@ -6,6 +6,7 @@ import app.tunely.data.Kind
 import app.tunely.data.NetCopy
 import app.tunely.data.NetPin
 import app.tunely.data.OnNewApp
+import app.tunely.data.OwnRule
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
 import app.tunely.data.Vault
@@ -37,6 +38,18 @@ class RoutesTest {
         assertTrue(r.isNearbyApp("com.android.bips"))
         assertFalse(r.isNearbyApp("other"))
         assertFalse(r.copy(appRoutes = r.appRoutes.copy(othersBlocked = true)).isNearbyApp("com.android.bips"))
+    }
+
+    @Test
+    fun theSitesOfAWayAreThoseOfItsRules() {
+        val own = OwnRule(name = "Office", sites = listOf("company.com"), target = "a")
+        val r = v.copy(siteRules = mapOf("s-youtube" to "b", "s-google" to SiteRules.VPN), ownRules = listOf(own, own.copy(id = "off", on = false)))
+        // "a" is the VPN's connection.
+        assertEquals(listOf(own), r.ownRulesTo(SiteRules.VPN))
+        assertEquals(listOf(own), r.ownRulesTo("a"))
+        assertEquals(listOf("s-google"), r.rulesTo(SiteRules.VPN))
+        assertEquals(listOf("s-youtube"), r.rulesTo("b"))
+        assertEquals(emptyList<OwnRule>(), r.ownRulesTo(AppRoutes.BLOCK))
     }
 
     @Test

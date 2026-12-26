@@ -294,15 +294,15 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
         else -> Traffic.lately(lane.profile?.id)
     }
     fun open(lane: Lane) {
-        val others = vault.appRoutes.others
         when {
             lane.kind == LaneKind.PROXY -> actions.open(Over.Details(lane.profile!!.id))
             !whole -> if (lane.profile != null) actions.open(Over.Details(lane.profile.id)) else actions.go(Page.RULES)
+            // What the card shows is what opens: the rules when it has only sites.
+            lane.apps.isEmpty() && lane.sites.isNotEmpty() -> actions.go(Page.RULES)
             lane.kind == LaneKind.DIRECT -> actions.picking = AppRoutes.DIRECT
             // With all others blocked, the choice is who is not.
-            lane.kind == LaneKind.BLOCKED -> actions.picking = if (others == AppRoutes.BLOCK) SiteRules.VPN else AppRoutes.BLOCK
+            lane.kind == LaneKind.BLOCKED -> actions.picking = if (vault.appRoutes.othersBlocked) SiteRules.VPN else AppRoutes.BLOCK
             lane.kind == LaneKind.OWN -> actions.picking = lane.profile!!.id
-            others == SiteRules.VPN -> actions.open(Over.Details(lane.profile!!.id))
             else -> actions.picking = SiteRules.VPN
         }
     }
