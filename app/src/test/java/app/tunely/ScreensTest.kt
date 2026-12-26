@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import app.tunely.data.AdList
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
 import app.tunely.data.Denial
@@ -45,7 +46,9 @@ import app.tunely.data.Usage
 import app.tunely.data.UsageHistory
 import app.tunely.data.Used
 import app.tunely.data.Vault
+import app.tunely.geo.AdBlock
 import app.tunely.geo.GeoRules
+import app.tunely.geo.NameSet
 import app.tunely.service.DayUse
 import app.tunely.service.NewApps
 import app.tunely.service.Phase
@@ -595,6 +598,38 @@ class ScreensTest {
         assertEquals(emptyList<ChainEntry>(), Store.bootChain())
         assertEquals(false, Store.vault.value.stays)
         shoot("home-tunely-off")
+    }
+
+    @Test fun blocksAdsWithoutAVpn() {
+        ShadowVpnService.setPrepareResult(null)
+        val today = java.time.LocalDate.now().toEpochDay()
+        val names = NameSet.parse((1..150).joinToString("\n") { "ads$it.example" }).bytes()
+        File(ctx.filesDir, "ads").apply { mkdirs() }.let { d ->
+            File(d, "NORMAL.bin").writeBytes(names)
+            File(d, "iran.bin").writeBytes(names)
+            File(d, "counts.json").writeText("""{"days":{"$today":{"asked":4210,"blocked":815},"${today - 1}":{"asked":9120,"blocked":2044}},"names":{"ads1.example":412,"ads2.example":96}}""")
+        }
+        AdBlock.init()
+        fill()
+        Store.setPower(true)
+        open()
+        tap("Settings")
+        tap("Ad blocker")
+        tap("Block ads and trackers")
+        assertEquals(true, Store.vault.value.namesHere)
+        assertEquals(true, AdBlock.blocks("x.ads1.example"))
+        compose.onAllNodesWithText("815 blocked").onFirst().assertExists()
+        shoot("ads")
+        tap("Strong")
+        assertEquals(AdList.PRO, Store.vault.value.ads.list)
+        tap("Normal")
+        tap("Allow")
+        assertEquals(setOf("ads1.example"), Store.vault.value.ads.allowed)
+        tap("DNS server")
+        tap("Use my DNS servers too")
+        shoot("dns")
+        tap("Save")
+        assertEquals(true, Store.vault.value.dns.alone)
     }
 
     @Test fun theFirewallEndsTheVpnOnlyWhenTheUserSaysSo() {

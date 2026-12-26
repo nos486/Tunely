@@ -127,6 +127,7 @@ sealed interface Screen {
     data object Keyhan : Screen
     /** What holds while Tunely is on, with a VPN connection or without. */
     data object Firewall : Screen
+    data object Ads : Screen
     /** Where [app], or every app, connects to. */
     data class Requests(val app: String?) : Screen
     /** Choose an app to look at its requests. */
@@ -186,7 +187,7 @@ fun AppRoot(start: Tab = Tab.HOME) {
                     )
                     Tab.APPS -> AppsScreen(onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) })
                     Tab.RULES -> RulesScreen(onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) }, onOwn = { go(Screen.OwnRule(it)) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) })
-                    Tab.SETTINGS -> SettingsScreen(onDns = { go(Screen.Dns) }, onLogs = { go(Screen.Logs) }, onKeyhan = { go(Screen.Keyhan) })
+                    Tab.SETTINGS -> SettingsScreen(onDns = { go(Screen.Dns) }, onAds = { go(Screen.Ads) }, onLogs = { go(Screen.Logs) }, onKeyhan = { go(Screen.Keyhan) })
                 }
             }
         }
@@ -257,10 +258,11 @@ private fun Page(s: Screen, stack: MutableList<Screen>, go: (Screen) -> Unit, ba
         is Screen.OwnRule -> OwnRuleScreen(id = s.id, onBack = back)
         is Screen.Rule -> RuleScreen(key = s.key, onBack = back, onDns = { go(Screen.Dns) })
         is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
-        Screen.Firewall -> FirewallScreen(onBack = back, onPickApps = { go(Screen.PickApps(it)) }, onRequests = { go(Screen.Requests(null)) })
+        Screen.Firewall -> FirewallScreen(onBack = back, onPickApps = { go(Screen.PickApps(it)) }, onRequests = { go(Screen.Requests(null)) }, onAds = { go(Screen.Ads) })
         is Screen.Requests -> RequestsScreen(app = s.app, onBack = back, onApp = { go(Screen.Requests(it)) }, onPick = { go(Screen.PickRequests) })
         // Its place is taken by the app's page.
         Screen.PickRequests -> PickRequestsScreen(onBack = back, onPick = { stack[stack.lastIndex] = Screen.Requests(it) })
+        Screen.Ads -> AdBlockScreen(onBack = back, onDns = { go(Screen.Dns) })
         Screen.Keyhan -> KeyhanScreen(onBack = back, onDetails = { go(Screen.Detail(it)) }, onApps = { go(Screen.PickApps(it)) })
     }
 }

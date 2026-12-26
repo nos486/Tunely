@@ -6,6 +6,8 @@ import java.io.ByteArrayOutputStream
 object DnsWire {
     const val TYPE_A = 1
     const val TYPE_AAAA = 28
+    /** How long an app may keep [refusal], in seconds. Short, for a site that is allowed after all. */
+    private const val REFUSED_TTL = 60
     private const val TYPE_OPT = 41
     const val RCODE_OK = 0
     const val RCODE_SERVFAIL = 2
@@ -137,6 +139,13 @@ object DnsWire {
             out.write(a)
         }
         return out.toByteArray()
+    }
+
+    /** The answer for a name that is blocked: an address where nothing is, so that nobody asks elsewhere or again. */
+    fun refusal(query: ByteArray): ByteArray = when (questionType(query)) {
+        TYPE_A -> answer(query, listOf(ByteArray(4)), REFUSED_TTL)
+        TYPE_AAAA -> answer(query, listOf(ByteArray(16)), REFUSED_TTL)
+        else -> reply(query, RCODE_OK)
     }
 
     /** The name in the first question, lower case, without the final dot. */

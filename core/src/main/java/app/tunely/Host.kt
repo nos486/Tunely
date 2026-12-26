@@ -45,6 +45,12 @@ interface Host {
     /** It is off. Does nothing if [profileId] did not hold the VPN. */
     fun vpnDown(profileId: String)
 
+    /**
+     * Asks the DNS server of the network the device is on, as if Tunely weren't there. Blocks. Null if this
+     * system can't; throws if there is no answer.
+     */
+    fun systemDns(query: ByteArray): ByteArray? = null
+
     companion object {
         lateinit var current: Host
     }
