@@ -9,13 +9,13 @@ package app.tunely.data
  *
  * Google Play services, which does Cast and Quick Share on most phones, is not here on purpose: that
  * would take sign-in and all its other traffic out of the VPN too. It is covered by allowBypass() in
- * TunelyVpnService, which lets an app that asks for the Wi-Fi network by itself have it.
+ * TunelyVpnService, which lets an app that asks for the Wi-Fi network by itself have it. Files by Google
+ * only opens that Quick Share, so it goes like all other apps.
  */
 object LocalWifiApps {
     val packages: Set<String> = setOf(
-        // Google: Cast and Google Home, Files (Quick Share), printing over Wi-Fi
+        // Google: Cast and Google Home, printing over Wi-Fi
         "com.google.android.apps.chromecast.app",
-        "com.google.android.apps.nbu.files",
         "com.android.bips",
         // Miracast on Qualcomm phones
         "com.qualcomm.wfd.service",

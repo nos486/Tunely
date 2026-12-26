@@ -27,6 +27,11 @@ class RoutesTest {
         assertEquals(AppRoutes.DIRECT, r.copy(appRoutes = r.appRoutes.copy(othersDirect = true)).wayOfApp("other"))
         assertEquals(AppRoutes.DIRECT, r.wayOfApp("com.android.bips"))
         assertEquals(SiteRules.VPN, r.copy(bypassLan = false).wayOfApp("com.android.bips"))
+        // Quick Share is part of Play services, so Files has no reason to stay out.
+        assertEquals(SiteRules.VPN, r.wayOfApp("com.google.android.apps.nbu.files"))
+        assertTrue(r.isNearbyApp("com.android.bips"))
+        assertFalse(r.isNearbyApp("other"))
+        assertFalse(r.copy(appRoutes = r.appRoutes.copy(othersBlocked = true)).isNearbyApp("com.android.bips"))
     }
 
     @Test
