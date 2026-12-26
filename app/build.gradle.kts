@@ -143,7 +143,13 @@ android {
     // ScreensTest runs the app itself, with its manifest and resources, and leaves pictures of it.
     testOptions.unitTests {
         isIncludeAndroidResources = true
-        all { it.systemProperty("tunely.screens", layout.buildDirectory.dir("screens").get().asFile.path) }
+        all {
+            it.systemProperty("tunely.screens", layout.buildDirectory.dir("screens").get().asFile.path)
+            // Robolectric fetches Android itself while the tests run. Maven Central often refuses GitHub's
+            // machines ("429 Too Many Requests"), so it asks Google's copy of it.
+            it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        }
     }
 
     lint {
