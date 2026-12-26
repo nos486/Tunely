@@ -363,6 +363,9 @@ class ScreensTest {
         fill()
         connect()
         open()
+        // Without a name to sign in with, it can't be saved.
+        Store.upsert(ikev2.copy(username = "me"))
+        settle()
         tap("Connections")
         scrollTo("Paris")
         tap("Paris")
