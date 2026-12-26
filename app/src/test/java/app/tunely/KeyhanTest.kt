@@ -186,6 +186,28 @@ class KeyhanTest {
     }
 
     @Test
+    fun mergingServersKeepsUserChoicesAndRefreshesFromTheServer() {
+        val have = listOf(
+            KeyhanServer("10.14.39.232", 1, "Biling-1", enabled = false), // user turned off, server renames it
+            KeyhanServer("my.manual", 99, "Mine"),                         // added by hand, server never names it
+        )
+        val fromServer = listOf(
+            KeyhanServer("10.14.39.232", 7, "Trust-Master"),
+            KeyhanServer("10.14.39.233", 8, "Trust-Slave"), // new address
+        )
+        val merged = app.tunely.keyhan.mergeServers(have, fromServer)
+        // Known address: server's id and name win, the user's off choice stays.
+        assertEquals(KeyhanServer("10.14.39.232", 7, "Trust-Master", enabled = false), merged[0])
+        // Hand-added server the list no longer names is kept.
+        assertEquals(KeyhanServer("my.manual", 99, "Mine"), merged[1])
+        // A brand-new address is added, enabled.
+        assertEquals(KeyhanServer("10.14.39.233", 8, "Trust-Slave"), merged[2])
+        assertEquals(3, merged.size)
+        // With nothing from the server, the list is left exactly as it is.
+        assertEquals(have, app.tunely.keyhan.mergeServers(have, emptyList()))
+    }
+
+    @Test
     fun keyhanAppsStayInTheVpnNextToTheAppsKeptOutside() {
         val r = AppRoutes(mapOf("com.work" to "k", AppRoutes.ANDROID_AUTO to "k", "com.android.bips" to "k"), othersDirect = true)
         assertEquals(setOf("com.work", "com.android.bips"), r.inside)
