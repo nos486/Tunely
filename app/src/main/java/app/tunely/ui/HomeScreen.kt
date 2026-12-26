@@ -122,8 +122,9 @@ fun HomeScreen(
     var opened by remember { mutableStateOf(emptyMap<String, Long>()) }
     LaunchedEffect(owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // Once is enough: no other app is opened while this one is looked at.
+            opened = withContext(Dispatchers.IO) { if (AppRouter.supported) UsageAccess.opened(ctx) else emptyMap() }
             while (true) {
-                opened = withContext(Dispatchers.IO) { if (AppRouter.supported) UsageAccess.opened(ctx) else emptyMap() }
                 // The first sums since the page was opened come in now.
                 delay(400)
                 last = withContext(Dispatchers.IO) {
