@@ -153,7 +153,7 @@ fun AppRoot(start: Tab = Tab.HOME) {
                 when (tab) {
                     Tab.HOME -> HomeScreen(
                         onDetails = { go(Screen.Detail(it)) }, onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) },
-                        onConnections = { show(Tab.CONNECTIONS) }, onApps = { show(Tab.APPS) }, onSettings = { show(Tab.SETTINGS) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) },
+                        onConnections = { show(Tab.CONNECTIONS) }, onApps = { show(Tab.APPS) }, onSettings = { show(Tab.SETTINGS) }, onLogs = { go(Screen.Logs) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) },
                     )
                     Tab.CONNECTIONS -> ConnectionsScreen(
                         onDetails = { go(Screen.Detail(it)) }, onAdd = { go(Screen.Edit(null, it)) },
