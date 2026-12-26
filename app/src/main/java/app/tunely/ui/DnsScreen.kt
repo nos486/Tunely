@@ -52,7 +52,7 @@ private class RouteOption(val route: DnsRoute, val title: String, val subtitle: 
 private val routeOptions = listOf(
     RouteOption(
         DnsRoute.REMOTE, "Far end of the chain (default)",
-        "The last server resolves names. Your DNS servers below are not used.",
+        "The last server resolves names, and not your own DNS servers.",
     ),
     RouteOption(
         DnsRoute.TUNNEL, "Through the whole chain",
