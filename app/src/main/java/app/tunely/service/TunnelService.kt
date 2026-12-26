@@ -37,6 +37,7 @@ import app.tunely.ssh.formatBytes
 import app.tunely.ui.MainActivity
 import app.tunely.vpn.AppRouter
 import app.tunely.vpn.PinnedNetworks
+import app.tunely.vpn.Requests
 import app.tunely.vpn.VpnBridge
 import app.tunely.xray.freePort
 import kotlinx.coroutines.CoroutineScope
@@ -139,10 +140,12 @@ class TunnelService : Service() {
         scope.launch {
             Store.vault.map { Triple(it.on, it.keepVpn, it.onNewApp) }.distinctUntilChanged().drop(1).collect { main.post { if (running && !stopIfIdle()) updateNotification() } }
         }
+        scope.launch { Store.vault.map { it.appRoutes.denied }.distinctUntilChanged().drop(1).collect { Requests.recheck() } }
         scope.launch {
             // Apps or sites were given to other connections: start or stop those, then rebuild the VPN, which
             // also ends the open connections so none stays on the old route.
-            Store.vault.map { it.appRoutes to it.routing }.distinctUntilChanged().drop(1).collect {
+            // Where an app may not go is looked up for each connection, so nothing has to start again for that.
+            Store.vault.map { listOf(it.appRoutes.copy(denied = emptyMap()), it.routing, it.looked, it.looksAtAll) }.distinctUntilChanged().drop(1).collect {
                 main.post {
                     if (stopIfIdle()) return@post
                     if (runners.isEmpty()) {

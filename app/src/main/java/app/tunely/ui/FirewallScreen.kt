@@ -51,7 +51,7 @@ internal fun firewallProblem(vault: Vault): String? {
     val vpn by VpnBridge.state.collectAsState()
     var late by remember { mutableStateOf(false) }
     val carried = vault.chain.lastOrNull()?.vpn == true
-    val missing = AppRouter.supported && vault.stays && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.keepVpn || vault.wall(Net.current) != null)
+    val missing = AppRouter.supported && vault.stays && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.keepVpn || vault.looksAtAll || vault.wall(Net.current) != null)
     LaunchedEffect(missing) {
         late = false
         // It takes a moment to start.
@@ -79,7 +79,7 @@ fun FirewallHint(vault: Vault) {
 
 /** Everything that holds without a VPN too: who has no internet, and who only on one kind of network. */
 @Composable
-fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit) {
+fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit, onRequests: () -> Unit) {
     val vault by Store.vault.collectAsState()
     val routes = vault.appRoutes
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackTopBar("Firewall", onBack) }) { pad ->
@@ -103,6 +103,15 @@ fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit) {
             }
             Group("Wi-Fi only", "Never uses your mobile data. No internet without Wi-Fi.", routes.pinned.filterValues { it == NetPin.WIFI }.keys, onClick = { onPickApps(targetOf(NetPin.WIFI)) })
             Group("Mobile data only", "Goes over mobile data even while the phone is on Wi-Fi. No internet without it.", routes.pinned.filterValues { it == NetPin.MOBILE }.keys, onClick = { onPickApps(targetOf(NetPin.MOBILE)) })
+            Panel(onClick = onRequests, spacing = 10.dp) {
+                ListRow("Requests", "See where an app connects to, block single addresses, sites or ports, or save its traffic to a file", trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (vault.looks) Muted(if (vault.looksAtAll) "All apps" else "${vault.looked.size}")
+                        Icon(TnIcons.ChevronDown, null, Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                })
+                if (vault.looked.isNotEmpty()) AppIconStack(vault.looked.toList(), max = 8, size = 28.dp)
+            }
             Panel {
                 ListRow(
                     "Newly installed apps",
