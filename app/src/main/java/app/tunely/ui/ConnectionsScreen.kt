@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +58,7 @@ import app.tunely.service.Phase
 import app.tunely.service.SubscriptionUpdater
 import app.tunely.service.TestResult
 import app.tunely.service.TunnelHub
+import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
 import app.tunely.vpn.AppRouter
 
@@ -92,9 +95,13 @@ fun ConnectionsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TabTopBar("Connections", if (vault.profiles.isEmpty()) "" else "${vault.shownProfiles.size} saved" + if (running > 0) ", $running running" else "") {
+            TabTopBar("VPN", if (vault.profiles.isEmpty()) "" else "${vault.shownProfiles.size} saved" + if (running > 0) ", $running running" else "") {
                 if (profiles.isNotEmpty()) IconAction(TnIcons.Pulse, "Test", { testMenu = true })
                 IconAction(TnIcons.Plus, "Add", { adding = true }, filled = true)
+                if (vault.plan.isNotEmpty()) {
+                    val on = vault.chain.isNotEmpty()
+                    Toggle(on, { if (on) TunnelService.send(ctx, TunnelService.ACTION_STOP_ALL) else run(vault.plan) }, Modifier.padding(start = 6.dp).semantics { contentDescription = if (on) "Disconnect" else "Connect" })
+                }
             }
         },
     ) { pad ->

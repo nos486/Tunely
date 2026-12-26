@@ -194,7 +194,7 @@ fun NewProfileScreen(onBack: () -> Unit, onPick: (RouteProfile) -> Unit) {
                 item { Option("Only some apps use the VPN", "All others go direct", start == Start.VPN) { start = Start.VPN } }
             }
             item { Option("Copy of ${current.name}", current.summary, start == Start.COPY) { start = Start.COPY } }
-            item { Muted("It is used at once. Then choose more for it in the Apps and Rules tabs.", Modifier.padding(horizontal = 4.dp)) }
+            item { Muted("It is used at once. Then choose more for it in the Firewall tab, under Apps and Rules.", Modifier.padding(horizontal = 4.dp)) }
         }
     }
 }

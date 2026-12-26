@@ -16,7 +16,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.PowerManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -246,6 +249,18 @@ class ScreensTest {
         settle()
     }
 
+    /** Opens a tab with the bar at the bottom. Its name can be on the page too. */
+    private fun tab(name: String) {
+        compose.onNode(hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+    }
+
+    /** Opens a part of the Firewall tab. */
+    private fun firewall(part: String) {
+        tab("Firewall")
+        tap(part)
+    }
+
     /** Waits for [text], which is found out in the background and so may take a while on a busy computer. */
     private fun await(text: String) {
         repeat(50) {
@@ -272,20 +287,31 @@ class ScreensTest {
         open()
         for ((mode, look) in listOf(1 to "light", 2 to "dark")) {
             Store.setTheme(mode)
-            tap("Home")
+            tab("Home")
             shoot("home-$look")
-            for (tab in listOf("Connections", "Apps", "Rules", "Settings")) {
-                tap(tab)
-                shoot("${tab.lowercase()}-$look")
+            for (name in listOf("VPN", "Firewall", "Reports", "Settings")) {
+                tab(name)
+                shoot("${name.lowercase()}-$look")
+            }
+            for (part in listOf("Apps", "Rules", "Live", "Overview")) {
+                firewall(part)
+                shoot("firewall-${part.lowercase()}-$look")
             }
         }
-        tap("Apps")
+        firewall("Apps")
+        scrollTo("Installed apps")
+        // Only those that use this connection.
+        tap("Amsterdam")
+        compose.onAllNodesWithText("Work mail").onFirst().assertExists()
+        compose.onAllNodesWithText("Video").assertCountEquals(0)
+        shoot("firewall-apps-list")
+        tab("Reports")
         tap("7 days")
-        shoot("apps-week")
-        tap("Direct")
-        shoot("apps-direct")
-        tap("All")
-        tap("Connections")
+        shoot("reports-week")
+        // The part that was open is still there.
+        tab("Firewall")
+        tap("Overview")
+        tab("VPN")
         scrollTo("Subscriptions")
         shoot("connections-end")
         tap("Add")
@@ -298,7 +324,7 @@ class ScreensTest {
         open()
         scrollTo("Today")
         shoot("home-end")
-        tap("Connections")
+        tab("VPN")
         scrollTo("Paris")
         tap("Paris")
         shoot("detail-other")
@@ -315,7 +341,7 @@ class ScreensTest {
         Usage.report(mapOf(home to Used(1_000, 1_000)), now = System.currentTimeMillis() - 1_000)
         Usage.report(mapOf(home to Used(9_000_000, 90_000_000)), now = System.currentTimeMillis())
         open()
-        tap("Apps")
+        tab("Reports")
         tap("Today")
         tap("Google Home")
         settle()
@@ -327,7 +353,7 @@ class ScreensTest {
         fill()
         connect()
         open()
-        tap("Apps")
+        tab("Reports")
         tap("Today")
         tap("Video")
         shoot("app-sheet")
@@ -348,7 +374,7 @@ class ScreensTest {
         fill()
         connect()
         open()
-        tap("Apps")
+        tab("Reports")
         tap("Today")
         tap("Video")
         tap("Mobile data only", sheet = true)
@@ -374,7 +400,7 @@ class ScreensTest {
         // Without a name to sign in with, it can't be saved.
         Store.upsert(ikev2.copy(username = "me"))
         settle()
-        tap("Connections")
+        tab("VPN")
         scrollTo("Paris")
         tap("Paris")
         tap("Edit")
@@ -392,7 +418,7 @@ class ScreensTest {
         Store.setApp("com.digikala", wireGuard.id)
         connect()
         open()
-        tap("Apps")
+        firewall("Apps")
         await("2 Iranian apps use the VPN")
         compose.onAllNodesWithText("2 Iranian apps use the VPN").onFirst().assertIsDisplayed()
         shoot("apps-iranian")
@@ -416,7 +442,7 @@ class ScreensTest {
         Store.setApp("com.digikala", wireGuard.id)
         connect()
         open()
-        tap("Apps")
+        firewall("Apps")
         await("2 Iranian apps use the VPN")
         // Only looked at.
         tap("Choose")
@@ -454,7 +480,7 @@ class ScreensTest {
         assertEquals(listOf(SiteRules.VPN, AppRoutes.BLOCK, AppRoutes.BLOCK), listOf("com.chat", "com.video", "com.bank").map(made::wayOfApp))
         assertEquals(emptyMap<String, String>(), made.rules)
         shoot("home-profile")
-        tap("Apps")
+        firewall("Apps")
         scrollTo("All other apps")
         shoot("apps-profile")
         tap("Rules")
@@ -560,6 +586,9 @@ class ScreensTest {
         vpnState().value = VpnState(walled = true)
         shoot("home-firewall")
         tap("Firewall rules")
+        tap("Keep Android's VPN up")
+        assertEquals(true, Store.vault.value.keepVpn)
+        tap("Apps")
         tap("Mobile data only")
         tap("Maps")
         tap("Done")
@@ -576,14 +605,13 @@ class ScreensTest {
         assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data, 1 app only through the VPN", Store.vault.value.appRoutes.firewallSummary)
         tap("Block")
         assertEquals(OnNewApp.BLOCK, Store.vault.value.onNewApp)
-        tap("Keep Android's VPN up")
-        assertEquals(true, Store.vault.value.keepVpn)
-        shoot("firewall")
-        tap("Block all other apps")
-        assertEquals(true, Store.vault.value.appRoutes.othersBlocked)
-        tap("Block all other apps")
-        assertEquals(SiteRules.VPN, Store.vault.value.appRoutes.others)
-        tap("Back")
+        shoot("firewall-limits")
+        Store.setOthers(AppRoutes.BLOCK)
+        tap("Overview")
+        compose.onAllNodesWithText("All others are blocked").onFirst().assertExists()
+        shoot("firewall-walled")
+        Store.setOthers(SiteRules.VPN)
+        tab("Home")
         val runs = Store.vault.value.alone.map { it.id }
         assertTrue(runs.isNotEmpty())
         compose.onAllNodes(hasText("The VPN is off. Connecting for the 1 app", substring = true)).onFirst().assertExists()
@@ -613,7 +641,7 @@ class ScreensTest {
         fill()
         Store.setPower(true)
         open()
-        tap("Settings")
+        tab("Firewall")
         tap("Ad blocker")
         tap("Block ads and trackers")
         assertEquals(true, Store.vault.value.namesHere)
@@ -630,6 +658,10 @@ class ScreensTest {
         shoot("dns")
         tap("Save")
         assertEquals(true, Store.vault.value.dns.alone)
+        tap("Back")
+        tab("Reports")
+        await("815")
+        shoot("reports-blocked")
     }
 
     @Test fun theFirewallEndsTheVpnOnlyWhenTheUserSaysSo() {
@@ -691,8 +723,7 @@ class ScreensTest {
         Requests.clear()
         Store.setPower(true)
         open()
-        tap("Firewall rules")
-        tap("Requests")
+        firewall("Live")
         shoot("requests-none")
         tap("Check one app")
         tap("Chat")
@@ -745,8 +776,7 @@ class ScreensTest {
         ask("com.chat", "198.51.100.7", 5222, AppRoutes.DIRECT, 1_200)
         ask("com.chat", "ads.example.com", 443, null, 0).refuse(Requests.Why.DENIED)
         open()
-        tap("Firewall rules")
-        tap("Requests")
+        firewall("Live")
         await("video.example.net")
         shoot("live-all")
         tap("Filters")
@@ -754,6 +784,9 @@ class ScreensTest {
         shoot("live-filters")
         tap("Add a filter")
         shoot("live-new-filter")
+        firewall("Rules")
+        await("198.51.100.0/24")
+        shoot("rules-filters")
     }
     }
 
@@ -766,7 +799,7 @@ class ScreensTest {
         tap("Paris", sheet = true)
         assertEquals(listOf(ssh.id, ikev2.id), Store.vault.value.plan.map { it.id })
         assertEquals(true, Store.vault.value.plan.last().vpn)
-        tap("Connections")
+        tab("VPN")
         tap("Take Paris out")
         assertEquals(listOf(ssh.id), Store.vault.value.plan.map { it.id })
         assertEquals(true, Store.vault.value.plan.last().vpn)
@@ -809,7 +842,7 @@ class ScreensTest {
     @Test fun startsEmpty() {
         open()
         shoot("home-empty")
-        tap("Connections")
+        tab("VPN")
         shoot("connections-empty")
     }
 }
