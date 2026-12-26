@@ -155,6 +155,10 @@ class VpnTest {
             waitFor("the firewall is up for a filter") { host.wall.value.up }
             waitFor("curl can't open that site") { page("https://example.org") == "000" }
             assertEquals("200", page("https://example.com"))
+            // All others go straight out over the network card, and Tunely doesn't see them.
+            val other = run("/usr/bin/nc", "-z", "-G", "10", "example.net", "443", timeoutSec = 20)
+            assertEquals(other.output, 0, other.code)
+            assertTrue("${Requests.list()}", Requests.list().none { it.name == "example.net" })
             val asked = Requests.list("/usr/bin/curl")
             assertEquals("$asked", Requests.Why.DENIED, asked.first { it.name == "example.org" }.why)
             assertTrue("$asked", asked.any { it.name == "example.com" && !it.blocked && it.way == AppRoutes.DIRECT && it.down > 0 })

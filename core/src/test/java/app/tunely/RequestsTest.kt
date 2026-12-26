@@ -316,7 +316,7 @@ class RequestsTest {
 
         // Its connection runs with the VPN. Without the VPN, only blocking is left to do.
         val v = Vault(power = true, profiles = listOf(Profile(id = "vpn"), Profile(id = "office")), siteRules = emptyMap(), appRoutes = AppRoutes().withFilter("chat", a))
-        assertFalse(v.looks)
+        assertEquals(emptySet<String>(), v.looked)
         assertEquals(emptyList<String>(), v.appConnections())
         val on = v.copy(chain = listOf(ChainEntry("vpn", vpn = true)))
         assertEquals(setOf("chat"), on.looked)
