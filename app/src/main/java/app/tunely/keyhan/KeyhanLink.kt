@@ -11,6 +11,7 @@ import app.tunely.data.Store
 import app.tunely.service.ForwardStatus
 import app.tunely.service.Link
 import app.tunely.tunnel.Netstack
+import app.tunely.vpn.VpnBridge
 import app.tunely.vpn.VpnUpstream
 import com.ppnetsec.corejni.CoreJniWrapper
 import java.io.IOException
@@ -27,7 +28,8 @@ import kotlin.random.Random
  * server and carries IP packets. [Netstack] turns those into a SOCKS5 proxy on [socksPort], so
  * Keyhan runs like Tunely's other connections, next to a V2Ray one.
  *
- * The library's sockets need no protection from the VPN: Tunely itself is always outside it.
+ * The library's own socket to the server is kept outside any VPN or wall Tunely has up (see the
+ * sign-in loop), the way the official app does, so the sign-in is not swallowed by the tunnel.
  */
 class KeyhanLink(
     private val ctx: Context,
@@ -162,7 +164,17 @@ class KeyhanLink(
             val start = System.nanoTime()
             val sent = call { c ->
                 signInStarted = true
-                c.kipsChangeServer(ip) == 0 && c.authenticationStart(ip, server.id, login.userId) == 0
+                if (c.kipsChangeServer(ip) != 0) {
+                    false
+                } else {
+                    // Keep the library's own socket to the server outside any VPN or wall Tunely has
+                    // up, the way the official Keyhan app does; otherwise the sign-in is swallowed by
+                    // the tunnel and the server never answers. A no-op when Tunely has no VPN up.
+                    if (VpnBridge.hasVpn && !VpnBridge.protect(c.kipsGetSocket())) {
+                        LogBus.w(profile, "Could not keep the Keyhan socket out of the VPN")
+                    }
+                    c.authenticationStart(ip, server.id, login.userId) == 0
+                }
             }
             if (!sent) {
                 problem = "Keyhan could not reach its server"
