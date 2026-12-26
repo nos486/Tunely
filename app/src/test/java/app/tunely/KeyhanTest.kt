@@ -156,6 +156,17 @@ class KeyhanTest {
     }
 
     @Test
+    fun fileUserIdAndPortSurviveOverridesSoDefaultCanRestoreThem() {
+        val imported = KeyhanLogin(userId = 42, clientPort = 1234)
+        assertEquals(42L, imported.fileUserId)
+        assertEquals(1234, imported.fileClientPort)
+        // Overriding the live values in Advanced settings leaves the file's in place for "Default".
+        val edited = imported.copy(userId = 99, clientPort = 5)
+        assertEquals(42L, edited.fileUserId)
+        assertEquals(1234, edited.fileClientPort)
+    }
+
+    @Test
     fun aCrashLeavesKeyhanOffOnce() {
         val f = java.io.File.createTempFile("keyhan", null).apply { delete() }
         fun guard(crash: Boolean?) = CrashGuard(f) { crash }
