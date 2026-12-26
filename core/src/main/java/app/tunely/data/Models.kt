@@ -249,6 +249,14 @@ data class Vault(
     val paused: Set<String> = emptySet(),
     /** Iranian apps the user was asked about ("send them direct?"), whatever the answer, so as not to ask again. */
     val directAsked: Set<String> = emptySet(),
+    /**
+     * The routing profiles, once there is more than one or the first got a name. What the one in use
+     * ([routeProfile]) says is in [appRoutes], [siteRules], [ownRules] and [restDirect]; its place in here
+     * has what it was when it came into use. Read [routeProfiles] instead.
+     */
+    val savedRoutes: List<RouteProfile> = emptyList(),
+    /** The id of the routing profile in use. */
+    val routeProfile: String = RouteProfile.FIRST,
     /** Keyhan's section is in use (Settings). Off: it is hidden and never runs. See [withKeyhan]. */
     val keyhanOn: Boolean = false,
 ) {
@@ -257,11 +265,11 @@ data class Vault(
 
     /** Those of the [iranian] apps to suggest sending direct: nothing is chosen for them, and the user wasn't asked yet. */
     fun directToSuggest(iranian: Set<String>): Set<String> =
-        if (appRoutes.onlyListed) emptySet() else iranian - appRoutes.apps.keys - directAsked
+        if (appRoutes.onlyListed || appRoutes.othersBlocked) emptySet() else iranian - appRoutes.apps.keys - directAsked
 
     /** The connections chosen for at least one rule. */
     val ruleConnections: List<String>
-        get() = (ownRules.filter { it.on }.map { it.target } + rules.values).filter { it != AppRoutes.DIRECT && it != SiteRules.VPN }.distinct()
+        get() = (ownRules.filter { it.on }.map { it.target } + rules.values).filter { it != AppRoutes.DIRECT && it != AppRoutes.BLOCK && it != SiteRules.VPN }.distinct()
 
     /** Something decides where traffic goes, so all of it has to be looked at. */
     val hasRules: Boolean get() = rules.isNotEmpty() || ownRules.any { it.on } || restDirect
@@ -275,8 +283,42 @@ data class Vault(
      */
     val privateInVpn: Boolean
         get() = keyhanInVpn || ownRules.any { r ->
-            r.on && r.target != AppRoutes.DIRECT && (r.target == SiteRules.VPN || shownProfiles.any { it.id == r.target }) && r.sites.any(SiteText::isPrivate)
+            r.on && r.target != AppRoutes.DIRECT && (r.target == SiteRules.VPN || r.target == AppRoutes.BLOCK || shownProfiles.any { it.id == r.target }) && r.sites.any(SiteText::isPrivate)
         }
+
+    /** Inside the VPN, each app has to be told apart: some go another way than the rest. */
+    val splitsApps: Boolean get() = appRoutes.splits || restDirect && SiteRules.VPN in appRoutes.apps.values
+
+    /** Every routing profile as it is now. There is always one, and [routeProfile] is one of them. */
+    val routeProfiles: List<RouteProfile>
+        get() = savedRoutes.map { if (it.id == routeProfile) it.filledFrom(this) else it }
+            .ifEmpty { listOf(RouteProfile(routeProfile, RouteProfile.FIRST_NAME).filledFrom(this)) }
+
+    /** The one in use. */
+    val currentRoutes: RouteProfile get() = routeProfiles.let { all -> all.firstOrNull { it.id == routeProfile } ?: all.first() }
+
+    /** With the routing profile [id] in use. The one before it keeps what was changed in it. */
+    fun withRoutes(id: String): Vault {
+        val all = routeProfiles
+        val next = all.firstOrNull { it.id == id } ?: return this
+        return if (id == routeProfile) this else copy(savedRoutes = all).filledFrom(next)
+    }
+
+    /** With [profile] added, and in use. */
+    fun withNewRoutes(profile: RouteProfile): Vault = copy(savedRoutes = routeProfiles + profile).filledFrom(profile)
+
+    fun withRoutesNamed(id: String, name: String): Vault =
+        copy(savedRoutes = routeProfiles.map { if (it.id == id) it.copy(name = name) else it })
+
+    /** Without the routing profile [id]. If it was in use, the first of the others is now. The last one stays. */
+    fun withoutRoutes(id: String): Vault {
+        val left = routeProfiles.filter { it.id != id }
+        if (left.isEmpty()) return this
+        return copy(savedRoutes = left).let { if (id == routeProfile) it.filledFrom(left.first()) else it }
+    }
+
+    private fun filledFrom(p: RouteProfile): Vault =
+        copy(routeProfile = p.id, appRoutes = p.appRoutes, siteRules = p.siteRules, ownRules = p.ownRules, restDirect = p.restDirect)
 
     /** See [Store.effectiveDns]. */
     val effectiveDns: DnsSettings
@@ -316,6 +358,7 @@ data class Vault(
         return when {
             app in AppRoutes.ALWAYS_OUTSIDE -> AppRoutes.DIRECT
             own != null -> own
+            appRoutes.othersBlocked -> AppRoutes.BLOCK
             appRoutes.onlyListed || restDirect || (bypassLan && app in LocalWifiApps.packages) -> AppRoutes.DIRECT
             else -> SiteRules.VPN
         }
@@ -396,6 +439,7 @@ data class Vault(
             lastProxies = lastProxies.filter { it.id !in ids },
             profiles = profiles.map { if (it.active && it.id in stopped) it.copy(active = false) else it },
             appRoutes = ids.fold(appRoutes) { r, id -> r.assign(id, emptyList()) },
+            savedRoutes = savedRoutes.map { p -> p.copy(appRoutes = ids.fold(p.appRoutes) { r, id -> r.assign(id, emptyList()) }) },
             paused = paused - ids,
         )
     }
@@ -423,35 +467,112 @@ data class Vault(
         }
 }
 
+/** Who has no internet: [apps], or with [allBut] everybody else. */
+data class Wall(val apps: Set<String>, val allBut: Boolean)
+
+/**
+ * A named set of answers to "what goes where": the ways of apps, the rules for sites and addresses, and
+ * what happens to all the rest. One is in use at a time, and what the user changes is changed in that one.
+ */
+@Serializable
+data class RouteProfile(
+    val id: String = newId(),
+    val name: String = "",
+    val appRoutes: AppRoutes = AppRoutes(),
+    val siteRules: Map<String, String> = emptyMap(),
+    val ownRules: List<OwnRule> = emptyList(),
+    val restDirect: Boolean = false,
+) {
+    fun filledFrom(v: Vault): RouteProfile = copy(appRoutes = v.appRoutes, siteRules = v.rules, ownRules = v.ownRules, restDirect = v.restDirect)
+
+    /** Without the connection [id], which was deleted. */
+    fun without(id: String): RouteProfile = copy(
+        appRoutes = appRoutes.assign(id, emptyList()),
+        siteRules = siteRules.filterValues { it != id },
+        ownRules = ownRules.freeOf(id),
+    )
+
+    /** What it does, in a few words: "All apps blocked, but 2 use the VPN, 3 direct · 1 rule". */
+    val summary: String
+        get() {
+            val ways = appRoutes.apps.values
+            val own = ways.count { it != AppRoutes.DIRECT && it != AppRoutes.BLOCK && it != SiteRules.VPN }
+            val vpn = ways.count { it == SiteRules.VPN }
+            val direct = ways.count { it == AppRoutes.DIRECT }
+            val blocked = ways.count { it == AppRoutes.BLOCK }
+            val rules = siteRules.size + ownRules.count { it.on }
+            val rest = when {
+                appRoutes.othersBlocked -> "All apps blocked"
+                appRoutes.onlyListed || restDirect -> "All apps direct"
+                else -> "All apps use the VPN"
+            }
+            val but = listOfNotNull(
+                "$vpn ${if (vpn == 1) "uses" else "use"} the VPN".takeIf { vpn > 0 && !rest.endsWith("VPN") },
+                "$own on ${if (own == 1) "its" else "their"} own connection".takeIf { own > 0 }, "$direct direct".takeIf { direct > 0 }, "$blocked blocked".takeIf { blocked > 0 },
+            )
+            return rest + (if (but.isEmpty()) "" else ", but " + but.joinToString(", ")) +
+                when (rules) {
+                    0 -> ""
+                    1 -> " · 1 rule"
+                    else -> " · $rules rules"
+                }
+        }
+
+    companion object {
+        /** The one that holds what was set before there were profiles. */
+        const val FIRST = "first"
+        const val FIRST_NAME = "Default"
+    }
+}
+
+/** What the user typed stays, switched off until it has somewhere to go, when the connection [id] is deleted. */
+fun List<OwnRule>.freeOf(id: String): List<OwnRule> = map { if (it.target == id) it.copy(target = SiteRules.VPN, on = false) else it }
+
 /** Which connection each app uses while the VPN is on. */
 @Serializable
 data class AppRoutes(
     /**
-     * Package name, or on a Mac the app's path → the id of its connection, [DIRECT] or [BLOCK]. Apps not listed use
-     * the VPN's connection. On a Mac, [SiteRules.VPN] does that too when all without a rule goes direct.
+     * Package name, or on a Mac the app's path → the id of its connection, [DIRECT], [BLOCK], or
+     * [SiteRules.VPN] for the VPN's own connection, whatever the rest does. Apps not listed use that too,
+     * unless [othersDirect], [othersBlocked] or [Vault.restDirect] says otherwise.
      */
     val apps: Map<String, String> = emptyMap(),
-    /** Apps not listed stay out of the VPN. Only counts once some app has a connection; see [onlyListed]. */
+    /** Apps not listed stay out of the VPN. Only counts once some app is to use it; see [onlyListed]. */
     val othersDirect: Boolean = false,
     /** Those with [BLOCK] have no internet while nothing is connected either. */
     val keepBlocked: Boolean = false,
     /** Pages that an app with [DIRECT] opens in the browser go direct too. Only on Android; see [followsPages]. */
     val pagesDirect: Boolean = false,
+    /** Apps not listed have no internet, so only the listed ones do. Wins over [othersDirect]. */
+    val othersBlocked: Boolean = false,
 ) {
-    /** The apps to keep without internet while there is no VPN that does it. */
+    /** Where apps not listed go: [DIRECT], [BLOCK] or [SiteRules.VPN]. */
+    val others: String get() = if (othersBlocked) BLOCK else if (othersDirect) DIRECT else SiteRules.VPN
+
+    fun withOthers(way: String): AppRoutes = copy(othersDirect = way == DIRECT, othersBlocked = way == BLOCK)
+
+    /** Whom to keep without internet while there is no VPN that does it. Null for nobody. */
+    val wall: Wall?
+        get() = when {
+            !keepBlocked -> null
+            othersBlocked -> Wall(apps.filterValues { it != BLOCK }.keys + ALWAYS_OUTSIDE, allBut = true)
+            else -> walled.takeIf { it.isNotEmpty() }?.let { Wall(it, allBut = false) }
+        }
+
+    /** The blocked apps among those listed, if they are to stay without internet. */
     val walled: Set<String> get() = if (keepBlocked) apps.filterValues { it == BLOCK }.keys - ALWAYS_OUTSIDE else emptySet()
 
     /** The connections chosen for at least one app. */
     val connections: List<String> get() = apps.values.filter { it != DIRECT && it != BLOCK && it != SiteRules.VPN }.distinct()
 
     /** Some app goes another way than the VPN's own, so inside the VPN each one has to be told apart. */
-    val splits: Boolean get() = connections.isNotEmpty() || BLOCK in apps.values
+    val splits: Boolean get() = connections.isNotEmpty() || BLOCK in apps.values || othersBlocked
 
-    /** Some app's pages have to be told apart from what else the browser loads. */
-    val followsPages: Boolean get() = pagesDirect && DIRECT in apps.values
+    /** Some app's pages have to be told apart from what else the browser loads. While all others are blocked, the browser is too. */
+    val followsPages: Boolean get() = pagesDirect && !othersBlocked && DIRECT in apps.values
 
-    /** True when only apps with a connection use the VPN. With none, that would leave nothing in it. */
-    val onlyListed: Boolean get() = othersDirect && connections.isNotEmpty()
+    /** True when only apps sent there use the VPN. With none, that would leave nothing in it. */
+    val onlyListed: Boolean get() = othersDirect && !othersBlocked && (connections.isNotEmpty() || SiteRules.VPN in apps.values)
 
     /** The apps let into the VPN when it is [onlyListed]. Those without internet too: it is refused there. */
     val inside: Set<String> get() = apps.filterValues { it != DIRECT }.keys - ALWAYS_OUTSIDE
@@ -462,7 +583,7 @@ data class AppRoutes(
      */
     fun outside(localDirect: Boolean): Set<String> =
         apps.filterValues { it == DIRECT }.keys + ALWAYS_OUTSIDE +
-            (if (localDirect) LocalWifiApps.packages - inside else emptySet())
+            (if (localDirect && !othersBlocked) LocalWifiApps.packages - inside else emptySet())
 
     fun appsOf(target: String): List<String> = apps.filterValues { it == target }.keys.toList()
 
@@ -474,7 +595,7 @@ data class AppRoutes(
         /** In [apps]: stays out of the VPN and uses the phone's own internet. */
         const val DIRECT = "direct"
 
-        /** In [apps]: has no internet while the VPN is on, or always with [keepBlocked]. Only on Android. */
+        /** In [apps]: has no internet while the VPN is on, or always with [keepBlocked]. Also a rule's target. */
         const val BLOCK = "block"
 
         const val ANDROID_AUTO = "com.google.android.projection.gearhead"

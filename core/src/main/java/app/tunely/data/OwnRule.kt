@@ -15,7 +15,7 @@ data class OwnRule(
     val name: String = "",
     /** As [SiteText.parse] writes them: 10.0.0.0/8, 1.2.3.4-1.2.3.9, or example.com with all under it. */
     val sites: List<String> = emptyList(),
-    /** A connection's id, [AppRoutes.DIRECT] or [SiteRules.VPN]. */
+    /** A connection's id, [AppRoutes.DIRECT], [AppRoutes.BLOCK] or [SiteRules.VPN]. */
     val target: String = AppRoutes.DIRECT,
     val on: Boolean = true,
 ) {

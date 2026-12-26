@@ -63,7 +63,9 @@ class DnsFront(
      * name stands for, a rule's target. All other traffic comes without a name.
      */
     private val appTarget: ((name: String) -> String?)? = null,
-    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. See also [STRAIGHT]. */
+    /** With [appTarget]: the target of traffic without a name, which is that of all other apps. Null for the usual way. */
+    private val othersTarget: () -> String? = { null },
+    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. See also [CHOSEN], [ONLY_DNS] and [STRAIGHT]. */
     private val route: ((clientPort: Int) -> Int)? = null,
 ) {
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
@@ -89,6 +91,10 @@ class DnsFront(
         private const val DNS_IDLE_MS = 60_000
         /** From [route]: the app has no internet, whatever the rules say. */
         const val BLOCKED = -1
+        /** From [route]: the usual proxy, which the user chose for this app, so "what no rule is about goes direct" does not hold for it. */
+        const val CHOSEN = -2
+        /** From [route]: nobody knows whose this is while only some apps have internet. It may ask for names, as Android does for all apps. */
+        const val ONLY_DNS = -3
         /** From [route]: straight out of the phone, whatever the rules say, as for an app outside the VPN. */
         const val STRAIGHT = -4
         /** Who connects to this port of the stand-in DNS server gets [CHECK_ANSWER] from here: so the way to here works. */
@@ -129,6 +135,7 @@ class DnsFront(
      */
     private fun portOf(target: String?, up: Int): Int {
         if (target == null || target == SiteRules.VPN) return up
+        if (target == AppRoutes.BLOCK) return 0
         val profile = Store.vault.value.shownProfiles.firstOrNull { it.id == target } ?: return up
         val port = TunnelHub.get(target)?.takeIf { it.phase != Phase.ERROR }?.proxyPort ?: 0
         if (port > 0) warned -= target
@@ -149,7 +156,7 @@ class DnsFront(
      * when that is a Keyhan connection. [app] is what [appTarget] said.
      */
     private fun wayOf(host: String, up: Int, keyhan: TunnelStatus?, app: String?): Way {
-        if (app == AppRoutes.DIRECT) return Way(app)
+        if (app == AppRoutes.DIRECT || app == AppRoutes.BLOCK) return Way(app)
         val literal = Socks5Client.isIpLiteral(host)
         val own = OwnRules.now
         if (!own.isEmpty) {
@@ -253,11 +260,16 @@ class DnsFront(
             val named = appTarget != null && 2.toByte() in methods
             out.write(byteArrayOf(5, if (named) 2 else 0))
             out.flush()
-            var app = if (named) appTarget?.invoke(readName(input, out)) else null
+            var app = if (named) appTarget?.invoke(readName(input, out)) else othersTarget()
             val req = readRequest(input) ?: return client.close()
-            var up = if (app != null && app != AppRoutes.DIRECT) portOf(app, upstreamPort) else route?.invoke(client.port) ?: upstreamPort
+            // What is blocked by its target keeps the usual proxy, for questions to a DNS server that come with it.
+            var up = if (app != null && app != AppRoutes.DIRECT && app != AppRoutes.BLOCK) portOf(app, upstreamPort) else route?.invoke(client.port) ?: upstreamPort
             if (up == STRAIGHT) {
                 app = AppRoutes.DIRECT
+                up = upstreamPort
+            }
+            if (up == CHOSEN || up == ONLY_DNS) {
+                app = if (up == CHOSEN) SiteRules.VPN else AppRoutes.BLOCK
                 up = upstreamPort
             }
             if (up == BLOCKED) return refuse(client, out)

@@ -186,11 +186,14 @@ private fun Ways(app: String, vault: Vault) {
 
     Caption("While the VPN is on, it goes", Modifier.padding(start = 2.dp, top = 6.dp))
     Option(
-        "Like all other apps", if (without == AppRoutes.DIRECT) "Direct now" else "Through the VPN" + (top?.let { ": ${it.displayName}" } ?: ""),
+        "Like all other apps", if (without == AppRoutes.DIRECT) "Direct now" else if (without == AppRoutes.BLOCK) "Blocked now" else "Through the VPN" + (top?.let { ": ${it.displayName}" } ?: ""),
         on = own == null, icon = { WayIcon(TnIcons.Apps, MaterialTheme.colorScheme.onSurfaceVariant) },
     ) { choose(null) }
+    if (AppRouter.supported && (without != SiteRules.VPN || own == SiteRules.VPN)) Option(
+        "VPN", "Through the VPN's connection" + (top?.let { ": ${it.displayName}" } ?: ""), own == SiteRules.VPN, icon = { WayIcon(TnIcons.Lock, MaterialTheme.colorScheme.primary) },
+    ) { choose(SiteRules.VPN) }
     Option("Direct", "Around the VPN, over the phone's own internet", own == AppRoutes.DIRECT, icon = { WayIcon(TnIcons.Globe, StatusColors.Good) }) { choose(AppRoutes.DIRECT) }
-    if (own == AppRoutes.DIRECT && AppRouter.supported) Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { PagesDirect() }
+    if (own == AppRoutes.DIRECT && AppRouter.supported && !vault.appRoutes.othersBlocked) Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { PagesDirect() }
     if (!AppRouter.supported) {
         Muted("Blocking an app, or giving it a connection of its own, needs Android 10 or newer.", Modifier.padding(horizontal = 2.dp))
         return

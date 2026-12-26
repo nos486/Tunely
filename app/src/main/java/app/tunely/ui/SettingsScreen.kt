@@ -50,6 +50,7 @@ import app.tunely.data.ShareLinks
 import app.tunely.data.Store
 import app.tunely.data.Vault
 import app.tunely.keyhan.KeyhanSupport
+import app.tunely.service.SpeedMeter
 import app.tunely.service.TunnelService
 import app.tunely.update.UpdateController
 import app.tunely.update.UpdateState
@@ -124,6 +125,19 @@ fun SettingsScreen(onDns: () -> Unit, onLogs: () -> Unit, onKeyhan: () -> Unit) 
                         "and IPv6 traffic in the VPN is refused at once so apps use IPv4. Reconnect to apply.",
                     dns.ipv6,
                 ) { Store.setIpv6(it) }
+            }
+
+            val speed by SpeedMeter.on.collectAsState()
+            SectionCard("Notification") {
+                SwitchRow(
+                    "Show internet speed",
+                    "Speed in the status bar and what the phone used today, also without a connection. " +
+                        "It is measured only while the screen is on, to save battery.",
+                    speed,
+                ) {
+                    SpeedMeter.turn(it)
+                    if (TunnelService.running) TunnelService.send(ctx, TunnelService.ACTION_METER) else SpeedMeter.keepUp(ctx)
+                }
             }
 
             LocalNetworkSection(dns)

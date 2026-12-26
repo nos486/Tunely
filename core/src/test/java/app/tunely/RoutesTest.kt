@@ -46,6 +46,7 @@ class RoutesTest {
         assertFalse(AppRoutes(mapOf("bank" to AppRoutes.DIRECT)).followsPages)
         assertFalse(AppRoutes(mapOf("game" to AppRoutes.BLOCK), pagesDirect = true).followsPages)
         assertTrue(AppRoutes(mapOf("bank" to AppRoutes.DIRECT), pagesDirect = true).followsPages)
+        assertFalse(AppRoutes(mapOf("bank" to AppRoutes.DIRECT), pagesDirect = true, othersBlocked = true).followsPages)
     }
 
     @Test

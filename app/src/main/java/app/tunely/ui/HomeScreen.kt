@@ -67,6 +67,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.tunely.R
 import app.tunely.data.AppRoutes
 import app.tunely.data.Profile
+import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Usage
 import app.tunely.data.Used
@@ -77,6 +78,7 @@ import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.formatBytes
+import app.tunely.vpn.AppRouter
 import app.tunely.vpn.VpnBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -100,6 +102,7 @@ fun HomeScreen(
     onConnections: () -> Unit,
     onApps: () -> Unit,
     onSettings: () -> Unit,
+    onProfile: (String?) -> Unit,
 ) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
@@ -139,7 +142,7 @@ fun HomeScreen(
         topBar = {
             DsTopBar("Tunely", leading = {
                 Icon(painterResource(R.drawable.ic_stat_tunnel), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(22.dp))
-            })
+            }) { ProfileButton(onProfile) }
         },
     ) { pad ->
         LazyColumn(
@@ -173,11 +176,14 @@ fun HomeScreen(
                         )
                     }
                     RouteGraph(lanes, statuses, vault.exitIps, on = on && vpn.up) { lane ->
+                        val others = if (AppRouter.supported) vault.appRoutes.others else SiteRules.VPN
                         when (lane.kind) {
                             LaneKind.DIRECT -> onPickApps(AppRoutes.DIRECT)
-                            LaneKind.BLOCKED -> onPickApps(AppRoutes.BLOCK)
+                            // With all others blocked, the choice is who is not.
+                            LaneKind.BLOCKED -> onPickApps(if (others == AppRoutes.BLOCK) SiteRules.VPN else AppRoutes.BLOCK)
                             LaneKind.OWN -> onPickApps(lane.profile!!.id)
-                            LaneKind.VPN, LaneKind.PROXY -> onDetails(lane.profile!!.id)
+                            LaneKind.VPN -> if (others == SiteRules.VPN) onDetails(lane.profile!!.id) else onPickApps(SiteRules.VPN)
+                            LaneKind.PROXY -> onDetails(lane.profile!!.id)
                         }
                     }
                 }

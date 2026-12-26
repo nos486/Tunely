@@ -48,7 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tunely.Attention
 import app.tunely.data.Kind
+import app.tunely.data.RouteProfile
+import app.tunely.data.SiteRules
 import app.tunely.data.Store
+import app.tunely.service.SpeedMeter
 import app.tunely.service.SubscriptionUpdater
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
@@ -68,6 +71,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Attention.watch(true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Also right after notifications were allowed.
+        SpeedMeter.keepUp(this)
     }
 
     override fun onStop() {
@@ -92,8 +101,11 @@ sealed interface Screen {
     data class Detail(val id: String) : Screen
     data object Logs : Screen
     data object Dns : Screen
-    /** Pick the apps of [target]: a connection's id, AppRoutes.DIRECT or AppRoutes.BLOCK. */
-    data class PickApps(val target: String) : Screen
+    /** Pick the apps of [target]: a connection's id, AppRoutes.DIRECT, AppRoutes.BLOCK or SiteRules.VPN. With [make], for this new profile. */
+    data class PickApps(val target: String, val make: RouteProfile? = null) : Screen
+    /** Name a new routing profile, and choose what it starts with. */
+    data object NewProfile : Screen
+    data class EditProfile(val id: String) : Screen
     /** Choose what a new rule is about. */
     data object AddRule : Screen
     /** Where the sites of [key] go (see SiteRules). */
@@ -141,14 +153,14 @@ fun AppRoot(start: Tab = Tab.HOME) {
                 when (tab) {
                     Tab.HOME -> HomeScreen(
                         onDetails = { go(Screen.Detail(it)) }, onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) },
-                        onConnections = { show(Tab.CONNECTIONS) }, onApps = { show(Tab.APPS) }, onSettings = { show(Tab.SETTINGS) },
+                        onConnections = { show(Tab.CONNECTIONS) }, onApps = { show(Tab.APPS) }, onSettings = { show(Tab.SETTINGS) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) },
                     )
                     Tab.CONNECTIONS -> ConnectionsScreen(
                         onDetails = { go(Screen.Detail(it)) }, onAdd = { go(Screen.Edit(null, it)) },
                         onSubscription = { go(Screen.Subscription(it)) }, onAddSubscription = { addingSub = true }, onKeyhan = { go(Screen.Keyhan) },
                     )
-                    Tab.APPS -> AppsScreen(onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) })
-                    Tab.RULES -> RulesScreen(onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) }, onOwn = { go(Screen.OwnRule(it)) })
+                    Tab.APPS -> AppsScreen(onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) })
+                    Tab.RULES -> RulesScreen(onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) }, onOwn = { go(Screen.OwnRule(it)) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) })
                     Tab.SETTINGS -> SettingsScreen(onDns = { go(Screen.Dns) }, onLogs = { go(Screen.Logs) }, onKeyhan = { go(Screen.Keyhan) })
                 }
             }
@@ -197,7 +209,9 @@ private fun Page(s: Screen, stack: MutableList<Screen>, go: (Screen) -> Unit, ba
         })
         Screen.Logs -> LogsScreen(onBack = back)
         Screen.Dns -> DnsScreen(onBack = back)
-        is Screen.PickApps -> PickAppsScreen(target = s.target, onBack = back)
+        is Screen.PickApps -> PickAppsScreen(target = s.target, make = s.make, onBack = { if (s.make != null && before() == Screen.NewProfile && Store.vault.value.routeProfile == s.make.id) stack.clear() else back() })
+        is Screen.EditProfile -> EditProfileScreen(id = s.id, onBack = back)
+        Screen.NewProfile -> NewProfileScreen(onBack = back, onPick = { go(Screen.PickApps(SiteRules.VPN, it)) })
         // Its place is taken by the rule's own page, so "back" from there leads to the list.
         Screen.AddRule -> AddRuleScreen(onBack = back, onPick = { stack[stack.lastIndex] = Screen.Rule(it) }, onOwn = { stack[stack.lastIndex] = Screen.OwnRule(null) })
         is Screen.OwnRule -> OwnRuleScreen(id = s.id, onBack = back)

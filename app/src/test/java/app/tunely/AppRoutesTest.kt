@@ -61,12 +61,13 @@ class AppRoutesTest {
         assertTrue("com.oplus.cast" in r.outside(localDirect = true))
     }
 
-    /** Android 11+ hides apps the manifest doesn't name, and those could not be left out of the VPN. */
+    /** Android 11+ hides apps the manifest doesn't name, and those could not be left out of the VPN.
+     *  Play services is named for another reason: it can be chosen as one of the few apps with internet. */
     @Test
     fun theManifestNamesEveryAppKeptOutside() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         val named = Regex("<package android:name=\"([^\"]+)\"").findAll(manifest).map { it.groupValues[1] }.toSet()
-        assertEquals(LocalWifiApps.packages + AppRoutes.ALWAYS_OUTSIDE, named)
+        assertEquals(LocalWifiApps.packages + AppRoutes.ALWAYS_OUTSIDE + "com.google.android.gms", named)
     }
 
     @Test

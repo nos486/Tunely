@@ -251,8 +251,8 @@ object Store {
             lastProxies = v.copy(chain = v.lastChain, proxies = v.lastProxies).without(id).proxies,
             appRoutes = v.appRoutes.assign(id, emptyList()),
             siteRules = v.siteRules?.filterValues { it != id },
-            // What the user typed stays, switched off until it has somewhere to go.
-            ownRules = v.ownRules.map { if (it.target == id) it.copy(target = SiteRules.VPN, on = false) else it },
+            ownRules = v.ownRules.freeOf(id),
+            savedRoutes = v.savedRoutes.map { it.without(id) },
             exitIps = v.exitIps - id,
             paused = v.paused - id,
         ))
@@ -350,13 +350,38 @@ object Store {
         save(v.copy(appRoutes = v.appRoutes.copy(apps = if (target == null) v.appRoutes.apps - app else v.appRoutes.apps + (app to target))))
     }
 
+    /** What apps without a choice do: [SiteRules.VPN], [AppRoutes.DIRECT] or [AppRoutes.BLOCK]. */
     @Synchronized
-    fun setOthersDirect(on: Boolean) {
+    fun setOthers(way: String) {
         val v = _vault.value
-        save(v.copy(appRoutes = v.appRoutes.copy(othersDirect = on)))
+        save(v.copy(appRoutes = v.appRoutes.withOthers(way)))
     }
 
-    /** Whether blocked apps stay without internet when nothing is connected; see [AppRoutes.walled]. */
+    // ---- Routing profiles ----
+
+    /** Uses the routing profile [id] from now on. A running VPN follows by itself. */
+    @Synchronized
+    fun useRoutes(id: String) {
+        val v = _vault.value
+        if (id != v.routeProfile) save(v.withRoutes(id))
+    }
+
+    @Synchronized
+    fun addRoutes(profile: RouteProfile) {
+        save(_vault.value.withNewRoutes(profile))
+    }
+
+    @Synchronized
+    fun renameRoutes(id: String, name: String) {
+        save(_vault.value.withRoutesNamed(id, name.trim()))
+    }
+
+    @Synchronized
+    fun deleteRoutes(id: String) {
+        save(_vault.value.withoutRoutes(id))
+    }
+
+    /** Whether blocked apps stay without internet when nothing is connected; see [AppRoutes.wall]. */
     @Synchronized
     fun setKeepBlocked(on: Boolean) {
         val v = _vault.value

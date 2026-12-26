@@ -67,7 +67,7 @@ fun KeepBlockedHost() {
         else Store.setKeepBlocked(false)
     }
     LaunchedEffect(Unit) {
-        Store.vault.map { it.appRoutes.walled.isNotEmpty() }.distinctUntilChanged().withIndex().collect { (i, on) ->
+        Store.vault.map { it.appRoutes.wall != null }.distinctUntilChanged().withIndex().collect { (i, on) ->
             if (!on || !AppRouter.supported) return@collect
             // From before: nobody asked just now, so another VPN app keeps the VPN.
             if (i == 0) {
