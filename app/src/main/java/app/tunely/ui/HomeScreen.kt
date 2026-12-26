@@ -1,33 +1,17 @@
 package app.tunely.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -42,22 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -67,32 +40,27 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.tunely.Attention
 import app.tunely.R
 import app.tunely.data.AppRoutes
-import app.tunely.data.Profile
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Used
-import app.tunely.data.Vault
-import app.tunely.service.IpChecks
-import app.tunely.service.Phase
 import app.tunely.service.SpeedMeter
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
-import app.tunely.service.TunnelStatus
 import app.tunely.ssh.formatBytes
 import app.tunely.vpn.AppRouter
 import app.tunely.vpn.PhoneUsage
 import app.tunely.vpn.UsageAccess
 import app.tunely.vpn.VpnBridge
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 /** How many days back an app counts as one that is used. */
 private const val RECENT_DAYS = 7
 private const val TOP_APPS = 5
 
-/** Tunely's own switch, the phone's connection with one button, the ways that traffic takes, and the apps that use the most. */
+/** The firewall and the VPN with a button each, the ways that traffic takes, and the apps that use the most. */
 @Composable
 fun HomeScreen(
     list: LazyListState = rememberLazyListState(),
@@ -164,12 +132,12 @@ fun HomeScreen(
         ) {
             item(key = "hero") {
                 Column(verticalArrangement = Arrangement.spacedBy(Ds.gapXl)) {
-                    PowerCard(vault, onFirewall)
-                    OtherVpnNote { otherVpn = it }
-                    HealthNote(onSettings)
-                    Hero(top, vault, statuses, state, now, onChoose = { choosing = true }, onAdd = onConnections) {
+                    HomeHeader(top, vault, statuses, state, now, onChoose = { choosing = true }, onAdd = onConnections, onFirewall = onFirewall) {
                         if (on) TunnelService.send(ctx, TunnelService.ACTION_STOP_ALL) else run(vault.plan)
                     }
+                    FirewallProblem(vault)
+                    OtherVpnNote { otherVpn = it }
+                    HealthNote(onSettings)
                 }
             }
             if (top == null) return@LazyColumn
@@ -196,13 +164,13 @@ fun HomeScreen(
                     val outer = statuses.filterValues { it.proxyPort != 0 }.keys - vault.chain.drop(1).map { it.id }.toSet()
                     fun rate(lane: Lane): Long = if (lane.kind == LaneKind.DIRECT) maxOf(around, Traffic.around(outer)) else Traffic.lately(lane.profile?.id)
                     fun open(lane: Lane) {
-                        val others = if (AppRouter.supported) vault.appRoutes.others else SiteRules.VPN
                         when (lane.kind) {
                             LaneKind.DIRECT -> onPickApps(AppRoutes.DIRECT)
                             // With all others blocked, the choice is who is not.
-                            LaneKind.BLOCKED -> onPickApps(if (others == AppRoutes.BLOCK) SiteRules.VPN else AppRoutes.BLOCK)
+                            LaneKind.BLOCKED -> onPickApps(if (vault.appRoutes.othersBlocked) SiteRules.VPN else AppRoutes.BLOCK)
                             LaneKind.OWN -> onPickApps(lane.profile!!.id)
-                            LaneKind.VPN -> if (others == SiteRules.VPN) onDetails(lane.profile!!.id) else onPickApps(SiteRules.VPN)
+                            LaneKind.VPN -> onPickApps(SiteRules.VPN)
+                            // No app can be sent there from here: each one is pointed at it in its own settings.
                             LaneKind.PROXY -> onDetails(lane.profile!!.id)
                         }
                     }
@@ -251,160 +219,6 @@ private fun HealthNote(onSettings: () -> Unit) {
         button = "Fix",
         onClick = onSettings,
     )
-}
-
-/** The big button, what it is about, and the way there. */
-@Composable
-private fun Hero(
-    p: Profile?,
-    vault: Vault,
-    statuses: Map<String, TunnelStatus>,
-    state: StateView,
-    now: Long,
-    onChoose: () -> Unit,
-    onAdd: () -> Unit,
-    onPower: () -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
-    val glow by animateColorAsState(if (state.mood == Mood.OFF) cs.primary.copy(alpha = 0.05f) else state.color.copy(alpha = 0.16f), tween(600), label = "glow")
-    val on = vault.chain.isNotEmpty()
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(cs.surface).background(Brush.radialGradient(listOf(glow, Color.Transparent), radius = 900f))
-            .border(1.dp, hairline, shape).padding(horizontal = 14.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        if (p == null) {
-            Icon(TnIcons.Servers, null, Modifier.padding(top = 18.dp).size(44.dp), tint = cs.primary)
-            Text("Add your first connection", Modifier.padding(top = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Paste a V2Ray link, add an OpenVPN or WireGuard file, or a server to sign in to. Tunely keeps it connected, even after a restart.",
-                Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp), color = cs.onSurfaceVariant, textAlign = TextAlign.Center, fontSize = Ds.textBody,
-            )
-            PrimaryButton(onClick = onAdd, modifier = Modifier.padding(bottom = 14.dp)) { Text("Go to Connections") }
-            return@Column
-        }
-        PowerButton(state.mood, state.color, if (on) "Disconnect" else "Connect", onPower)
-        Text(state.short, Modifier.padding(top = 6.dp), fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = if (state.mood == Mood.OFF) cs.onSurface else state.color)
-        val top = statuses[p.id]
-        Text(
-            when {
-                state.mood == Mood.OFF -> "Tap to connect"
-                state.mood == Mood.ON && state.text.isEmpty() -> formatDuration(now - (top?.since ?: now))
-                else -> state.text
-            },
-            color = cs.onSurfaceVariant, textAlign = TextAlign.Center, fontSize = Ds.textBody, maxLines = 3, overflow = TextOverflow.Ellipsis,
-        )
-        if (state.mood == Mood.ON) ExitLine(p)
-        Chooser(p, vault, onChoose)
-        if (on && vault.chain.size > 1) Way(vault, statuses)
-    }
-}
-
-@Composable
-private fun PowerButton(mood: Mood, color: Color, what: String, onClick: () -> Unit) {
-    // Only while there is something to wait for: it draws the button again all the time.
-    val turn = if (mood == Mood.BUSY) rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f, infiniteRepeatable(tween(1_400, easing = LinearEasing)), label = "turn") else null
-    val ink by animateColorAsState(if (mood == Mood.OFF) MaterialTheme.colorScheme.primary else color, tween(400), label = "ink")
-    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    val face = MaterialTheme.colorScheme.surfaceContainerHigh
-    Box(
-        Modifier.size(116.dp).clip(CircleShape).semantics { contentDescription = what }.clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = 5.dp.toPx()
-            val at = Offset(w * 2, w * 2)
-            val box = Size(size.width - w * 4, size.height - w * 4)
-            if (mood != Mood.OFF) drawCircle(Brush.radialGradient(0.72f to ink.copy(alpha = 0.28f), 1f to Color.Transparent), size.width / 2)
-            drawCircle(face, box.width / 2)
-            drawCircle(ink.copy(alpha = 0.06f), box.width / 2)
-            drawArc(track, 0f, 360f, false, at, box, style = Stroke(w))
-            when (mood) {
-                Mood.OFF -> {}
-                Mood.BUSY -> drawArc(ink, turn?.value ?: 0f, 90f, false, at, box, style = Stroke(w, cap = StrokeCap.Round))
-                else -> drawArc(ink, 0f, 360f, false, at, box, style = Stroke(w))
-            }
-        }
-        Icon(TnIcons.Power, null, Modifier.size(40.dp), tint = ink)
-    }
-}
-
-/** Where the traffic comes out. A tap looks again. */
-@Composable
-private fun ExitLine(p: Profile) {
-    val vault by Store.vault.collectAsState()
-    val checking by IpChecks.checking.collectAsState()
-    val errors by IpChecks.errors.collectAsState()
-    val ip = vault.exitIps[p.id]
-    val error = errors[p.id]
-    Row(
-        Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Check the address again") { IpChecks.runFor(listOf(p)) }
-            .heightIn(min = 28.dp).padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        when {
-            p.id in checking -> Muted("Checking the address…")
-            ip != null -> {
-                if (ip.flag.isNotEmpty()) Text(ip.flag, fontSize = Ds.textName)
-                Text(ip.ip, fontFamily = Mono, fontSize = Ds.textMono, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (ip.countryName.isNotEmpty()) Muted(ip.countryName, lines = 1)
-            }
-            error != null -> Muted("Address not found: $error", color = StatusColors.Bad, lines = 1)
-            else -> Muted("Check the address")
-        }
-    }
-}
-
-/** The connection the button is about, which leads to the others to choose from. */
-@Composable
-private fun Chooser(p: Profile, vault: Vault, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        Modifier.padding(top = 6.dp).fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).background(Fill.inset).border(1.dp, hairline, shape)
-            .clickable(role = Role.Button, onClickLabel = "Choose another", onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp),
-    ) {
-        Badge(p, vault.exitIps[p.id])
-        Column(Modifier.weight(1f)) {
-            Text(p.displayName, fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Muted(p.address, lines = 1)
-        }
-        Icon(TnIcons.ChevronDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** This phone, each connection on the way, and the internet. */
-@Composable
-private fun Way(vault: Vault, statuses: Map<String, TunnelStatus>) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Icon(TnIcons.Phone, "This phone", Modifier.size(18.dp), tint = muted)
-        vault.chain.forEach { e ->
-            val good = statuses[e.id]?.phase == Phase.CONNECTED
-            Joint(good)
-            Tag(vault.profiles.firstOrNull { it.id == e.id }?.displayName.orEmpty(), if (good) Tone.Good else Tone.Warn)
-        }
-        Joint(vault.chain.all { statuses[it.id]?.phase == Phase.CONNECTED })
-        Icon(TnIcons.Globe, "Internet", Modifier.size(18.dp), tint = muted)
-    }
-}
-
-@Composable
-private fun Joint(good: Boolean) {
-    val color = if (good) StatusColors.Good else MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(Modifier.size(width = 18.dp, height = 8.dp)) {
-        val r = 1.2.dp.toPx()
-        var x = r
-        while (x < size.width) {
-            drawCircle(color.copy(alpha = 0.7f), r, Offset(x, size.height / 2))
-            x += 5.dp.toPx()
-        }
-    }
 }
 
 @Composable
