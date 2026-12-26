@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -261,7 +262,9 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
             Heading("Where traffic goes")
             Note(if (on) "Click a way to change who takes it" else "Now everything goes direct. Once connected:")
         }
-        RouteGraph(lanes, statuses, on = on && route.ownerId == vault.vpnEntry?.id, TnIcons.Laptop, "This Mac", moves = seen) { lane, look, place ->
+        // It draws every frame while it moves, so it stands still in a window that is only left open.
+        val moves = seen && LocalWindowInfo.current.isWindowFocused
+        RouteGraph(lanes, statuses, on = on && route.ownerId == vault.vpnEntry?.id, TnIcons.Laptop, "This Mac", moves = moves) { lane, look, place ->
             LaneCard(lane, look, statuses[lane.profile?.id].takeIf { lane.profile?.id in vault.running || on }, vault.exitIps[lane.profile?.id], place) { open(lane) }
         }
     }
