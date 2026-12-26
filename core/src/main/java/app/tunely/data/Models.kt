@@ -149,7 +149,13 @@ data class Profile(
 }
 
 @Serializable
-data class KeyhanServer(val address: String, val id: Long, val name: String = "")
+data class KeyhanServer(
+    val address: String,
+    val id: Long,
+    val name: String = "",
+    /** Whether sign-in tries this server. Off servers stay in the list but are skipped. */
+    val enabled: Boolean = true,
+)
 
 /** A Keyhan licence, as read from its file. A personal credential: never exported or shared. */
 @Serializable
@@ -179,6 +185,9 @@ data class KeyhanLogin(
      */
     val fileUserId: Long = userId,
     val fileClientPort: Int = clientPort,
+    /** The server last signed in to, so the screen can show which one connected. 0 when none yet. */
+    val lastServerId: Long = 0,
+    val lastServerAddress: String = "",
 ) {
     /** [clientVersion] as the four numbers the library wants, falling back to the default if it is malformed. */
     fun versionParts(): IntArray {

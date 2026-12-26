@@ -102,6 +102,7 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
     // This device's address inside the tunnel; blank lets the server (or a random 10.2.0.x) set it.
     var addressText by remember(login?.localIp) { mutableStateOf(login?.localIp.orEmpty()) }
     var autoStart by remember(id) { mutableStateOf(saved?.autoStart ?: true) }
+    var addingServer by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -162,6 +163,8 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                 userId = userId ?: current.userId,
                 clientVersion = versionText.trim(),
                 localIp = address,
+                // The server list as edited on screen wins over the stored one.
+                servers = file.servers,
             ),
         )
         if (p != Store.profile(id)) Store.upsert(p)
@@ -256,6 +259,40 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
 
+            login?.let { file ->
+                if (file.servers.isNotEmpty() || saved != null) {
+                    val connectedAddress = vault.profiles.firstOrNull { it.id == id }?.keyhan
+                        ?.takeIf { running }?.lastServerAddress.orEmpty()
+                    SectionCard("Servers", action = {
+                        GhostButton(onClick = { addingServer = true }) { Text("Add") }
+                    }) {
+                        if (file.servers.isEmpty()) {
+                            Text(
+                                "No servers yet. They are read from the licence file; you can also add one.",
+                                fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Text(
+                                "Turn a server off to skip it when connecting. The one in use shows as connected.",
+                                fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        file.servers.forEachIndexed { index, server ->
+                            ServerRow(
+                                server = server,
+                                connected = connectedAddress.isNotBlank() && server.address == connectedAddress,
+                                onToggle = {
+                                    login = file.copy(servers = file.servers.mapIndexed { i, s -> if (i == index) s.copy(enabled = it) else s })
+                                },
+                                onDelete = {
+                                    login = file.copy(servers = file.servers.filterIndexed { i, _ -> i != index })
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
             if (saved != null && AppRouter.supported) ConnectionAppsSection(id) { onApps(id) }
 
             AdvancedSection(
@@ -327,6 +364,37 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (addingServer) {
+        var name by remember { mutableStateOf("") }
+        var address by remember { mutableStateOf("") }
+        var serverId by remember { mutableStateOf("") }
+        val ok = address.isNotBlank() && serverId.toLongOrNull() != null
+        AlertDialog(
+            onDismissRequest = { addingServer = false },
+            properties = SafeDialog,
+            title = { Text("Add a server") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Field(address, { address = it.trim() }, label = { Text("Address") }, placeholder = { Text("host or IPv4") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Field(
+                        serverId, { serverId = it.filter(Char::isDigit).take(19) }, label = { Text("Server ID") },
+                        supportingText = { Text("The number your company gave for this server") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                PrimaryButton(onClick = {
+                    login?.let { f -> login = f.copy(servers = f.servers + app.tunely.data.KeyhanServer(address, serverId.toLong(), name.trim())) }
+                    addingServer = false
+                }, enabled = ok) { Text("Add") }
+            },
+            dismissButton = { GhostButton(onClick = { addingServer = false }) { Text("Cancel") } },
+        )
     }
 
     if (confirmDelete) {
@@ -502,6 +570,30 @@ private fun readFile(ctx: Context, uri: Uri): Pair<String, ByteArray> {
     } ?: throw KeyhanException("The file could not be opened")
     if (bytes.size > KeyhanSupport.MAX_FILE) throw KeyhanException("This is not a Keyhan licence file")
     return name to bytes
+}
+
+/** One server in the Keyhan list: its name and address, whether it is used, and a way to remove it. */
+@Composable
+private fun ServerRow(server: app.tunely.data.KeyhanServer, connected: Boolean, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    server.name.ifBlank { server.address },
+                    fontWeight = FontWeight.Medium, fontSize = Ds.textBody,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (connected) Text("Connected", fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                "${server.address} · ID ${server.id}",
+                fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Toggle(checked = server.enabled, onCheckedChange = onToggle)
+        IconAction(TnIcons.Trash, "Remove server", onDelete, tint = StatusColors.Bad)
+    }
 }
 
 /** Puts an Advanced field back to its default. Disabled when the field is already at it. */

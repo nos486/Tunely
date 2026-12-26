@@ -84,7 +84,9 @@ class KeyhanLink(
         guard.signingIn()
         KeyhanSupport.problem()?.let { throw KeyhanException(it) }
 
-        val servers = resolve(if (login.random) login.servers.shuffled() else login.servers)
+        // Only the servers left on in the list; if the user turned them all off, fall back to all.
+        val chosen = login.servers.filter { it.enabled }.ifEmpty { login.servers }
+        val servers = resolve(if (login.random) chosen.shuffled() else chosen)
         val localIp = login.localIp.ifBlank { "10.2.0.${Random.nextInt(1, 255)}" }
         open(localIp)
         signIn(servers)
@@ -157,7 +159,7 @@ class KeyhanLink(
                 continue
             }
             when (val e = nextEvent()) {
-                is Event.SignedIn -> return afterSignIn(e.userId)
+                is Event.SignedIn -> return afterSignIn(e.userId, server)
                 is Event.Failed -> {
                     if (e.code == CODE_CHANGE_PASSWORD) throw KeyhanException("The Keyhan server wants a new password. Change it in the Keyhan app, then choose the licence file here again")
                     problem = "The Keyhan server refused the sign-in (code ${e.code})"
@@ -187,7 +189,7 @@ class KeyhanLink(
 
     private var serverDns: List<String> = emptyList()
 
-    private fun afterSignIn(userId: Long) {
+    private fun afterSignIn(userId: Long, server: KeyhanServer) {
         KeyhanPrompts.clear(profile.id)
         call { c ->
             c.getKipsPolicies()?.let { p ->
@@ -197,15 +199,18 @@ class KeyhanLink(
             val policies = c.getClientPolicies()
             serverDns = policies?.dns.orEmpty()
             val neighbors = c.getServerNeighborPolicies()
-            val servers = neighbors?.servers.orEmpty().filterNotNull()
+            val fromServer = neighbors?.servers.orEmpty().filterNotNull()
                 .filter { !it.address.isNullOrBlank() }
                 .map { KeyhanServer(it.address!!, it.id, it.name.orEmpty()) }
-            // For the next connection, as Keyhan's own app does.
+            // For the next connection, as Keyhan's own app does. The list the server gives refreshes
+            // what we have, but keeps the user's on/off choices and anything they added by hand.
             Store.updateKeyhan(profile.id, login.params) { l ->
                 l.copy(
                     localIp = policies?.localIp?.takeIf { it.isNotBlank() } ?: l.localIp,
-                    servers = servers.ifEmpty { l.servers },
-                    random = if (servers.isEmpty()) l.random else neighbors?.random == true,
+                    servers = mergeServers(l.servers, fromServer),
+                    random = if (fromServer.isEmpty()) l.random else neighbors?.random == true,
+                    lastServerId = server.id,
+                    lastServerAddress = server.address,
                 )
             }
         }
@@ -364,4 +369,19 @@ class KeyhanLink(
         private const val PROMPT_TIMEOUT_S = 300L
         private const val CODE_CHANGE_PASSWORD = 258L
     }
+}
+
+/**
+ * The server list to keep for next time: the one the server reports, matched to what we already have
+ * by address. For a server we know, the server's id and name win (they are authoritative and keep the
+ * names in step with the official app), but the user's on/off choice is kept. Servers at new
+ * addresses are added, enabled. A server the user added that the list no longer names is left in
+ * place, so hand edits are never lost.
+ */
+internal fun mergeServers(existing: List<KeyhanServer>, fromServer: List<KeyhanServer>): List<KeyhanServer> {
+    if (fromServer.isEmpty()) return existing
+    val byAddress = fromServer.associateBy { it.address }
+    val refreshed = existing.map { e -> byAddress[e.address]?.let { e.copy(id = it.id, name = it.name) } ?: e }
+    val known = existing.map { it.address }.toSet()
+    return refreshed + fromServer.filter { it.address !in known }
 }
