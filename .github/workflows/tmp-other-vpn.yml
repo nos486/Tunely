@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        task: [ ":mac:test --tests *ScreensTest*" ]
+        task: [ ":app:testDebugUnitTest --tests *ScreensTest.anotherVpn*" ]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -17,9 +17,9 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew && ./gradlew ${{ matrix.task }}
       - run: |
           sudo apt-get install -qqy imagemagick > /dev/null 2>&1
-          for f in $(find app mac -name home-other-vpn.png -o -name other-vpn.png); do convert $f -resize 700x700\> -quality 70 /tmp/x.jpg; echo "PIC $f"; base64 -w 3000 /tmp/x.jpg | sed 's/^/B64 /'; echo ENDPIC; done
+          for f in $(find app mac -name home-other-vpn.png -o -name other-vpn.png); do convert $f -resize 900x900\> -quality 70 /tmp/x.jpg; echo "PIC $f"; base64 -w 3000 /tmp/x.jpg | sed 's/^/B64 /'; echo ENDPIC; done
