@@ -101,7 +101,7 @@ sealed interface Screen {
     data class Detail(val id: String) : Screen
     data object Logs : Screen
     data object Dns : Screen
-    /** Pick the apps of [target]: a connection's id, AppRoutes.DIRECT, AppRoutes.BLOCK or SiteRules.VPN. With [make], for this new profile. */
+    /** Pick the apps of [target]: a connection's id, AppRoutes.DIRECT, AppRoutes.BLOCK, SiteRules.VPN, or what targetOf gives for a network. With [make], for this new profile. */
     data class PickApps(val target: String, val make: RouteProfile? = null) : Screen
     /** Name a new routing profile, and choose what it starts with. */
     data object NewProfile : Screen
@@ -115,6 +115,8 @@ sealed interface Screen {
     data class Subscription(val id: String) : Screen
     /** Keyhan Enterprise VPN: its licence file, password and connection. */
     data object Keyhan : Screen
+    /** What holds while Tunely is on, with a VPN connection or without. */
+    data object Firewall : Screen
 }
 
 @Composable
@@ -155,6 +157,7 @@ fun AppRoot(start: Tab = Tab.HOME) {
                     Tab.HOME -> HomeScreen(
                         onDetails = { go(Screen.Detail(it)) }, onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) },
                         onConnections = { show(Tab.CONNECTIONS) }, onApps = { show(Tab.APPS) }, onSettings = { show(Tab.SETTINGS) }, onLogs = { go(Screen.Logs) }, onProfile = { go(if (it == null) Screen.NewProfile else Screen.EditProfile(it)) },
+                        onFirewall = { go(Screen.Firewall) },
                     )
                     Tab.CONNECTIONS -> ConnectionsScreen(
                         onDetails = { go(Screen.Detail(it)) }, onAdd = { go(Screen.Edit(null, it)) },
@@ -180,7 +183,7 @@ fun AppRoot(start: Tab = Tab.HOME) {
             go(Screen.Subscription(sub.id))
         },
     )
-    KeepBlockedHost()
+    FirewallHost()
     KeepFlags()
     HostKeyAlertHost()
     KeyhanPromptHost()
@@ -218,6 +221,7 @@ private fun Page(s: Screen, stack: MutableList<Screen>, go: (Screen) -> Unit, ba
         is Screen.OwnRule -> OwnRuleScreen(id = s.id, onBack = back)
         is Screen.Rule -> RuleScreen(key = s.key, onBack = back, onDns = { go(Screen.Dns) })
         is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
+        Screen.Firewall -> FirewallScreen(onBack = back, onPickApps = { go(Screen.PickApps(it)) })
         Screen.Keyhan -> KeyhanScreen(onBack = back, onDetails = { go(Screen.Detail(it)) }, onApps = { go(Screen.PickApps(it)) })
     }
 }

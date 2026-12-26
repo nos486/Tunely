@@ -17,7 +17,7 @@ fun stateOf(vault: Vault, statuses: Map<String, TunnelStatus>, vpn: VpnState, no
     val top = vault.chain.lastOrNull()
     if (top == null) {
         val failed = vault.plan.firstOrNull { statuses[it.id]?.phase == Phase.ERROR }
-        return if (failed == null) StateView(Mood.OFF, "Not connected", "", StatusColors.Off)
+        return if (failed == null) StateView(Mood.OFF, if (vault.plan.lastOrNull()?.vpn == false) "Not connected" else "VPN not connected", "", StatusColors.Off)
         else StateView(Mood.BAD, "Stopped", "${name(failed.id)}: ${statuses[failed.id]?.message.orEmpty()}", StatusColors.Bad)
     }
     val waiting = vault.chain.firstOrNull { statuses[it.id]?.phase != Phase.CONNECTED }

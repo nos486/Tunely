@@ -170,9 +170,22 @@ fun AppSheetContent(app: String) {
             Note("Android Auto can't reach the car from inside a VPN, so it always goes direct.", Tone.Neutral)
             return@Column
         }
-        if (AppRouter.supported && vault.wayOfApp(app) != AppRoutes.BLOCK) AppNetwork(app, vault)
+        if (AppRouter.supported) Firewall(app, vault)
         Ways(app, vault)
     }
+}
+
+/** What holds for [app] with the VPN and without it. */
+@Composable
+private fun Firewall(app: String, vault: Vault) {
+    val own = vault.appRoutes.apps[app]
+    val way = vault.wayOfApp(app)
+    Caption("Firewall", Modifier.padding(start = 2.dp, top = 6.dp))
+    Option("Blocked", if (own == null && way == AppRoutes.BLOCK) "Like all other apps now" else "No internet for this app", own == AppRoutes.BLOCK, icon = { WayIcon(TnIcons.Close, StatusColors.Bad) }) {
+        Store.setApp(app, if (own == AppRoutes.BLOCK) null else AppRoutes.BLOCK)
+    }
+    if (way != AppRoutes.BLOCK) AppNetwork(app, vault)
+    if (way == AppRoutes.BLOCK || app in vault.appRoutes.pinned) FirewallHint(vault)
 }
 
 @Composable
@@ -202,8 +215,6 @@ private fun Ways(app: String, vault: Vault) {
         Muted("Blocking an app, or giving it a connection of its own, needs Android 10 or newer.", Modifier.padding(horizontal = 2.dp))
         return
     }
-    Option("Blocked", "No internet for this app", own == AppRoutes.BLOCK, icon = { WayIcon(TnIcons.Close, StatusColors.Bad) }) { choose(AppRoutes.BLOCK) }
-    if (own == AppRoutes.BLOCK) Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { KeepBlocked() }
 
     if (vault.shownProfiles.isEmpty()) return
     Caption("Or always through one connection", Modifier.padding(start = 2.dp, top = 6.dp))
@@ -218,19 +229,6 @@ private fun Ways(app: String, vault: Vault) {
         ) { choose(p.id) }
     }
     Muted("It starts and stops with the VPN and runs next to it. If it is down, this app is blocked rather than sent another way.", Modifier.padding(horizontal = 2.dp))
-}
-
-/** Whether blocked apps stay blocked without a connection. It is one choice for all of them. */
-@Composable
-fun KeepBlocked() {
-    val vault by Store.vault.collectAsState()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text("Always keep blocked", fontWeight = FontWeight.Medium, fontSize = Ds.textBody)
-            Muted("Also when you disconnect. Android shows the VPN key then, but only blocked apps are in it.")
-        }
-        Toggle(vault.appRoutes.keepBlocked, { Store.setKeepBlocked(it) })
-    }
 }
 
 /** Says so when Android itself keeps apps outside the VPN offline. */

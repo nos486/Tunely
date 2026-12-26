@@ -11,6 +11,11 @@ import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Vault
 
+/** Stands for "the apps that may only use [net]" where the apps of a connection are picked too. */
+fun targetOf(net: NetPin): String = "net:$net"
+
+fun netOfTarget(target: String): NetPin? = NetPin.entries.firstOrNull { it != NetPin.ANY && targetOf(it) == target }
+
 private val NetPin.words: String get() = if (this == NetPin.WIFI) "Wi-Fi" else "mobile data"
 
 @Composable
@@ -42,7 +47,6 @@ fun NetworkSection(net: NetPin, onChange: (NetPin) -> Unit) {
 @Composable
 fun AppNetwork(app: String, vault: Vault) {
     val net = vault.appRoutes.pinned[app] ?: NetPin.ANY
-    Caption("Network", Modifier.padding(start = 2.dp, top = 6.dp))
     NetSwitch(net) { if (it != net) Store.setNet(app, it) }
     val problem = netProblem(app, vault)
     if (problem != null) Note(problem, Tone.Bad)
@@ -74,13 +78,13 @@ fun netProblem(app: String, vault: Vault): String? {
 
 fun netNote(app: String, vault: Vault): String {
     val net = vault.appRoutes.pinned[app] ?: return "Uses whatever the phone is using."
-    val only = "While the VPN is on, only over ${net.words}, and no internet without ${net.words}."
+    val only = "Only over ${net.words}, and no internet without ${net.words}."
     val p = carrier(app, vault)
-        ?: return "$only It goes direct from inside the VPN then, which some bank apps refuse." + if (net == NetPin.MOBILE) " On Wi-Fi, mobile data is switched on only while the app is in use." else ""
+        ?: return "$only It is inside a VPN for that, which some bank apps refuse." + if (net == NetPin.MOBILE) " On Wi-Fi, mobile data is switched on only while the app uses the internet, which takes some battery." else ""
     val way = wayTo(p, vault)
     return when {
         way.firstOrNull()?.net == net -> only
         way.all { it.canRunTwice } -> "$only When the phone is on another network, ${p.displayName} connects a second time for it, which takes some more battery."
-        else -> "While the VPN is on, it only has internet when the phone itself is on ${net.words}: ${way.first { !it.canRunTwice }.displayName} can't connect twice at once."
+        else -> "$only While the VPN is connected, it only has internet when the phone itself is on ${net.words}: ${way.first { !it.canRunTwice }.displayName} can't connect twice at once."
     }
 }

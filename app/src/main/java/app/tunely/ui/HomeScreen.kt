@@ -92,7 +92,7 @@ import java.time.LocalDate
 private const val RECENT_DAYS = 7
 private const val TOP_APPS = 5
 
-/** The phone's connection with one button, the ways that traffic takes, and the apps that use the most. */
+/** Tunely's own switch, the phone's connection with one button, the ways that traffic takes, and the apps that use the most. */
 @Composable
 fun HomeScreen(
     list: LazyListState = rememberLazyListState(),
@@ -107,6 +107,7 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onLogs: () -> Unit,
     onProfile: (String?) -> Unit,
+    onFirewall: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
@@ -163,6 +164,7 @@ fun HomeScreen(
         ) {
             item(key = "hero") {
                 Column(verticalArrangement = Arrangement.spacedBy(Ds.gapXl)) {
+                    PowerCard(vault, onFirewall)
                     OtherVpnNote { otherVpn = it }
                     HealthNote(onSettings)
                     Hero(top, vault, statuses, state, now, onChoose = { choosing = true }, onAdd = onConnections) {
@@ -185,7 +187,7 @@ fun HomeScreen(
                                 vault.plan.lastOrNull()?.vpn != true -> "Without a VPN, apps go direct"
                                 on -> "Tap a way to change who takes it"
                                 otherVpn -> "Now the other VPN decides. Once connected:"
-                                vpn.walled -> "Blocked apps stay blocked, the rest goes direct. Once connected:"
+                                vpn.walled -> "Now the firewall decides, and the rest goes direct. Once connected:"
                                 else -> "Now everything goes direct. Once connected:"
                             },
                         )

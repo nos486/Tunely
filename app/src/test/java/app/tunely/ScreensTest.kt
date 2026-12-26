@@ -22,7 +22,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -454,14 +453,47 @@ class ScreensTest {
         tap("Blocked")
         compose.onAllNodesWithText("2 chosen").onFirst().assertExists()
         shoot("blocked-apps")
-        compose.onAllNodes(isToggleable()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
-        settle()
-        assertEquals(setOf("com.weather", "com.game"), Store.vault.value.appRoutes.walled)
+        // Tunely is off, so the page offers to turn it on.
+        tap("Turn on")
+        assertEquals(true, Store.vault.value.power)
+        assertEquals(setOf("com.weather", "com.game"), Store.vault.value.wall(NetPin.ANY)?.apps)
         val started = generateSequence { shadowOf(ctx as Application).nextStartedService }.map { it.action }.filter { it != TunnelService.ACTION_METER }.toList()
         assertEquals(listOf(TunnelService.ACTION_WALL), started)
         tap("Weather")
         tap("Save")
         assertEquals(listOf("com.game"), Store.vault.value.appRoutes.appsOf(AppRoutes.BLOCK))
+    }
+
+    @Test fun tunelyIsOnWithoutAVpnAndItsFirewallHoldsAllTheRules() {
+        ShadowVpnService.setPrepareResult(null)
+        fill()
+        open()
+        compose.onAllNodesWithText("Tunely is off").onFirst().assertExists()
+        tap("Tunely on or off")
+        assertEquals(true, Store.vault.value.on)
+        assertEquals(emptyList<ChainEntry>(), Store.chain)
+        compose.onAllNodesWithText("Tunely is on").onFirst().assertExists()
+        vpnState().value = VpnState(walled = true)
+        shoot("home-firewall")
+        tap("Firewall")
+        tap("Mobile data only")
+        tap("Maps")
+        tap("Save")
+        tap("Wi-Fi only")
+        tap("Video")
+        tap("Save")
+        assertEquals(mapOf("com.maps" to NetPin.MOBILE, "com.video" to NetPin.WIFI), Store.vault.value.appRoutes.pinned)
+        assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data", Store.vault.value.appRoutes.firewallSummary)
+        shoot("firewall")
+        tap("Block all other apps")
+        assertEquals(true, Store.vault.value.appRoutes.othersBlocked)
+        tap("Block all other apps")
+        assertEquals(SiteRules.VPN, Store.vault.value.appRoutes.others)
+        tap("Back")
+        tap("Tunely on or off")
+        assertEquals(false, Store.vault.value.on)
+        assertEquals(emptyList<ChainEntry>(), Store.bootChain())
+        shoot("home-tunely-off")
     }
 
     @Test fun choosesAnotherConnectionWhileOff() {

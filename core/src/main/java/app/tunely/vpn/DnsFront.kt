@@ -54,6 +54,9 @@ import kotlin.concurrent.withLock
  *
  * With [route], each connection can go to a different upstream proxy (on Android, AppRouter picks it). What goes to
  * a Keyhan connection is passed on as it is, DNS included ([keyhanAt]), unless one of the user's own rules is about it.
+ *
+ * With 0 for [upstreamPort] there is no connection, only the firewall: what [route] sends direct gets out, and
+ * its names are looked up where it goes. Our own DNS servers may only be there through a connection.
  */
 class DnsFront(
     private val upstreamPort: Int,
@@ -133,7 +136,7 @@ class DnsFront(
     private class Request(val cmd: Int, val raw: ByteArray, val port: Int, val ipv6: Boolean, val host: String)
 
     /** DNS is answered here (not by the far end) only when a DNS route of our own is chosen. */
-    private val ownDns: Boolean get() = Store.effectiveDns().route != DnsRoute.REMOTE
+    private val ownDns: Boolean get() = upstreamPort != 0 && Store.effectiveDns().route != DnsRoute.REMOTE
 
     /** Rule targets already mentioned in the log as not running. */
     private val warned = ConcurrentHashMap.newKeySet<String>()
@@ -307,7 +310,7 @@ class DnsFront(
                 }
                 req.cmd == 1 && req.port == 53 && ownDns -> tcpDns(client, input, out)
                 req.cmd == 1 -> follow(client, req, out, up, null, app, net)
-                req.cmd == 3 -> if (up == 0) refuse(client, out) else UdpRelay(client, input, out, up, keyhan, app, net).run()
+                req.cmd == 3 -> if (up == 0 && app != AppRoutes.DIRECT) refuse(client, out) else UdpRelay(client, input, out, up, keyhan, app, net).run()
                 else -> {
                     Socks5.reply(out, 7)
                     client.close()

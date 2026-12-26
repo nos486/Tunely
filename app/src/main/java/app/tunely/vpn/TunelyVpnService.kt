@@ -35,12 +35,16 @@ class TunelyVpnService : VpnService() {
     private val worker = Executors.newSingleThreadExecutor()
     private var tun: ParcelFileDescriptor? = null
     private var tunPort = 0
+    @Volatile private var lastStart = 0
     /**
-     * A VPN with only the blocked apps in it, up while no connection has the VPN (see [AppRoutes.wall]).
-     * Nobody reads what they send, so it leads nowhere, and costs nothing.
+     * The firewall's own VPN, up while no connection has the VPN (see [AppRoutes.wall]), with only the
+     * apps in it that it is about. Nobody reads what they send, so it leads nowhere, and costs nothing.
+     * Only while some of them are to use mobile data next to Wi-Fi does the engine run for it.
      */
     private var wall: ParcelFileDescriptor? = null
     private var walled: Wall? = null
+    /** The engine runs for the [wall]. */
+    private var wallRuns = false
 
     /** One of the two is up. */
     private val holds: Boolean get() = tun != null || wall != null
@@ -56,6 +60,7 @@ class TunelyVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
         if (intent?.action == ACTION_WALL) {
             worker.execute { if (tun == null && !raiseWall()) stopSelf(startId) }
             return START_NOT_STICKY
@@ -117,7 +122,6 @@ class TunelyVpnService : VpnService() {
         }
         // Android put the new one in its place already.
         dropWall()
-        val conf = File(cacheDir, "tproxy.yml")
         val ownDns = Store.effectiveDns().route != DnsRoute.REMOTE
         // The front answers DNS (own DNS) and sends sites where the rules say.
         // It also sends apps to their own connections, and refuses blocked ones, when some were chosen.
@@ -125,21 +129,16 @@ class TunelyVpnService : VpnService() {
         val useFront = ownDns || Store.vault.value.hasRules || routing
         GeoRules.sync()
         IranianApps.sync()
-        val started = try {
+        val started = runEngine(fd, mapDns = !ownDns) {
             val route = if (routing) routeByApp(port) else null
             val enginePort = if (useFront) DnsFront(port, route = route).start().also { front = it }.port else port
-            conf.writeText(VpnConfig.yaml(enginePort, mapDns = !ownDns))
             // Not worth staying offline for.
             if (AppMeter.supported) meter = runCatching { AppMeter(this).takeIf { it.start() } }.getOrNull()
-            TProxy.TProxyStartService(conf.absolutePath, fd.fd)
-        } catch (e: Throwable) {
-            false
+            enginePort
         }
         if (!started) {
-            front?.close()
-            front = null
+            stopFront()
             stopMeter()
-            if (routing) runCatching { Flows.track(false) }
             VpnBridge.onFailed("The VPN engine did not start")
             val walled = raiseWall()
             runCatching { fd.close() }
@@ -151,34 +150,56 @@ class TunelyVpnService : VpnService() {
         VpnBridge.onUp(lockdown = Build.VERSION.SDK_INT >= 29 && isLockdownEnabled)
     }
 
-    private fun finish(b: Builder): ParcelFileDescriptor? {
+    /** Starts the engine on [fd], with the proxy whose port [proxy] gives. */
+    private fun runEngine(fd: ParcelFileDescriptor, mapDns: Boolean, proxy: () -> Int): Boolean = try {
+        val conf = File(cacheDir, "tproxy.yml")
+        conf.writeText(VpnConfig.yaml(proxy(), mapDns))
+        TProxy.TProxyStartService(conf.absolutePath, fd.fd)
+    } catch (e: Throwable) {
+        false
+    }
+
+    private fun stopFront() {
+        front?.close()
+        front = null
+        runCatching { Flows.track(false) }
+    }
+
+    private fun finish(b: Builder, metered: Boolean = false): ParcelFileDescriptor? {
         b.setConfigureIntent(
             PendingIntent.getActivity(
                 this, 0, Intent(this, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ),
         )
-        if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
+        if (Build.VERSION.SDK_INT >= 29) b.setMetered(metered)
         return b.establish()
     }
 
-    /** Makes the [wall] what the settings say. False if there is none now. */
-    private fun raiseWall(): Boolean {
+    /**
+     * Makes the [wall] what the settings say. False if there is none now. Its engine has to wait while
+     * the one of a connection still runs: [run] false leaves it to a later [runWall].
+     */
+    private fun raiseWall(run: Boolean = true): Boolean {
         val wanted = VpnBridge.walled()
         if (wall != null && wanted == walled) return true
+        // So that apps don't take it for Wi-Fi, and download what can wait.
+        val metered = wanted?.mobile?.isNotEmpty() == true
         val fd = if (wanted == null) null else try {
-            val b = Builder().setSession("Blocked apps").setMtu(VpnConfig.MTU).setBlocking(false)
+            val b = Builder().setSession("Tunely firewall").setMtu(VpnConfig.MTU).setBlocking(false)
                 .addAddress(VpnConfig.ADDRESS_V4, 32).addRoute("0.0.0.0", 0)
             runCatching { b.addAddress(VpnConfig.ADDRESS_V6, 128).addRoute("::", 0) }
+            // The engine answers these, with names to be looked up over mobile data.
+            if (metered) b.addDnsServer(VpnConfig.DNS_V4)
             if (wanted.allBut) {
                 b.addDisallowedApplication(packageName)
                 wanted.apps.forEach { runCatching { b.addDisallowedApplication(it) } }
-                finish(b)
+                finish(b, metered)
             }
             // With none of them installed, an empty list would mean every app.
-            else if (wanted.apps.count { runCatching { b.addAllowedApplication(it) }.isSuccess } == 0) null else finish(b)
+            else if (wanted.apps.count { runCatching { b.addAllowedApplication(it) }.isSuccess } == 0) null else finish(b, metered)
         } catch (e: Exception) {
-            LogBus.w(null, "Blocked apps could not be kept without internet: ${e.message ?: e.javaClass.simpleName}")
+            LogBus.w(null, "The firewall could not start: ${e.message ?: e.javaClass.simpleName}")
             null
         }
         dropWall()
@@ -188,11 +209,36 @@ class TunelyVpnService : VpnService() {
         }
         wall = fd
         walled = wanted
+        if (run) runWall()
         VpnBridge.onWall(true)
         return true
     }
 
+    /**
+     * Starts the engine for the [wall] if some of its apps are to use mobile data. It sleeps until one of
+     * them sends something, and mobile data is only on while they do ([PinnedNetworks]). Without the
+     * engine they have no internet, but none goes over Wi-Fi either.
+     */
+    private fun runWall() {
+        val fd = wall ?: return
+        if (wallRuns || walled?.mobile.isNullOrEmpty() || !AppRouter.supported) return
+        wallRuns = runEngine(fd, mapDns = true) {
+            if (!Flows.track(true)) throw IllegalStateException("no memory to track apps")
+            val router = AppRouter(this)
+            DnsFront(0) { client -> router.guardedRoute(client) }.start().also { front = it }.port
+        }
+        if (!wallRuns) {
+            stopFront()
+            LogBus.w(null, "The firewall could not send apps over mobile data, so they have no internet now")
+        }
+    }
+
     private fun dropWall() {
+        if (wallRuns) {
+            runCatching { TProxy.TProxyStopService() }
+            stopFront()
+            wallRuns = false
+        }
         runCatching { wall?.close() }
         wall = null
         walled = null
@@ -229,18 +275,17 @@ class TunelyVpnService : VpnService() {
         if (AppMeter.supported) runCatching { m.stop() }
     }
 
-    /** With [keepBlocked], the [wall] takes over first, so that blocked apps find no gap. */
-    private fun teardown(keepBlocked: Boolean = false) {
+    /** With [guard], the [wall] takes over first, so that the apps it is about find no gap. */
+    private fun teardown(guard: Boolean = false) {
         if (tun == null) return
-        if (keepBlocked) raiseWall()
+        if (guard) raiseWall(run = false)
         runCatching { TProxy.TProxyStopService() }
         stopMeter()
         runCatching { tun?.close() }
-        front?.close()
-        front = null
-        Flows.track(false)
+        stopFront()
         tun = null
         tunPort = 0
+        if (guard) runWall()
     }
 
     /** Builds the VPN again on the same proxy, so a new DNS route takes effect. */
@@ -256,7 +301,7 @@ class TunelyVpnService : VpnService() {
     /** Called by [VpnBridge] when the tunnel that owns the VPN stops. */
     fun shutdown() {
         worker.execute {
-            teardown(keepBlocked = true)
+            teardown(guard = true)
             stopIfEmpty()
         }
     }
@@ -271,7 +316,8 @@ class TunelyVpnService : VpnService() {
 
     private fun stopIfEmpty() {
         // With an owner, a new connection is on its way to here.
-        if (!holds && VpnBridge.state.value.ownerId == null) stopSelf()
+        // And one that was asked for since the last start is not to be missed.
+        if (!holds && VpnBridge.state.value.ownerId == null) stopSelf(lastStart)
     }
 
     override fun onRevoke() {

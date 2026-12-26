@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import app.tunely.data.AppRoutes
 import app.tunely.data.LogBus
+import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.data.Wall
@@ -27,7 +28,7 @@ data class VpnState(
     val up: Boolean = false,
     /** Why the VPN is not up for a profile that asked for it, by profile id. */
     val problems: Map<String, String> = emptyMap(),
-    /** No connection has the VPN, but it is up to keep blocked apps without internet. */
+    /** No connection has the VPN, but it is up for the firewall: see [app.tunely.data.AppRoutes.wall]. */
     val walled: Boolean = false,
     /** Android or another VPN app took the VPN away, so that one is left alone until the user turns something on here. */
     val takenAway: Boolean = false,
@@ -47,6 +48,8 @@ object VpnBridge {
     private val _state = MutableStateFlow(VpnState())
     val state: StateFlow<VpnState> = _state
 
+    private const val GONE_NS = 3_000_000_000L
+
     private val main = Handler(Looper.getMainLooper())
     private var owner: String? = null
     @Volatile private var session: Session? = null
@@ -58,6 +61,8 @@ object VpnBridge {
 
     /** Android gave the VPN to Tunely, and no other app took it since. */
     @Volatile private var ours = false
+    /** When Tunely's own VPN ended, by [System.nanoTime]. Android still lists it for a moment, and it is nobody else's. */
+    @Volatile private var goneAt = 0L
 
     @Volatile var service: TunelyVpnService? = null
 
@@ -119,12 +124,16 @@ object VpnBridge {
         }
     }
 
-    /** Whom to keep without internet while no connection has the VPN. */
-    fun walled(): Wall? = if (AppRouter.supported && !_state.value.takenAway) Store.vault.value.appRoutes.wall else null
+    /** What the firewall has to do by itself now, while no connection has the VPN. */
+    fun walled(): Wall? = if (guards()) Store.vault.value.wall(Net.current) else null
+
+    /** The firewall has something to do, now or on another network. */
+    private fun guards(): Boolean = AppRouter.supported && !_state.value.takenAway && Store.vault.value.guards
 
     /**
-     * Raises, changes or drops the VPN that only keeps blocked apps without internet. True if it is
-     * wanted. [asked] is the user's own wish, for which another VPN app has to go.
+     * Raises, changes or drops the VPN that is only for the firewall. True while there is something for
+     * it to do, if not on this network then on another one, so somebody has to stay and notice.
+     * [asked] is the user's own wish, for which another VPN app has to go.
      */
     fun syncWall(ctx: Context, asked: Boolean = false): Boolean {
         if (asked) _state.update { it.copy(takenAway = false) }
@@ -132,26 +141,25 @@ object VpnBridge {
             // To prepare is to take the VPN from the app that has it, if the user ever allowed Tunely to.
             if (!asked && othersVpn(ctx)) _state.update { it.copy(takenAway = true) }
             else if (VpnService.prepare(ctx) != null) {
-                LogBus.w(null, "Blocked apps have internet now: Tunely has no VPN permission")
+                LogBus.w(null, "The firewall is not working: Tunely has no VPN permission")
                 return false
             } else ours = true
         }
-        val wanted = walled() != null
-        if (!wanted) {
+        if (walled() == null) {
             if (_state.value.walled) service?.syncWall()
         } else try {
             ctx.startService(Intent(ctx, TunelyVpnService::class.java).setAction(TunelyVpnService.ACTION_WALL))
         } catch (e: Exception) {
-            LogBus.w(null, "Blocked apps could not be kept without internet: ${e.message}")
+            LogBus.w(null, "The firewall could not start: ${e.message}")
             return false
         }
-        return wanted
+        return guards()
     }
 
     /** Whether another app may have the VPN: there is one that [service] knows nothing of. */
     @Suppress("DEPRECATION")
     fun othersVpn(ctx: Context): Boolean {
-        if (ours) return false
+        if (ours || goneAt != 0L && System.nanoTime() - goneAt < GONE_NS) return false
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
     }
@@ -172,12 +180,13 @@ object VpnBridge {
 
     /** Nothing of ours is up, or Android refused it: the next one has to ask for the VPN again. */
     fun onGone() {
+        if (ours) goneAt = System.nanoTime()
         ours = false
     }
 
     fun onWall(up: Boolean) {
         val before = _state.getAndUpdate { it.copy(walled = up) }.walled
-        if (up && !before) LogBus.i(null, "Blocked apps stay without internet")
+        if (up && !before) LogBus.i(null, "The firewall holds without a VPN connection")
     }
 
     /** The tunnel of [profileId] lost its session; keep the VPN up and wait for the next one. */

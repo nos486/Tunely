@@ -284,7 +284,21 @@ data class Vault(
     val routeProfile: String = RouteProfile.FIRST,
     /** Keyhan's section is in use (Settings). Off: it is hidden and never runs. See [withKeyhan]. */
     val keyhanOn: Boolean = false,
+    /** Android: whether Tunely is on, as last chosen. Null until it was; read [on] instead. */
+    val power: Boolean? = null,
 ) {
+    /**
+     * Tunely is on: its firewall holds ([AppRoutes.blocked] and [AppRoutes.kept]), whether or not a
+     * connection has the VPN. To connect turns it on, but to disconnect leaves it on.
+     */
+    val on: Boolean get() = power ?: (chain.isNotEmpty() || appRoutes.keepBlocked)
+
+    /** The firewall has something to do, now or once the phone is on another network. */
+    val guards: Boolean get() = on && appRoutes.guards
+
+    /** See [AppRoutes.wall]. */
+    fun wall(current: NetPin): Wall? = if (on) appRoutes.wall(current) else null
+
     /** The rules that hold: the user's, or Iran direct (unless it was turned off before there were rules). */
     val rules: Map<String, String> get() = siteRules ?: if (bypassIran) SiteRules.DEFAULT else emptyMap()
 
@@ -551,8 +565,8 @@ data class NetCopy(val path: List<String>, val net: NetPin) {
     }
 }
 
-/** Who has no internet: [apps], or with [allBut] everybody else. */
-data class Wall(val apps: Set<String>, val allBut: Boolean)
+/** Who has no internet: [apps], or with [allBut] everybody else. Of those, [mobile] get it after all, over mobile data only. */
+data class Wall(val apps: Set<String>, val allBut: Boolean, val mobile: Set<String> = emptySet())
 
 /**
  * A named set of answers to "what goes where": the ways of apps, the rules for sites and addresses, and
@@ -624,7 +638,7 @@ data class AppRoutes(
     val apps: Map<String, String> = emptyMap(),
     /** Apps not listed stay out of the VPN. Only counts once some app is to use it; see [onlyListed]. */
     val othersDirect: Boolean = false,
-    /** Those with [BLOCK] have no internet while nothing is connected either. */
+    /** From before Tunely had a switch of its own: blocked apps stayed so without a connection. Only counts while [Vault.power] is null. */
     val keepBlocked: Boolean = false,
     /** Apps not listed have no internet, so only the listed ones do. Wins over [othersDirect]. */
     val othersBlocked: Boolean = false,
@@ -641,16 +655,38 @@ data class AppRoutes(
 
     fun withOthers(way: String): AppRoutes = copy(othersDirect = way == DIRECT, othersBlocked = way == BLOCK)
 
-    /** Whom to keep without internet while there is no VPN that does it. Null for nobody. */
-    val wall: Wall?
-        get() = when {
-            !keepBlocked -> null
-            othersBlocked -> Wall(apps.filterValues { it != BLOCK }.keys + ALWAYS_OUTSIDE, allBut = true)
-            else -> walled.takeIf { it.isNotEmpty() }?.let { Wall(it, allBut = false) }
+    /** The blocked apps among those listed. */
+    val blocked: Set<String> get() = apps.filterValues { it == BLOCK }.keys - ALWAYS_OUTSIDE
+
+    /** [pinned], without those that have no internet anyway. */
+    val kept: Map<String, NetPin> get() = pinned.filterKeys { app -> (apps[app] ?: others) != BLOCK }
+
+    /** What the firewall does, in a few words: "2 apps blocked, 1 app only on Wi-Fi". Empty for nothing. */
+    val firewallSummary: String
+        get() {
+            val wifi = kept.count { it.value == NetPin.WIFI }
+            val mobile = kept.size - wifi
+            fun apps(n: Int) = if (n == 1) "1 app" else "$n apps"
+            return listOfNotNull(
+                if (othersBlocked) "Only apps you chose have internet" else "${apps(blocked.size)} blocked".takeIf { blocked.isNotEmpty() },
+                "${apps(wifi)} only on Wi-Fi".takeIf { wifi > 0 }, "${apps(mobile)} only on mobile data".takeIf { mobile > 0 },
+            ).joinToString(", ")
         }
 
-    /** The blocked apps among those listed, if they are to stay without internet. */
-    val walled: Set<String> get() = if (keepBlocked) apps.filterValues { it == BLOCK }.keys - ALWAYS_OUTSIDE else emptySet()
+    /** There is something here that holds without a VPN connection too. */
+    val guards: Boolean get() = othersBlocked || blocked.isNotEmpty() || kept.isNotEmpty()
+
+    /**
+     * What the firewall has to do by itself while no connection has the VPN and the phone uses the network
+     * [current]. Null for nothing. An app that is on its own network anyway is left alone, which costs nothing.
+     */
+    fun wall(current: NetPin): Wall? {
+        val away = kept.filterValues { it != current }
+        // Wi-Fi that the phone itself doesn't use is not there, or has no internet. Mobile data can be asked for.
+        val mobile = away.filterValues { it == NetPin.MOBILE }.keys
+        if (othersBlocked) return Wall(apps.filterValues { it != BLOCK }.keys - away.keys + ALWAYS_OUTSIDE, allBut = true, mobile)
+        return (blocked + away.keys).takeIf { it.isNotEmpty() }?.let { Wall(it, allBut = false, mobile) }
+    }
 
     /** The connections chosen for at least one app. */
     val connections: List<String> get() = apps.values.filter { it != DIRECT && it != BLOCK && it != SiteRules.VPN }.distinct()
@@ -682,7 +718,7 @@ data class AppRoutes(
         /** In [apps]: stays out of the VPN and uses the phone's own internet. */
         const val DIRECT = "direct"
 
-        /** In [apps]: has no internet while the VPN is on, or always with [keepBlocked]. Also a rule's target. */
+        /** In [apps]: has no internet while Tunely is on, with a VPN connection and without. Also a rule's target. */
         const val BLOCK = "block"
 
         const val ANDROID_AUTO = "com.google.android.projection.gearhead"

@@ -179,16 +179,33 @@ A profile holds the way of each app, what all other apps do, and the rules for s
 </details>
 
 <details>
+<summary><b>Tunely on or off, and the firewall</b></summary>
+<br>
+
+On Android, the switch at the top of **Home** turns Tunely itself on or off. The button below it connects the VPN. Tunely can be on without a VPN: then it is only a firewall. To connect turns Tunely on, to disconnect leaves it on, and turning it off ends everything.
+
+The **Firewall** page, under the switch, has what holds with the VPN and without it (Android 10 or newer):
+
+- **Blocked** apps have no internet. **Block all other apps** turns that around: only the apps you choose have internet.
+- **Wi-Fi only** apps never use mobile data. Right after the phone changes from Wi-Fi to mobile data, it takes the firewall a moment to follow.
+- **Mobile data only** apps go over mobile data even while the phone is on Wi-Fi.
+- The firewall uses Android's VPN for this, so Android asks for that permission and shows the VPN key while there is something to stop. Another VPN app that you start takes over from it.
+- It only takes in the apps it has to stop at that moment, and nothing runs for them, so it costs practically no battery. Only for **Mobile data only** apps on Wi-Fi does Tunely carry traffic, with mobile data switched on while they use the internet.
+- Rules for sites, and connections for single apps, need the VPN.
+
+</details>
+
+<details>
 <summary><b>Connection per app</b></summary>
 <br>
 
 Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's settings under **Apps**. The graph on **Home** shows which way each app goes, the one used last first. For direct apps, whose traffic Tunely doesn't see, that needs **Usage access**.
 
 - These connections run next to the chain, each connecting directly, and start and stop with the VPN.
-- Under **Network**, an app can be kept to **Wi-Fi only** or **Mobile data only**, whichever way it goes. A connection has the same choice in its settings. If the two disagree, the app has no internet, and its sheet says why.
+- Under **Firewall**, an app can be kept to **Wi-Fi only** or **Mobile data only**, whichever way it goes. A connection has the same choice in its settings. If the two disagree, the app has no internet, and its sheet says why.
 - While you are on the other network, V2Ray and SSH connections run a second time for such an app. Other kinds allow one sign-in at a time, so there the app waits until the phone is on its network. Mobile data stays on next to Wi-Fi only while something needs it.
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.
-- A blocked app has no internet while the VPN is on. With **Always keep blocked** that holds after you disconnect too: Android shows the VPN key then, but only the blocked apps are in it. Another VPN app that you start takes over from it.
+- Blocking an app, and keeping it to one network, also hold without a VPN: see **Firewall**.
 - Tunely recognizes the Iranian apps on the phone and offers to send them all direct, in the **Apps** tab. The list of direct apps has them first too. Apps you install later are offered in the same way. Browsers, and other apps for Telegram, are left out.
 - A page that an app shows inside itself goes the app's way. One that it opens in the browser is the browser's traffic and goes the browser's way.
 - If an app's connection is down, its traffic is refused rather than sent another way.

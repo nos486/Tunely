@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tunely.data.AppRoutes
+import app.tunely.data.NetPin
 import app.tunely.data.Store
 import app.tunely.vpn.AppRouter
 import androidx.compose.foundation.horizontalScroll
@@ -219,7 +220,7 @@ private fun Others(vault: Vault, modifier: Modifier, onChoose: () -> Unit) {
             if (routes.others != SiteRules.VPN) TonalButton(onClick = onChoose) { Text("Choose") }
         }
         Segmented(listOf("VPN", "Direct", "Blocked"), ways.indexOf(routes.others), { Store.setOthers(ways[it]) })
-        if (routes.othersBlocked) KeepBlocked()
+        if (routes.othersBlocked) FirewallHint(vault)
     }
 }
 
@@ -293,7 +294,7 @@ private fun Numbers(used: Used, per: String = "") {
 
 /**
  * Tick the apps that use [target] (a connection's id, [AppRoutes.DIRECT], [AppRoutes.BLOCK] or
- * [SiteRules.VPN]). Nothing changes until Save. With [make], that is when this new profile is made, with these apps.
+ * [SiteRules.VPN]), or that may only use one network ([targetOf]). Nothing changes until Save. With [make], that is when this new profile is made, with these apps.
  */
 @Composable
 fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Unit) {
@@ -304,18 +305,19 @@ fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Uni
     val direct = target == AppRoutes.DIRECT
     val block = target == AppRoutes.BLOCK
     val profile = vault.profiles.firstOrNull { it.id == target }
-    if (!direct && !block && !vpn && profile == null) {
+    val net = netOfTarget(target)
+    if (!direct && !block && !vpn && net == null && profile == null) {
         LaunchedEffect(Unit) { onBack() }
         return
     }
 
-    val before = remember(target) { routes.appsOf(target).toSet() }
+    val before = remember(target) { if (net != null) routes.pinned.filterValues { it == net }.keys else routes.appsOf(target).toSet() }
     var chosen by remember(target) { mutableStateOf(before) }
     var query by remember { mutableStateOf("") }
     val apps by produceState<List<AppInfo>?>(null) {
         // The ones already chosen come first, and stay there while ticks change.
-        val known = routes.apps.keys + PhoneUsage.history().last.keys.filterNot(::isNoApp) + if (vpn) listOf(PLAY_SERVICES) else emptyList()
-        value = withContext(Dispatchers.IO) { InstalledApps.list(ctx, known).sortedBy { it.pkg !in before } }
+        val known = routes.apps.keys + routes.nets.keys + PhoneUsage.history().last.keys.filterNot(::isNoApp) + if (vpn) listOf(PLAY_SERVICES) else emptyList()
+        value = withContext(Dispatchers.IO) { InstalledApps.list(ctx, known).filter { net == null || it.pkg !in AppRoutes.ALWAYS_OUTSIDE }.sortedBy { it.pkg !in before } }
     }
     val iranian = if (direct) rememberIranian(apps) else emptySet()
     /** Those that can be ticked in one go: not the ones the user gave another way. */
@@ -327,7 +329,7 @@ fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Uni
         val installed = apps ?: return
         val pick = installed.map { it.pkg }.filter { it in chosen }
         if (make != null) switchProfile { Store.addRoutes(make.copy(appRoutes = routes.assign(target, pick))) }
-        else if (pick.toSet() != before) Store.setApps(target, pick)
+        else if (pick.toSet() != before) if (net != null) Store.setNets(net, pick) else Store.setApps(target, pick)
         // They were at the top of this list, so the user has decided about them.
         if (iranian.isNotEmpty()) Store.answerDirect(iranian, yes = false)
         onBack()
@@ -336,7 +338,7 @@ fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Uni
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(if (direct) DIRECT_TITLE else if (block) BLOCK_TITLE else if (vpn) (if (routes.othersBlocked) "Apps with internet" else "Apps that use the VPN") else "Apps for ${profile?.displayName}", onBack) {
+            BackTopBar(if (direct) DIRECT_TITLE else if (block) BLOCK_TITLE else if (net != null) (if (net == NetPin.WIFI) "Wi-Fi only" else "Mobile data only") else if (vpn) (if (routes.othersBlocked) "Apps with internet" else "Apps that use the VPN") else "Apps for ${profile?.displayName}", onBack) {
                 PrimaryButton(onClick = { save() }, enabled = apps != null && (direct || AppRouter.supported) && (make == null || chosen.isNotEmpty())) { Text(if (make == null) "Save" else "Create") }
             }
         },
@@ -346,7 +348,7 @@ fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Uni
                 Modifier.padding(horizontal = Ds.screen, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(Ds.gapM),
             ) {
-                if (!direct && !AppRouter.supported) Note((if (block) "Blocking an app" else "Choosing a connection for an app") + " needs Android 10 or newer.")
+                if (!direct && !AppRouter.supported) Note((if (block) "Blocking an app" else if (net != null) "Keeping an app to one network" else "Choosing a connection for an app") + " needs Android 10 or newer.")
                 SearchField(query, "Search apps") { query = it }
                 if (toTick.isNotEmpty()) Panel {
                     ListRow(
@@ -355,11 +357,11 @@ fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Uni
                         trailing = { TonalButton(onClick = { chosen = chosen + toTick }) { Text("Tick all") } },
                     )
                 }
-                if (block && AppRouter.supported) Panel { KeepBlocked() }
+                if ((block || net != null) && AppRouter.supported) FirewallHint(vault)
                 if (vpn && routes.othersBlocked) Note("All others are blocked. If an app's notifications stay away, tick Google Play services too: it brings them.", Tone.Neutral)
                 val count = apps.orEmpty().count { it.pkg in chosen }
                 Caption(
-                    if (count == 0) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet" else if (vpn) "use the VPN" else "use this connection")
+                    if (count == 0) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet" else if (net != null) "only use " + (if (net == NetPin.WIFI) "Wi-Fi" else "mobile data") else if (vpn) "use the VPN" else "use this connection")
                     else "$count chosen",
                     Modifier.padding(start = 4.dp),
                 )
@@ -370,7 +372,7 @@ fun PickAppsScreen(target: String, make: RouteProfile? = null, onBack: () -> Uni
                 verticalArrangement = Arrangement.spacedBy(Ds.gapS),
             ) {
                 items(shown, key = { it.pkg }) { app ->
-                    val other = routes.apps[app.pkg]?.takeIf { it != target }?.let { t ->
+                    val other = if (net != null) routes.pinned[app.pkg]?.takeIf { it != net }?.let { if (it == NetPin.WIFI) "Wi-Fi only" else "Mobile data only" } else routes.apps[app.pkg]?.takeIf { it != target }?.let { t ->
                         if (t == AppRoutes.BLOCK) "Blocked" else if (t == SiteRules.VPN) "Uses the VPN" else if (t == AppRoutes.DIRECT) "Goes direct" else "Uses ${targetName(t, vault)}"
                     } ?: "Goes direct".takeIf { !direct && app.pkg !in routes.apps && app.pkg in routes.outside(vault.bypassLan) }
                     AppChoice(app, on = app.pkg in chosen, other = other) {
