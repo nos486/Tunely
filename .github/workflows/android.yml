@@ -106,7 +106,7 @@ jobs:
           for f in glob.glob('*/build/test-results/**/*.xml', recursive=True):
               for c in E.parse(f).getroot().iter('testcase'):
                   for x in c.findall('failure'):
-                      print(c.get('classname'), c.get('name'), (x.text or '')[:2500])
+                      print(c.get('classname'), c.get('name'), '\n'.join(l for l in (x.text or '').split('\n') if 'at ' not in l or 'app.tunely' in l)[:1200])
           PY
           if [ -s failed.txt ]; then echo "::error title=Tests::$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' failed.txt | head -c 12000)"; fi
           if [ -s stack.txt ]; then echo "::error title=Hangs::$(grep -A60 -E '^"(Test worker|SDK)' stack.txt | grep -v 'java.base' | head -90 | sed ':a;N;$!ba;s/\n/%0A/g')"; fi

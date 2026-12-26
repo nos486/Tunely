@@ -45,7 +45,7 @@ class HomeStateTest {
     }
 
     @Test fun withoutAChoiceAllAppsShareTheVpn() {
-        val lanes = lanesOf(vault, listOf("chat"), split = true)
+        val lanes = lanesOf(vault.copy(siteRules = emptyMap()), listOf("chat"), split = true)
         assertEquals(listOf(LaneKind.VPN to "All apps", LaneKind.DIRECT to "Nothing now"), lanes.map { it.kind to it.who })
     }
 

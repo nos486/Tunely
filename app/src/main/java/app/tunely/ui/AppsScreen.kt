@@ -288,8 +288,8 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
             ) {
                 items(shown, key = { it.pkg }) { app ->
                     val other = routes.apps[app.pkg]?.takeIf { it != target }?.let { t ->
-                        targetName(t, vault)
-                    } ?: "Direct".takeIf { !direct && app.pkg !in routes.apps && app.pkg in routes.outside(vault.bypassLan) }
+                        if (t == AppRoutes.BLOCK) "Blocked" else if (t == AppRoutes.DIRECT) "Goes direct" else "Uses ${targetName(t, vault)}"
+                    } ?: "Goes direct".takeIf { !direct && app.pkg !in routes.apps && app.pkg in routes.outside(vault.bypassLan) }
                     AppChoice(app, on = app.pkg in chosen, other = other) {
                         chosen = if (app.pkg in chosen) chosen - app.pkg else chosen + app.pkg
                     }
@@ -307,7 +307,7 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
     }
 }
 
-/** [other] is what the app uses now, when that isn't the connection being edited. */
+/** [other] is what the app does now, when that isn't the connection being edited. */
 @Composable
 private fun AppChoice(app: AppInfo, on: Boolean, other: String?, onClick: () -> Unit) {
     Panel(
@@ -321,7 +321,7 @@ private fun AppChoice(app: AppInfo, on: Boolean, other: String?, onClick: () -> 
             Column(Modifier.weight(1f)) {
                 Text(app.label, fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (other != null) Text(
-                    if (on) "Moves here from $other" else "Uses $other",
+                    if (on) "$other until you save" else other,
                     fontSize = Ds.textMeta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

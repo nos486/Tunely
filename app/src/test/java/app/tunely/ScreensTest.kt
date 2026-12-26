@@ -1,5 +1,6 @@
 package app.tunely
 
+import android.Manifest
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
@@ -10,6 +11,7 @@ import android.content.pm.PackageInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
+import android.os.PowerManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -31,6 +34,7 @@ import app.tunely.data.Store
 import app.tunely.data.Usage
 import app.tunely.data.UsageHistory
 import app.tunely.data.Used
+import app.tunely.data.Vault
 import app.tunely.geo.GeoRules
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
@@ -69,10 +73,11 @@ class ScreensTest {
 
     private val ssh = Profile(kind = Kind.SSH, name = "Office server", host = "203.0.113.7", username = "admin")
     private val v2ray = Profile(kind = Kind.XRAY, name = "Frankfurt", host = "de.example.com", port = 443, xrayLink = "vless://b831381d-6324-4d53-ad4f-8cda48b30811@de.example.com:443?type=ws&security=tls#Frankfurt")
-    private val wireGuard = Profile(kind = Kind.WIREGUARD, name = "Home", host = "home.example.com", port = 51820)
+    private val wireGuard = Profile(kind = Kind.WIREGUARD, name = "Amsterdam", host = "nl.example.com", port = 51820)
     private val ikev2 = Profile(kind = Kind.IKEV2, name = "Paris", host = "fr.example.com", port = 500)
     private val all = listOf(ssh, v2ray, wireGuard, ikev2)
 
+    @Suppress("UNCHECKED_CAST")
     @Before fun start() {
         // The page moves all the time (the clock, the dots in the graph), so it is never idle.
         compose.mainClock.autoAdvance = false
@@ -81,8 +86,13 @@ class ScreensTest {
             override fun encrypt(plain: ByteArray) = plain
             override fun decrypt(data: ByteArray) = data
         }
+        // The tests share one process, and these keep what the last one left.
+        (field(Store, "_vault") as MutableStateFlow<Vault>).value = Vault()
+        Usage.clear()
         Store.init()
         GeoRules.init()
+        shadowOf(ctx as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(ctx.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(ctx.packageName, true)
     }
 
     @After fun clear() {
@@ -92,7 +102,9 @@ class ScreensTest {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun vpnState() = VpnBridge::class.java.getDeclaredField("_state").apply { isAccessible = true }.get(VpnBridge) as MutableStateFlow<VpnState>
+    private fun vpnState() = field(VpnBridge, "_state") as MutableStateFlow<VpnState>
+
+    private fun field(of: Any, name: String): Any? = of.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(of)
 
     private fun install(pkg: String, name: String, color: Long) {
         val pm = shadowOf(ctx.packageManager)
@@ -179,9 +191,10 @@ class ScreensTest {
         }
     }
 
-    private fun tap(text: String) {
-        val node = compose.onAllNodes((hasText(text) or hasContentDescription(text)) and hasClickAction()).onFirst()
-        node.performSemanticsAction(SemanticsActions.OnClick)
+    /** The first one on the page, or the last, which is in the sheet over it. */
+    private fun tap(text: String, sheet: Boolean = false) {
+        val nodes = compose.onAllNodes((hasText(text) or hasContentDescription(text)) and hasClickAction())
+        (if (sheet) nodes.onLast() else nodes.onFirst()).performSemanticsAction(SemanticsActions.OnClick)
         settle()
     }
 
@@ -225,7 +238,7 @@ class ScreensTest {
         fill()
         connect()
         open()
-        scrollTo("Most used")
+        scrollTo("Today")
         shoot("home-end")
         tap("Connections")
         scrollTo("Paris")
@@ -243,12 +256,12 @@ class ScreensTest {
         tap("Today")
         tap("Video")
         shoot("app-sheet")
-        tap("Blocked")
+        tap("Blocked", sheet = true)
         assertEquals(AppRoutes.BLOCK, Store.vault.value.appRoutes.apps["com.video"])
-        tap("Paris")
+        tap("Paris", sheet = true)
         assertEquals(ikev2.id, Store.vault.value.appRoutes.apps["com.video"])
         shoot("app-sheet-own")
-        tap("Like all other apps")
+        tap("Like all other apps", sheet = true)
         assertNull(Store.vault.value.appRoutes.apps["com.video"])
     }
 
@@ -258,7 +271,7 @@ class ScreensTest {
         shoot("home-off")
         tap("Frankfurt")
         shoot("home-choose")
-        tap("Paris")
+        tap("Paris", sheet = true)
         assertEquals(listOf(ssh.id, ikev2.id), Store.vault.value.plan.map { it.id })
         assertEquals(true, Store.vault.value.plan.last().vpn)
         tap("Connections")

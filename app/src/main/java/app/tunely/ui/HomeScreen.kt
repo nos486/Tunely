@@ -314,7 +314,7 @@ private fun ExitLine(p: Profile) {
 private fun Chooser(p: Profile, vault: Vault, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.padding(top = 6.dp).fillMaxWidth().clip(shape).background(Fill.inset).border(1.dp, hairline, shape)
+        Modifier.padding(top = 6.dp).fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).background(Fill.inset).border(1.dp, hairline, shape)
             .clickable(role = Role.Button, onClickLabel = "Choose another", onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
