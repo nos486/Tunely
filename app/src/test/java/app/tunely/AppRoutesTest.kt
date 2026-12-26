@@ -140,12 +140,15 @@ class AppRoutesTest {
         val b = proxy("B")
         val toB = client()
         val refused = client()
+        val blocked = client()
         val portB = toB.localPort
+        val portBlocked = blocked.localPort
         val portRefused = refused.localPort
         val front = DnsFront(a.localPort) { p ->
             when (p) {
                 portB -> b.localPort
                 portRefused -> 0
+                portBlocked -> DnsFront.BLOCKED
                 else -> a.localPort
             }
         }.start()
@@ -155,6 +158,7 @@ class AppRoutesTest {
             assertEquals(0 to "A", ask(client(), front))
             // Its connection is down: refused, not sent through another one.
             assertEquals(1 to "", ask(refused, front))
+            assertEquals(1 to "", ask(blocked, front))
             assertEquals(0 to "A", ask(client(), plain))
         } finally {
             front.close(); plain.close(); a.close(); b.close()

@@ -47,6 +47,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onUsage: () -> Unit, onEdit: ()
     val statuses by TunnelHub.status.collectAsState()
     val vpnState by VpnBridge.state.collectAsState()
     val connect = rememberConnect()
+    val run = rememberRun()
     val now = rememberNow()
     var detailsOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
@@ -83,7 +84,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onUsage: () -> Unit, onEdit: ()
         ) {
             Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(p.displayName, fontSize = 21.sp, fontWeight = FontWeight.Normal, modifier = Modifier.weight(1f, fill = false))
+                    Text(p.displayName, fontSize = Ds.textPage, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                     Tag(p.kindLabel())
                 }
                 Text(p.address, fontFamily = Mono, fontSize = Ds.textMono, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -105,6 +106,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onUsage: () -> Unit, onEdit: ()
                     Stat(if (connected) formatBytes(st!!.received) else "–", "↓ Received", Modifier.weight(1f))
                 }
                 if (connected) {
+                    Sparkline(Traffic.of(p.id).map { it.down }, MaterialTheme.colorScheme.primary, Modifier.fillMaxWidth().height(40.dp))
                     if (p.isXray) {
                         val ms = st!!.latencyMs
                         Text(
@@ -184,7 +186,10 @@ fun DetailScreen(id: String, onBack: () -> Unit, onUsage: () -> Unit, onEdit: ()
                 }
             } else {
                 SectionCard(null) {
-                    StartButtons(closed = closed, topName = top?.displayName) { vpn -> connect(p, vpn) }
+                    if (closed) {
+                        Muted("${top?.displayName ?: "Another connection"} is the VPN now. Switching puts this one in its place.")
+                        PrimaryButton(onClick = { run(vault.planWith(p.id)) }, modifier = Modifier.fillMaxWidth()) { Text("Switch to this connection") }
+                    } else StartButtons(topName = top?.displayName) { vpn -> connect(p, vpn) }
                 }
             }
             AdvancedSection(
@@ -226,7 +231,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onUsage: () -> Unit, onEdit: ()
 @Composable
 private fun Stat(value: String, label: String, modifier: Modifier) {
     Column(modifier) {
-        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Light, fontFamily = Mono)
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         Text(label, fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

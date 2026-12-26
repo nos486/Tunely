@@ -66,7 +66,10 @@ import app.tunely.service.Phase
 import app.tunely.service.TestResult
 import app.tunely.service.TunnelHub
 import app.tunely.ssh.formatBytes
+import app.tunely.ui.Badge
+import app.tunely.ui.Sparkline
 import app.tunely.ui.TnIcons
+import app.tunely.ui.Traffic
 
 /** Can [p] run in this build? */
 fun runnable(p: Profile, host: MacHost) = Tunnels.supported(p) && (!p.isKeyhan || host.hasKeyhan)

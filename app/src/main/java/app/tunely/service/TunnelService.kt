@@ -50,6 +50,8 @@ class TunnelService : Service() {
         const val ACTION_RECONNECT = "app.tunely.RECONNECT"
         const val ACTION_STOP_ALL = "app.tunely.STOP_ALL"
         const val ACTION_START_ACTIVE = "app.tunely.START_ACTIVE"
+        /** Runs [Store.chain] from the start, after it was changed. */
+        const val ACTION_RESTART = "app.tunely.RESTART"
         const val EXTRA_ID = "id"
         /** ACTION_START: true to start as VPN (closes the chain), false as proxy. */
         const val EXTRA_VPN = "vpn"
@@ -139,6 +141,11 @@ class TunnelService : Service() {
                 runners.clear()
                 ports.clear()
                 LogBus.i(null, "All connections stopped")
+            }
+            // Each goes through the one below it, so all of them start again. Those for single apps go on.
+            ACTION_RESTART -> runners.keys.filter { it !in extras }.forEach { rid ->
+                runners.remove(rid)?.stop()
+                ports.remove(rid)
             }
             else -> {}
         }

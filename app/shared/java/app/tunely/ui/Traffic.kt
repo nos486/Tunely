@@ -1,4 +1,4 @@
-package app.tunely.mac.ui
+package app.tunely.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -16,7 +16,7 @@ import app.tunely.service.TunnelStatus
 /** Bytes a second. */
 data class Speed(val up: Long, val down: Long)
 
-/** How fast each connection was in the last minute, as long as the window was open. */
+/** How fast each connection was in the last minute, as long as someone was looking. */
 object Traffic {
     const val SECONDS = 60
     private class Seen(val at: Long, val since: Long, val sent: Long, val received: Long)

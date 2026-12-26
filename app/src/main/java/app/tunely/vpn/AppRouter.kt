@@ -38,7 +38,7 @@ data class AppFlow(val protocol: Int, val app: InetSocketAddress, val target: In
  * each connection belongs to. The engine notes the app's addresses ([Flows]), Android says which app
  * owns them, and the app's connection has its own proxy port. Apps without a choice, and connections
  * whose app can't be told, use the VPN's own connection. If an app's connection is down, its traffic
- * is refused; it never falls back to another one.
+ * is refused; it never falls back to another one. So is all traffic of a blocked app.
  */
 class AppRouter(ctx: Context) {
     private val app = ctx.applicationContext
@@ -50,12 +50,16 @@ class AppRouter(ctx: Context) {
     /** Apps already mentioned in the log since the VPN started. */
     private val logged = ConcurrentHashMap.newKeySet<String>()
 
-    /** The proxy port for the SOCKS connection that came from [clientPort]; 0 to refuse it. */
+    /** The proxy port for the SOCKS connection that came from [clientPort]; 0 if there is none, [DnsFront.BLOCKED] for an app without internet. */
     @RequiresApi(29)
     fun portFor(clientPort: Int, default: Int): Int {
         val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return default
         val uid = runCatching { cm.getConnectionOwnerUid(flow.protocol, flow.app, flow.target) }.getOrDefault(-1)
         val (pkg, target) = targets()[uid] ?: return default
+        if (target == AppRoutes.BLOCK) {
+            if (logged.add("$pkg>$target")) LogBus.i(null, "$pkg has no internet: you blocked it")
+            return DnsFront.BLOCKED
+        }
         val profile = Store.profile(target) ?: return default
         val st = TunnelHub.get(target)
         val port = st?.proxyPort?.takeIf { st.phase != Phase.ERROR } ?: 0
@@ -66,7 +70,7 @@ class AppRouter(ctx: Context) {
         return port
     }
 
-    /** uid → package and connection. Made again now and then, because reinstalling an app changes its uid. */
+    /** uid → package and what was chosen for it. Made again now and then, because reinstalling an app changes its uid. */
     private fun targets(): Map<Int, Pair<String, String>> {
         val routes = Store.vault.value.appRoutes
         val now = System.currentTimeMillis()

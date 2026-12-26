@@ -31,7 +31,7 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 
 **Android**
 
-<img src="docs/screens/android-home.png" width="32%" alt="Tunely's home screen on Android: a V2Ray connection running through an SSH server, and a WireGuard connection that only YouTube and Chrome use."> <img src="docs/screens/android-apps.png" width="32%" alt="Connection per app on Android: YouTube and Chrome use Amsterdam, Maps goes direct."> <img src="docs/screens/android-light.png" width="32%" alt="The same home screen in the light theme.">
+<img src="docs/screens/android-home.png" width="32%" alt="Tunely's home tab on Android: connected to Frankfurt through an SSH server, and a graph of the ways traffic takes: the VPN, a connection that one app has for itself, a server for some sites, and direct."> <img src="docs/screens/android-apps.png" width="32%" alt="The Apps tab: what each app uses right now, and whether it goes through the VPN, through Amsterdam or is blocked."> <img src="docs/screens/android-app.png" width="32%" alt="What opens with a tap on an app: its last 7 days, and a choice of the VPN, direct, blocked or one connection.">
 
 **Mac**
 
@@ -139,6 +139,7 @@ For example: SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2R
 <summary><b>How the chain behaves</b></summary>
 <br>
 
+- **Connections → Order** shows the chain. Drag its connections into another order, add or take one out, and choose VPN or proxy for its end.
 - Stopping a connection stops the ones on top of it.
 - After a reboot the chain comes back up to the first connection without "Start on boot".
 - The start/stop button on the home screen stops everything, or starts the last session again exactly as it was: same connections, order and modes.
@@ -150,9 +151,9 @@ For example: SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2R
 
 | | Default | What it does |
 | --- | --- | --- |
-| **Connection per app** | Off until you choose an app | Chosen apps use a connection of their own, or go direct. Android 10 or newer |
+| **Connection per app** | Off until you choose an app | Chosen apps use a connection of their own, go direct, or have no internet. Android 10 or newer |
 | **Rules** | Iran goes direct | IP ranges and sites that you list, sites of a country, or a service such as Google or Instagram, go direct or through a connection of their own |
-| **Data usage** | On | Which apps use the internet now, and what each used today and in the last 7 or 30 days. In the menu. Android 10 or newer |
+| **Data usage** | On | Which apps use the internet now, and what each used today and in the last 7 or 30 days. In the Apps tab. Android 10 or newer |
 | **Everything without a rule** | Uses the VPN | Or goes direct, so that only what you list uses the VPN |
 | **Local network direct** | On | Devices at home are reached directly, never through the chain |
 | **DNS server** | Far end of the chain | Or your own servers, over plain DNS, DoH or DoT |
@@ -162,10 +163,11 @@ For example: SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2R
 <summary><b>Connection per app</b></summary>
 <br>
 
-Choose apps in **menu → Connection per app**, or in a connection's settings under **Apps**.
+Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's settings under **Apps**. The graph on **Home** shows which way each app goes.
 
 - These connections run next to the chain, each connecting directly, and start and stop with the VPN.
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.
+- A blocked app has no internet while the VPN is on.
 - If an app's connection is down, its traffic is refused rather than sent another way.
 - DNS, the rules and "Local network direct" apply to all apps in the VPN alike, except those using Keyhan.
 
@@ -175,7 +177,7 @@ Choose apps in **menu → Connection per app**, or in a connection's settings un
 <summary><b>Rules</b></summary>
 <br>
 
-**Menu → Rules.** Add a list of your own, with IP addresses, ranges such as `10.20.0.0/16` and sites such as `company.com`, or pick a country or a service. Then choose where it goes while the VPN is on: **direct**, the **VPN connection**, or **a connection of its own**. The one rule there from the start sends Iran direct; change it or remove it like any other.
+In the **Rules** tab, add a list of your own, with IP addresses, ranges such as `10.20.0.0/16` and sites such as `company.com`, or pick a country or a service. Then choose where it goes while the VPN is on: **direct**, the **VPN connection**, or **a connection of its own**. The one rule there from the start sends Iran direct; change it or remove it like any other.
 
 - A rule's connection starts and stops with the VPN and runs next to the chain, connecting directly. If it is down, its sites are refused rather than sent another way.
 - If two rules match, your own lists win over the others, and in them the narrowest range or longest name. A service wins over a country, and the narrower service wins (YouTube over Google).

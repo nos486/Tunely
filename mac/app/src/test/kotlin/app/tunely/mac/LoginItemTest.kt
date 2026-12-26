@@ -1,7 +1,7 @@
 package app.tunely.mac
 
-import app.tunely.mac.ui.Speed
-import app.tunely.mac.ui.Traffic
+import app.tunely.ui.Speed
+import app.tunely.ui.Traffic
 import app.tunely.service.TunnelStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

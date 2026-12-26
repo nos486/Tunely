@@ -7,6 +7,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -30,7 +31,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,10 +42,7 @@ import app.tunely.BuildConfig
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.rotate
-import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.Alignment
 import app.tunely.vpn.VpnBridge
-import java.util.Date
 import kotlinx.coroutines.launch
 import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
@@ -66,7 +66,7 @@ sudo systemctl restart ssh
 sudo ufw allow 8080/tcp   # if the port must be public"""
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit, onRules: () -> Unit, onKeyhan: () -> Unit) {
+fun SettingsScreen(onDns: () -> Unit, onLogs: () -> Unit, onKeyhan: () -> Unit) {
     val ctx = LocalContext.current
     val theme by Store.theme.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
@@ -102,21 +102,19 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit, onRules: () -> Unit, o
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { BackTopBar("Settings", onBack) },
+        topBar = { TabTopBar("Settings") },
     ) { pad ->
         Column(
             Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = Ds.screen),
             verticalArrangement = Arrangement.spacedBy(Ds.gapL),
         ) {
             val dns by Store.vault.collectAsState()
-            Panel(onClick = onDns, spacing = 1.dp) {
-                ListRow(
-                    "DNS server",
-                    dnsSummary(dns.dns),
-                    leading = { Icon(TnIcons.Globe, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
-                    trailing = { Icon(TnIcons.ChevronDown, null, modifier = Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                )
-            }
+            Rows(
+                listOf<@Composable () -> Unit>(
+                    { LinkRow(TnIcons.Globe, "DNS server", dnsSummary(dns.dns), onDns) },
+                    { LinkRow(TnIcons.Logs, "Logs", "What each connection did, and why it failed", onLogs) },
+                ),
+            )
 
             SectionCard("Network") {
                 SwitchRow(
@@ -128,7 +126,7 @@ fun SettingsScreen(onBack: () -> Unit, onDns: () -> Unit, onRules: () -> Unit, o
                 ) { Store.setIpv6(it) }
             }
 
-            RoutingSection(dns, onRules = onRules)
+            LocalNetworkSection(dns)
 
             if (KeyhanSupport.built) KeyhanSection(dns.keyhanOn, onKeyhan)
 
@@ -214,11 +212,10 @@ private fun KeyhanSection(on: Boolean, onOpen: () -> Unit) {
     }
 }
 
-/** What stays out of the VPN, and the way to the rules for countries and services. */
+/** What stays out of the VPN because it is near. */
 @Composable
-private fun RoutingSection(vault: Vault, onRules: () -> Unit) {
-    SectionCard("Routing") {
-        ActionRow("Rules", rulesSummary(vault), "Open", onRules)
+private fun LocalNetworkSection(vault: Vault) {
+    SectionCard("Local network") {
         SwitchRow(
             "Local network goes direct",
             "While the VPN is on, 10.x, 172.16–31.x, 192.168.x, link-local and multicast addresses stay off it: " +
@@ -281,6 +278,17 @@ private fun UpdateSection() {
             )
         }
     }
+}
+
+/** Leads to another page. */
+@Composable
+private fun LinkRow(icon: ImageVector, title: String, text: String, onClick: () -> Unit) {
+    ListRow(
+        title, text,
+        Modifier.clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        leading = { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+        trailing = { Icon(TnIcons.ChevronDown, null, modifier = Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+    )
 }
 
 @Composable

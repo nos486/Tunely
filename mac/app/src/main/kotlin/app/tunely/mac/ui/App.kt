@@ -47,6 +47,7 @@ import app.tunely.mac.Tunnels
 import app.tunely.mac.Updates
 import app.tunely.service.TunnelHub
 import app.tunely.ui.TnIcons
+import app.tunely.ui.Traffic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import java.awt.Toolkit

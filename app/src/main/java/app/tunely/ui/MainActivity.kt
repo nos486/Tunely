@@ -5,35 +5,55 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.Modifier
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tunely.Attention
 import app.tunely.data.Kind
 import app.tunely.data.Store
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.runtime.rememberCoroutineScope
 import app.tunely.service.SubscriptionUpdater
 import app.tunely.service.TunnelHub
-import kotlinx.coroutines.launch
 import app.tunely.service.TunnelService
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,22 +76,24 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** The parts of the app, in the bar at the bottom. */
+enum class Tab(val title: String, val icon: ImageVector) {
+    HOME("Home", TnIcons.Home),
+    CONNECTIONS("Connections", TnIcons.Servers),
+    APPS("Apps", TnIcons.Apps),
+    RULES("Rules", TnIcons.Route),
+    SETTINGS("Settings", TnIcons.Settings),
+}
+
+/** Pages that open over the tabs. */
 sealed interface Screen {
-    data object Home : Screen
     /** Edit a saved connection, or add one of [kind] when [id] is null. */
     data class Edit(val id: String?, val kind: Kind = Kind.SSH) : Screen
     data class Detail(val id: String) : Screen
     data object Logs : Screen
-    data object Settings : Screen
     data object Dns : Screen
-    /** Which connection each app uses. */
-    data object Apps : Screen
-    /** Pick the apps of [target]: a connection's id, or AppRoutes.DIRECT. */
+    /** Pick the apps of [target]: a connection's id, AppRoutes.DIRECT or AppRoutes.BLOCK. */
     data class PickApps(val target: String) : Screen
-    /** Where countries' and services' sites go. */
-    data object Rules : Screen
-    /** What each app uses, now and before. */
-    data object Usage : Screen
     /** Choose what a new rule is about. */
     data object AddRule : Screen
     /** Where the sites of [key] go (see SiteRules). */
@@ -84,23 +106,79 @@ sealed interface Screen {
 }
 
 @Composable
-fun AppRoot() {
-    val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
+fun AppRoot(start: Tab = Tab.HOME) {
+    var tab by rememberSaveable { mutableStateOf(start) }
+    val stack = remember { mutableStateListOf<Screen>() }
+    val kept = rememberSaveableStateHolder()
+    /** The app whose connection is being chosen. */
+    var app by rememberSaveable { mutableStateOf<String?>(null) }
+    var addingSub by remember { mutableStateOf(false) }
     val go: (Screen) -> Unit = { stack.add(it) }
-    val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    BackHandler(enabled = stack.size > 1) { back() }
+    val back: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    val show: (Tab) -> Unit = {
+        stack.clear()
+        tab = it
+    }
+    BackHandler(enabled = stack.isNotEmpty() || tab != Tab.HOME) { if (stack.isNotEmpty()) back() else tab = Tab.HOME }
 
-    when (val s = stack.last()) {
-        Screen.Home -> HomeWithMenu(go)
+    // The speeds on the home and status pages. Nobody sees them while the app is behind another one.
+    LaunchedEffect(Unit) {
+        Attention.watched.collectLatest { seen ->
+            if (seen) Traffic.restart()
+            while (seen) {
+                Traffic.sample(TunnelHub.status.value)
+                delay(1000)
+            }
+        }
+    }
+
+    val page = stack.lastOrNull()
+    if (page != null) Page(page, stack, go, back, show)
+    else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // The bar below already keeps clear of the phone's own buttons.
+        Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
+            kept.SaveableStateProvider(tab) {
+                when (tab) {
+                    Tab.HOME -> HomeScreen(
+                        onDetails = { go(Screen.Detail(it)) }, onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) },
+                        onConnections = { show(Tab.CONNECTIONS) }, onApps = { show(Tab.APPS) }, onSettings = { show(Tab.SETTINGS) },
+                    )
+                    Tab.CONNECTIONS -> ConnectionsScreen(
+                        onDetails = { go(Screen.Detail(it)) }, onAdd = { go(Screen.Edit(null, it)) },
+                        onSubscription = { go(Screen.Subscription(it)) }, onAddSubscription = { addingSub = true }, onKeyhan = { go(Screen.Keyhan) },
+                    )
+                    Tab.APPS -> AppsScreen(onApp = { app = it })
+                    Tab.RULES -> RulesScreen(onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) }, onOwn = { go(Screen.OwnRule(it)) })
+                    Tab.SETTINGS -> SettingsScreen(onDns = { go(Screen.Dns) }, onLogs = { go(Screen.Logs) }, onKeyhan = { go(Screen.Keyhan) })
+                }
+            }
+        }
+        TabBar(tab) { tab = it }
+    }
+
+    app?.let { AppSheet(it) { app = null } }
+    if (addingSub) SubscriptionDialog(
+        initial = null,
+        onDismiss = { addingSub = false },
+        onSave = { name, url ->
+            addingSub = false
+            val sub = Store.addSubscription(name, url)
+            SubscriptionUpdater.update(sub.id)
+            go(Screen.Subscription(sub.id))
+        },
+    )
+    HostKeyAlertHost()
+    KeyhanPromptHost()
+}
+
+@Composable
+private fun Page(s: Screen, stack: MutableList<Screen>, go: (Screen) -> Unit, back: () -> Unit, show: (Tab) -> Unit) {
+    fun before() = stack.getOrNull(stack.lastIndex - 1)
+    when (s) {
         is Screen.Edit -> {
-            val onDeleted: () -> Unit = {
-                stack.clear()
-                stack.add(Screen.Home)
-            }
+            val onDeleted: () -> Unit = { stack.clear() }
             // Editor and status page open each other; going back and forth doesn't pile them up.
-            val onDetails: (String) -> Unit = { id ->
-                if (stack.getOrNull(stack.lastIndex - 1) == Screen.Detail(id)) back() else go(Screen.Detail(id))
-            }
+            val onDetails: (String) -> Unit = { id -> if (before() == Screen.Detail(id)) back() else go(Screen.Detail(id)) }
             val onOpenDns: () -> Unit = { go(Screen.Dns) }
             val onApps: (String) -> Unit = { id -> go(Screen.PickApps(id)) }
             when (Store.profile(s.id)?.kind ?: s.kind) {
@@ -111,18 +189,13 @@ fun AppRoot() {
                 else -> EditorScreen(id = s.id, onBack = back, onDeleted = onDeleted, onDetails = onDetails, onOpenDns = onOpenDns, onApps = onApps)
             }
         }
-        is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onUsage = { go(Screen.Usage) }, onEdit = {
-            if (Store.profile(s.id)?.isKeyhan == true) {
-                if (stack.getOrNull(stack.lastIndex - 1) == Screen.Keyhan) back() else go(Screen.Keyhan)
-            } else if (stack.getOrNull(stack.lastIndex - 1) == Screen.Edit(s.id)) back() else go(Screen.Edit(s.id))
+        is Screen.Detail -> DetailScreen(id = s.id, onBack = back, onUsage = { show(Tab.APPS) }, onEdit = {
+            val editor = if (Store.profile(s.id)?.isKeyhan == true) Screen.Keyhan else Screen.Edit(s.id)
+            if (before() == editor) back() else go(editor)
         })
         Screen.Logs -> LogsScreen(onBack = back)
-        Screen.Settings -> SettingsScreen(onBack = back, onDns = { go(Screen.Dns) }, onRules = { go(Screen.Rules) }, onKeyhan = { go(Screen.Keyhan) })
         Screen.Dns -> DnsScreen(onBack = back)
-        Screen.Usage -> UsageScreen(onBack = back)
-        Screen.Apps -> AppsScreen(onBack = back, onPick = { go(Screen.PickApps(it)) })
         is Screen.PickApps -> PickAppsScreen(target = s.target, onBack = back)
-        Screen.Rules -> RulesScreen(onBack = back, onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) }, onOwn = { go(Screen.OwnRule(it)) })
         // Its place is taken by the rule's own page, so "back" from there leads to the list.
         Screen.AddRule -> AddRuleScreen(onBack = back, onPick = { stack[stack.lastIndex] = Screen.Rule(it) }, onOwn = { stack[stack.lastIndex] = Screen.OwnRule(null) })
         is Screen.OwnRule -> OwnRuleScreen(id = s.id, onBack = back)
@@ -130,65 +203,28 @@ fun AppRoot() {
         is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
         Screen.Keyhan -> KeyhanScreen(onBack = back, onDetails = { go(Screen.Detail(it)) }, onApps = { go(Screen.PickApps(it)) })
     }
-
-    HostKeyAlertHost()
-    KeyhanPromptHost()
 }
 
-/** The home screen inside the side menu, and the "Add subscription" dialog both of them open. */
 @Composable
-private fun HomeWithMenu(go: (Screen) -> Unit) {
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    var addSubOpen by remember { mutableStateOf(false) }
-    // Shut the menu as we leave, so it is closed when the user comes back.
-    val fromMenu: (() -> Unit) -> Unit = { action ->
-        scope.launch { drawer.snapTo(DrawerValue.Closed) }
-        action()
-    }
-    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        drawerContent = {
-            SideMenu(
-                onSubscription = { id -> fromMenu { go(Screen.Subscription(id)) } },
-                onAddSubscription = { fromMenu { addSubOpen = true } },
-                onSettings = { fromMenu { go(Screen.Settings) } },
-                onLogs = { fromMenu { go(Screen.Logs) } },
-                onDns = { fromMenu { go(Screen.Dns) } },
-                onApps = { fromMenu { go(Screen.Apps) } },
-                onRules = { fromMenu { go(Screen.Rules) } },
-                onUsage = { fromMenu { go(Screen.Usage) } },
-                onKeyhan = { fromMenu { go(Screen.Keyhan) } },
-            )
-        },
-    ) {
-        HomeScreen(
-            onOpen = { go(Screen.Edit(it)) },
-            onDetails = { go(Screen.Detail(it)) },
-            onAdd = { kind -> go(Screen.Edit(null, kind)) },
-            onLogs = { go(Screen.Logs) },
-            onSettings = { go(Screen.Settings) },
-            onDns = { go(Screen.Dns) },
-            onApps = { go(Screen.PickApps(it)) },
-            onMenu = { scope.launch { drawer.open() } },
-            onAddSubscription = { addSubOpen = true },
-            onKeyhan = { go(Screen.Keyhan) },
-        )
-    }
-
-    if (addSubOpen) {
-        SubscriptionDialog(
-            initial = null,
-            onDismiss = { addSubOpen = false },
-            onSave = { name, url ->
-                addSubOpen = false
-                val sub = Store.addSubscription(name, url)
-                SubscriptionUpdater.update(sub.id)
-                go(Screen.Subscription(sub.id))
-            },
-        )
+private fun TabBar(tab: Tab, onTab: (Tab) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.background(cs.surface)) {
+        Line()
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp).selectableGroup()) {
+            Tab.entries.forEach { t ->
+                val on = t == tab
+                val color = if (on) cs.primary else cs.onSurfaceVariant
+                Column(
+                    Modifier.weight(1f).selectable(on, interactionSource = null, indication = null, role = Role.Tab) { onTab(t) }.padding(top = 7.dp, bottom = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Box(Modifier.size(width = 52.dp, height = 28.dp).background(if (on) Fill.active else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(t.icon, null, Modifier.size(20.dp), tint = color)
+                    }
+                    Text(t.title, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = color, maxLines = 1)
+                }
+            }
+        }
     }
 }
 

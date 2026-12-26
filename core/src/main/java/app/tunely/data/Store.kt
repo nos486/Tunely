@@ -193,6 +193,21 @@ object Store {
         save(v.copy(chain = ok, profiles = v.profiles.map { it.copy(active = it.id in ids) }))
     }
 
+    /** What "Connect" starts from now on; see [Vault.plan]. */
+    @Synchronized
+    fun setPlan(entries: List<ChainEntry>) {
+        val v = _vault.value
+        save(v.copy(lastChain = v.runnable(entries)))
+    }
+
+    /** Lists the connections in the order of [ids]. Those not in it keep their order, after the others. */
+    @Synchronized
+    fun setOrder(ids: List<String>) {
+        val v = _vault.value
+        val place = ids.withIndex().associate { (i, id) -> id to i }
+        save(v.copy(profiles = v.profiles.sortedBy { place[it.id] ?: ids.size }))
+    }
+
     /** After a reboot: the chain from the bottom, up to the first connection without "Start on boot". */
     fun bootChain(): List<ChainEntry> = (chain.ifEmpty { _vault.value.lastChain })
         .takeWhile { e -> profile(e.id)?.autoStart == true }
@@ -313,7 +328,7 @@ object Store {
         save(v.copy(ipv6 = on))
     }
 
-    /** Makes [pkgs] the apps that use [target]: a connection's id, or [AppRoutes.DIRECT]. */
+    /** Makes [pkgs] the apps that use [target]: a connection's id, [AppRoutes.DIRECT] or [AppRoutes.BLOCK]. */
     @Synchronized
     fun setApps(target: String, pkgs: Collection<String>) {
         val v = _vault.value

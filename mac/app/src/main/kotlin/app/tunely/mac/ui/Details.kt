@@ -2,7 +2,6 @@ package app.tunely.mac.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,13 +14,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tunely.data.Store
 import app.tunely.mac.MacHost
-import app.tunely.mac.Tunnels
 import app.tunely.service.ConnectionTests
 import app.tunely.service.IpChecks
 import app.tunely.service.Phase
@@ -29,7 +26,10 @@ import app.tunely.service.TestResult
 import app.tunely.service.TunnelHub
 import app.tunely.ssh.KeyTools
 import app.tunely.ssh.formatBytes
+import app.tunely.ui.Badge
+import app.tunely.ui.Sparkline
 import app.tunely.ui.TnIcons
+import app.tunely.ui.Traffic
 
 /** One connection: how it is doing, how to use it, and what is known about it. */
 @Composable

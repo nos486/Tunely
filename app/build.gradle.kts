@@ -140,6 +140,12 @@ android {
         }
     }
 
+    // ScreensTest runs the app itself, with its manifest and resources, and leaves pictures of it.
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all { it.systemProperty("tunely.screens", layout.buildDirectory.dir("screens").get().asFile.path) }
+    }
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -169,4 +175,7 @@ dependencies {
     implementation(files("libs/libv2ray.aar"))
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test)
 }

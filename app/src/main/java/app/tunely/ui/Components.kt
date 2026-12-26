@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +73,17 @@ fun formatDuration(ms: Long): String {
     }
 }
 
+/** "just now", "5 min ago", "3 h ago", "2 days ago". */
+fun formatAgo(at: Long, now: Long): String {
+    val s = ((now - at) / 1000).coerceAtLeast(0)
+    return when {
+        s < 60 -> "just now"
+        s < 3600 -> "${s / 60} min ago"
+        s < 86_400 -> "${s / 3600} h ago"
+        else -> (s / 86_400).let { d -> if (d == 1L) "1 day ago" else "$d days ago" }
+    }
+}
+
 data class StatusView(val text: String, val color: Color)
 
 fun statusView(st: TunnelStatus?, active: Boolean, now: Long): StatusView {
@@ -94,6 +106,24 @@ fun statusView(st: TunnelStatus?, active: Boolean, now: Long): StatusView {
 @Composable
 fun StatusDot(color: Color, size: Dp = 7.dp) {
     Box(Modifier.size(size).background(color, CircleShape))
+}
+
+@Composable
+fun Spinner() {
+    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.6.dp, color = MaterialTheme.colorScheme.primary)
+}
+
+/** A filled dot used as a selection mark. */
+@Composable
+fun CheckMark(on: Boolean) {
+    Box(
+        Modifier
+            .size(22.dp)
+            .background(if (on) MaterialTheme.colorScheme.primary else Fill.inset, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (on) Icon(TnIcons.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
+    }
 }
 
 @Composable

@@ -5,12 +5,9 @@ import android.content.Intent
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -24,7 +21,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -89,20 +85,5 @@ fun AppIconStack(pkgs: List<String>, max: Int, size: Dp) {
             fontSize = Ds.textMeta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-/** The apps of a connection on its home screen row. Tapping them opens the list to change. */
-@Composable
-fun AppIconsLine(pkgs: List<String>, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Ds.radiusS))
-            .clickable(role = Role.Button, onClickLabel = "Choose apps", onClick = onClick)
-            .heightIn(min = 30.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppIconStack(pkgs, max = 8, size = 22.dp)
     }
 }

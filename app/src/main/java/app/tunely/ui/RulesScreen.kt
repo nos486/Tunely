@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,22 +56,11 @@ private fun ruleTitle(key: String): String {
     return if (flag.isEmpty()) SiteRules.name(key) else "$flag ${SiteRules.name(key)}"
 }
 
-private fun targetName(target: String, vault: Vault): String = when (target) {
+fun targetName(target: String, vault: Vault): String = when (target) {
     AppRoutes.DIRECT -> "Direct"
+    AppRoutes.BLOCK -> "Blocked"
     SiteRules.VPN -> "VPN connection"
     else -> vault.profiles.firstOrNull { it.id == target }?.displayName ?: "Deleted connection"
-}
-
-/** One line for Settings: "Iran direct", "Iran direct and 2 more" or that there are none. */
-fun rulesSummary(vault: Vault): String {
-    val all = vault.ownRules.filter { it.on }.map { it.displayName to it.target } + vault.rules.map { (key, target) -> SiteRules.name(key) to target }
-    val (name, target) = all.firstOrNull() ?: return if (vault.restDirect) "Every site goes direct" else "None: every site uses the VPN"
-    val first = name + when (target) {
-        AppRoutes.DIRECT -> " goes direct"
-        SiteRules.VPN -> " uses the VPN"
-        else -> " has its own connection"
-    }
-    return if (all.size == 1) first else "$first, and ${all.size - 1} more"
 }
 
 private fun listSummary(st: GeoStatus?): String = when {
@@ -84,7 +74,7 @@ private fun listSummary(st: GeoStatus?): String = when {
 
 /** Every rule: the user's own lists, then countries and services, and where each goes. */
 @Composable
-fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit) {
+fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit) {
     val vault by Store.vault.collectAsState()
     val status by GeoRules.status.collectAsState()
     val scope = rememberCoroutineScope()
@@ -95,7 +85,7 @@ fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit,
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar("Rules", onBack) { IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true) }
+            TabTopBar("Rules", "Which sites go through the VPN, and which around it") { IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true) }
         },
     ) { pad ->
         LazyColumn(
@@ -133,7 +123,7 @@ fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit,
                         Tag(
                             if (r.on) targetName(r.target, vault) else "Off",
                             if (!r.on) Tone.Neutral else if (r.target == AppRoutes.DIRECT) Tone.Good else Tone.Accent,
-                            modifier = Modifier.padding(horizontal = 8.dp).weight(0.6f, fill = false),
+                            modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 130.dp),
                         )
                         Toggle(r.on, { Store.putOwnRule(r.copy(on = it)) })
                     }
@@ -149,7 +139,7 @@ fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit,
                             Text(ruleTitle(key), fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(listSummary(st), fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Tag(targetName(target, vault), if (target == AppRoutes.DIRECT) Tone.Good else Tone.Accent, modifier = Modifier.padding(start = 8.dp).weight(0.6f, fill = false))
+                        Tag(targetName(target, vault), if (target == AppRoutes.DIRECT) Tone.Good else Tone.Accent, modifier = Modifier.padding(start = 8.dp).widthIn(max = 130.dp))
                         Icon(
                             TnIcons.ChevronDown, null,
                             modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(-90f),
@@ -180,14 +170,6 @@ fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit,
         }
     }
 }
-
-@Composable
-private fun Muted(text: String) = Text(
-    text,
-    fontSize = Ds.textMeta,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier = Modifier.padding(horizontal = 4.dp),
-)
 
 /** Pick the service or country of a new rule, or go on to type addresses in. */
 @Composable
@@ -231,7 +213,7 @@ fun AddRuleScreen(onBack: () -> Unit, onPick: (String) -> Unit, onOwn: () -> Uni
                     Panel(onClick = { onPick(key) }, color = if (target != null) Fill.active else Fill.panel) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(ruleTitle(key), fontSize = Ds.textName, modifier = Modifier.weight(1f))
-                            if (target != null) Tag(targetName(target, vault), Tone.Accent, modifier = Modifier.weight(0.6f, fill = false))
+                            if (target != null) Tag(targetName(target, vault), Tone.Accent, modifier = Modifier.widthIn(max = 130.dp))
                         }
                     }
                 }

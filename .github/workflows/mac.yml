@@ -9,6 +9,7 @@ on:
       - 'mac/build.sh'
       - 'mac/keyhan/**'
       - 'app/keyhan/**'
+      - 'app/shared/**'
       - 'app/src/main/jni/**'
       - '.github/workflows/keyhan-linux.yml'
       - 'core/**'

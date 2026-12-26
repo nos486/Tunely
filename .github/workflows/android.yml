@@ -150,6 +150,7 @@ jobs:
           path: |
             build.log
             app/build/reports/
+            app/build/screens/
             core/build/reports/
           if-no-files-found: ignore
           retention-days: 7
