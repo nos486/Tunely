@@ -788,7 +788,6 @@ class ScreensTest {
         await("198.51.100.0/24")
         shoot("rules-filters")
     }
-    }
 
     @Test fun choosesAnotherConnectionWhileOff() {
         fill()
