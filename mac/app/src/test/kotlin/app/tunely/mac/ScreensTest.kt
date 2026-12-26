@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -134,7 +133,13 @@ class ScreensTest {
             Store.setTheme(mode)
             draw(File(out, "home-whole-$mode.png"), 1000) { App(host, tunnels) }
         }
-        draw(File(out, "home-narrow.png"), 1200) { Box(Modifier.width(820.dp)) { App(host, tunnels) } }
+        for (width in listOf(820, 1240, 1800)) draw(File(out, "home-many-$width.png"), 1000, width) { App(host, tunnels) }
+        // With only one or two ways.
+        Store.addRoutes(RouteProfile(name = "Two ways", appRoutes = AppRoutes(mapOf("/Applications/Steam.app" to AppRoutes.DIRECT))))
+        for (width in listOf(820, 1240, 1800)) draw(File(out, "home-few-$width.png"), 1000, width) { App(host, tunnels) }
+        Store.addRoutes(RouteProfile(name = "One way"))
+        draw(File(out, "home-one.png"), 800, 1240) { App(host, tunnels) }
+        Store.useRoutes(RouteProfile.FIRST)
         draw(File(out, "app-sheet.png"), 900) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("Telegram", {}) { AppSheetContent("/Applications/Telegram.app", host, Actions(tunnels)) } } } }
         draw(File(out, "pick-apps.png")) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("Direct, without VPN", {}) { PickApps("They go around the VPN.", setOf("/Applications/Steam.app")) {} } } } }
         Store.setTheme(1)
@@ -191,11 +196,13 @@ class ScreensTest {
 
     /** In the thread that also draws the real window: Compose is not made for two. */
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun draw(to: File, height: Int = 760, content: @Composable () -> Unit): ByteArray {
+    private fun draw(to: File, height: Int = 760, width: Int = 1040, content: @Composable () -> Unit): ByteArray {
         lateinit var png: ByteArray
         SwingUtilities.invokeAndWait {
-            val scene = ImageComposeScene(1040, height, Density(1f)) { content() }
+            val scene = ImageComposeScene(width, height, Density(1f)) { content() }
             scene.render(0)
+            // What is laid out by the size that something got takes another.
+            scene.render(1_000_000_000)
             png = scene.render(2_000_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes
             scene.close()
         }

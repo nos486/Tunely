@@ -32,6 +32,11 @@ class LoginItemTest {
         val app = File(home, "Applications/Games/My Game.app").apply { mkdirs() }
         assertEquals(listOf("My Game"), MacApps.installed(home).map(MacApps::name).filter { "Game" in it })
         assertEquals("${app.path}/", MacApps.programs(app.path).first())
+        val helper = "/Library/SystemExtensions/1A2B/com.cisco.anyconnect.macos.acsockext.systemextension/Contents/MacOS/com.cisco.anyconnect.macos.acsockext"
+        assertEquals("Cisco Anyconnect", MacApps.name(helper))
+        assertEquals("python3.12", MacApps.name("/opt/homebrew/bin/python3.12"))
+        assertEquals(null, MacApps.face(helper))
+        assertEquals("/bin/sh", MacApps.face("/bin/sh"))
         assertEquals("/bin/sh", MacApps.programs("/bin/sh").first())
         assertTrue("com.apple.WebKit.Networking" in MacApps.programs("/Applications/Safari.app"))
         assertEquals(listOf("app=2:/A%20b%2520.app/", "app=2:x"), Vpn.words(mapOf(2 to listOf("/A b%20.app/", "x", "/a\"b", "/a\nb"))))

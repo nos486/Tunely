@@ -33,10 +33,11 @@ object AppIcons {
 
     private fun fromMac(app: String): ImageBitmap? {
         if (app == AppMeter.SYSTEM || !app.startsWith("/") || !File(app).exists()) return null
+        val face = MacApps.face(app) ?: return null
         return try {
             val size = Int::class.javaPrimitiveType
             val image = Class.forName("sun.lwawt.macosx.CImage").getMethod("createImageOfFile", String::class.java, size, size)
-                .invoke(null, app, PX, PX) as? Image ?: return null
+                .invoke(null, face, PX, PX) as? Image ?: return null
             BufferedImage(PX, PX, BufferedImage.TYPE_INT_ARGB).also { b ->
                 b.createGraphics().apply {
                     setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
