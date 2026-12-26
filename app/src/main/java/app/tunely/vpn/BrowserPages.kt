@@ -51,6 +51,16 @@ class BrowserPages(ctx: Context) {
         return null
     }
 
+    /** The browser in front and the app that opened what it shows, if [wanted] says so of it. */
+    fun current(wanted: (String) -> Boolean): Pair<String, String>? = synchronized(this) {
+        read()
+        val browser = pages.front?.takeIf { it in browsers } ?: return null
+        pages.openerOf(browser)?.takeIf(wanted)?.let { browser to it }
+    }
+
+    /** The app in front, as far as is known. */
+    val front: String? get() = synchronized(this) { pages.front }
+
     private fun read() {
         val now = System.currentTimeMillis()
         // A page brings many connections at once.
@@ -74,6 +84,16 @@ class BrowserPages(ctx: Context) {
         private const val WAIT_MS = 120L
         private const val FRESH_MS = 100L
         private const val LOOK_BACK_MS = 60 * 60_000L
+
+        private const val MONTH_MS = 30 * 24 * 3600_000L
+
+        /** When each app was last on the screen, in the last month. Empty without "Usage access". Slow: not on the main thread. */
+        fun opened(ctx: Context): Map<String, Long> {
+            if (!allowed(ctx)) return emptyMap()
+            val now = System.currentTimeMillis()
+            return runCatching { ctx.getSystemService(UsageStatsManager::class.java).queryAndAggregateUsageStats(now - MONTH_MS, now) }
+                .getOrNull().orEmpty().mapValues { it.value.lastTimeVisible }
+        }
 
         /** Whether the user gave Tunely "Usage access". */
         fun allowed(ctx: Context): Boolean = runCatching {

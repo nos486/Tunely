@@ -65,6 +65,8 @@ class DnsFront(
     private val appTarget: ((name: String) -> String?)? = null,
     /** With [appTarget]: the target of traffic without a name, which is that of all other apps. Null for the usual way. */
     private val othersTarget: () -> String? = { null },
+    /** Where sites are said by name in the first message, for rules about a site that was asked for by address. */
+    private val tlsPort: Int = 443,
     /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. See also [CHOSEN], [ONLY_DNS] and [STRAIGHT]. */
     private val route: ((clientPort: Int) -> Int)? = null,
 ) {
@@ -82,6 +84,7 @@ class DnsFront(
         private const val FOUND_MS = 10 * 60_000L
         private const val FAILED_MS = 5_000L
         private const val LOOKUP_MS = 3_000L
+        private const val HELLO_MS = 500
         private const val MAX_FOUND = 5_000
         private const val DNS_THREADS = 64
         private const val DNS_WAITING = 512
@@ -121,6 +124,12 @@ class DnsFront(
         dnsPool.shutdownNow()
     }
 
+    /** With [route]: the connections by the port they come from. */
+    private val clients = ConcurrentHashMap<Int, Socket>()
+
+    /** Ends the connections from [ports], so that they are made again and [route] is asked anew. */
+    fun drop(ports: Collection<Int>) = ports.forEach { p -> runCatching { clients.remove(p)?.close() } }
+
     private class Request(val cmd: Int, val raw: ByteArray, val port: Int, val ipv6: Boolean, val host: String)
 
     /** DNS is answered here (not by the far end) only when a DNS route of our own is chosen. */
@@ -153,9 +162,10 @@ class DnsFront(
 
     /**
      * Where [host], a name or an address, goes. [up] is the port of its usual proxy, and [keyhan] is set
-     * when that is a Keyhan connection. [app] is what [appTarget] said.
+     * when that is a Keyhan connection. [app] is what [appTarget] said. [named]: [host] is an address, and the
+     * site's name is known and has no rule, so other sites that were at that address say nothing about it.
      */
-    private fun wayOf(host: String, up: Int, keyhan: TunnelStatus?, app: String?): Way {
+    private fun wayOf(host: String, up: Int, keyhan: TunnelStatus?, app: String?, named: Boolean = false): Way {
         if (app == AppRoutes.DIRECT || app == AppRoutes.BLOCK) return Way(app)
         val literal = Socks5Client.isIpLiteral(host)
         val own = OwnRules.now
@@ -170,7 +180,7 @@ class DnsFront(
         }
         if (keyhan == null) {
             if (up != 0 && isLocal(host)) return Way(AppRoutes.DIRECT)
-            GeoRules.targetOf(host)?.let { return Way(it) }
+            GeoRules.targetOf(host, learned = !named)?.let { return Way(it) }
         }
         // An app with a connection of its own was given that for everything.
         return Way(if (app == null && up == upstreamPort && Store.vault.value.restDirect) AppRoutes.DIRECT else null)
@@ -252,6 +262,10 @@ class DnsFront(
     private fun handle(client: Socket) {
         try {
             client.tcpNoDelay = true
+            if (route != null) {
+                if (clients.size > 200) clients.values.removeIf { it.isClosed }
+                clients[client.port] = client
+            }
             val input = DataInputStream(client.getInputStream())
             val out = client.getOutputStream()
             // Greeting: "no login", like the proxies behind us, or a name that says whose traffic it is.
@@ -310,8 +324,50 @@ class DnsFront(
     /** Sends a connection where the rules say. */
     private fun follow(client: Socket, req: Request, out: OutputStream, up: Int, keyhan: TunnelStatus?, app: String?) {
         val way = wayOf(req.host, up, keyhan, app)
+        val port = if (way.target == AppRoutes.DIRECT) 0 else portOf(way.target, up)
+        // What is refused by its address is refused at once.
+        val open = port != 0 || way.target == AppRoutes.DIRECT
+        val decided = app == AppRoutes.DIRECT || app == AppRoutes.BLOCK || keyhan != null
+        if (open && !decided && req.port == tlsPort && Socks5Client.isIpLiteral(req.host) && Store.vault.value.hasRules) return byName(client, req, out, up, app)
         if (way.target == AppRoutes.DIRECT) direct(client, req, way.address ?: req.host, out)
-        else passThrough(client, req, portOf(way.target, up))
+        else passThrough(client, req, port)
+    }
+
+    /**
+     * Sends a connection to an address where the rules say for the site's name, which its first message
+     * tells. Browsers with a DNS server of their own, and phones with "Private DNS", look names up unseen.
+     */
+    private fun byName(client: Socket, req: Request, out: OutputStream, up: Int, app: String?) {
+        Socks5.replySuccess(out)
+        val first = TlsHello.read(client, HELLO_MS)
+        val name = TlsHello.serverName(first)
+        val address = InetAddress.getByName(req.host).address
+        val own = OwnRules.now
+        val target = name?.let { own.ofName(it) ?: own.ofAddress(address) ?: GeoRules.targetOf(it) } ?: wayOf(req.host, up, null, app, named = name != null).target
+        // For what follows over UDP, which doesn't show the name.
+        if (name != null) GeoRules.learn(name, listOf(req.host))
+        val s = try {
+            if (target == AppRoutes.DIRECT) Net.connect(req.host, req.port, 10_000)
+            else {
+                val port = portOf(target, up)
+                if (port == 0) throw IOException("refused")
+                Socks5Client.connect(port, req.host, req.port, 30_000).apply { soTimeout = 0; tcpNoDelay = true }
+            }
+        } catch (e: Exception) {
+            runCatching { client.close() }
+            return
+        }
+        closing(s) {
+            s.getOutputStream().write(first)
+            s.getOutputStream().flush()
+            Background.start("dns-front-name") {
+                Socks5.pump(s.getInputStream(), out)
+                runCatching { client.shutdownOutput() }
+                runCatching { s.close(); client.close() }
+            }
+        }
+        Socks5.pump(client.getInputStream(), s.getOutputStream())
+        runCatching { s.shutdownOutput() }
     }
 
     private fun refuse(client: Socket, out: OutputStream) {

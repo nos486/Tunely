@@ -59,6 +59,7 @@ import app.tunely.ssh.formatBytes
 import app.tunely.vpn.AppMeter
 import app.tunely.vpn.AppRouter
 import app.tunely.vpn.BrowserPages
+import app.tunely.vpn.VpnBridge
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -193,6 +194,7 @@ private fun Ways(app: String, vault: Vault) {
         "VPN", "Through the VPN's connection" + (top?.let { ": ${it.displayName}" } ?: ""), own == SiteRules.VPN, icon = { WayIcon(TnIcons.Lock, MaterialTheme.colorScheme.primary) },
     ) { choose(SiteRules.VPN) }
     Option("Direct", "Around the VPN, over the phone's own internet", own == AppRoutes.DIRECT, icon = { WayIcon(TnIcons.Globe, StatusColors.Good) }) { choose(AppRoutes.DIRECT) }
+    if (without == AppRoutes.DIRECT && own == null || own == AppRoutes.DIRECT) Lockdown()
     if (own == AppRoutes.DIRECT && AppRouter.supported && !vault.appRoutes.othersBlocked) Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { PagesDirect() }
     if (!AppRouter.supported) {
         Muted("Blocking an app, or giving it a connection of its own, needs Android 10 or newer.", Modifier.padding(horizontal = 2.dp))
@@ -229,6 +231,18 @@ fun KeepBlocked() {
     }
 }
 
+/** Says so when Android itself keeps apps outside the VPN offline. */
+@Composable
+private fun Lockdown() {
+    val vpn by VpnBridge.state.collectAsState()
+    if (!vpn.lockdown) return
+    val ctx = LocalContext.current
+    Note(
+        "Direct apps have no internet now: \"Block connections without VPN\" is on for Tunely in Android's VPN settings. Turn it off, then connect again.",
+        action = { TonalButton(onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } }) { Text("Open") } },
+    )
+}
+
 /** Whether pages that direct apps open in the browser go direct too. It is one choice for all of them. */
 @RequiresApi(29)
 @Composable
@@ -251,9 +265,10 @@ fun PagesDirect() {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Pages in the browser too", fontWeight = FontWeight.Medium, fontSize = Ds.textBody)
-                Muted("What direct apps open in Chrome or another browser goes direct. While such a page is in front, the browser's other tabs do too.")
+                Muted("What direct apps open in Chrome or another browser goes direct. While such a page is in front, the browser's other tabs do too, and what they were loading starts again.")
             }
-            Toggle(on, {
+            // Without access it does nothing, so it isn't shown as on.
+            Toggle(on && allowed, {
                 Store.setPagesDirect(it)
                 if (it && !allowed) ask()
             })

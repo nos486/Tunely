@@ -179,13 +179,13 @@ A profile holds the way of each app, what all other apps do, and the rules for s
 <summary><b>Connection per app</b></summary>
 <br>
 
-Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's settings under **Apps**. The graph on **Home** shows which way each app goes.
+Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's settings under **Apps**. The graph on **Home** shows which way each app goes, the one used last first. For direct apps, whose traffic Tunely doesn't see, that needs **Usage access**.
 
 - These connections run next to the chain, each connecting directly, and start and stop with the VPN.
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.
 - A blocked app has no internet while the VPN is on. With **Always keep blocked** that holds after you disconnect too: Android shows the VPN key then, but only the blocked apps are in it. Another VPN app that you start takes over from it.
 - Tunely recognizes the Iranian apps on the phone and offers to send them all direct, in the **Apps** tab. The list of direct apps has them first too. Apps you install later are offered in the same way. Browsers, and other apps for Telegram, are left out.
-- A page that an app shows inside itself goes the app's way. One that it opens in the browser is the browser's traffic; with **Pages in the browser too**, which is offered at a direct app, it goes direct as well. Android doesn't say who opened a page, so Tunely looks at which app was in front just before, and needs **Usage access** for that. While such a page is in front, the browser's other tabs go direct too, and connections that the browser had open before stay as they are.
+- A page that an app shows inside itself goes the app's way. One that it opens in the browser is the browser's traffic; with **Pages in the browser too**, which is offered at a direct app, it goes direct as well. Android doesn't say who opened a page, so Tunely looks at which app was in front just before, and needs **Usage access** for that. While such a page is in front, the browser's other tabs go direct too, and connections that it had open through the VPN are made again.
 - If an app's connection is down, its traffic is refused rather than sent another way.
 - DNS, the rules and "Local network direct" apply to all apps in the VPN alike, except those using Keyhan.
 
@@ -195,12 +195,14 @@ Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's 
 <summary><b>Rules</b></summary>
 <br>
 
-In the **Rules** tab, add a list of your own, with IP addresses, ranges such as `10.20.0.0/16` and sites such as `company.com`, or pick a country or a service. Then choose where it goes while the VPN is on: **direct**, the **VPN connection**, **a connection of its own**, or nowhere (**blocked**). The one rule there from the start sends Iran direct; change it or remove it like any other.
+In the **Rules** tab, add a list of your own, with IP addresses, ranges such as `10.20.0.0/16` and sites such as `company.com`, or pick a country or a service. Then choose where it goes while the VPN is on: **direct**, the **VPN connection**, **a connection of its own**, or nowhere (**blocked**). The one rule there from the start sends Iran direct: every site under `.ir`, and the other Iranian sites and addresses in its list. It has a switch at the top.
 
 - A rule's connection starts and stops with the VPN and runs next to the chain, connecting directly. If it is down, its sites are refused rather than sent another way.
 - If two rules match, your own lists win over the others, and in them the narrowest range or longest name. A service wins over a country, and the narrower service wins (YouTube over Google).
 - A list with IP ranges also holds for sites whose address is in them. A range of a local network, such as `192.168.5.0/24`, can go through a VPN too: that is how to reach a company's network.
 - Iran, China and Russia have lists of their sites. Other countries are known by their domain ending, such as `.tr`, and by address. Addresses are only known when the DNS server is one of your own, so with DNS at the far end, their sites under names like `.com` are missed.
+- A site asked for by its address, by a browser with a DNS server of its own for example, is known by the name in its first TLS message.
+- With a DNS server of your own, names of sites that go direct are looked up on the phone's network, because some Iranian sites can only be found inside Iran.
 - Iran's list ships with the app. The others are downloaded when you add the rule. All update weekly by themselves, through the running chain if there is one.
 
 Iranian apps are known by their package name: it starts with `ir.`, is an Iranian domain backwards, or is in [arman-org/android-direct-apps](https://github.com/arman-org/android-direct-apps), a list that is downloaded weekly.

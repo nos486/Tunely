@@ -144,21 +144,21 @@ object GeoRules {
 
     /**
      * Where [host] (a name or an address) goes: a connection's id, AppRoutes.DIRECT or SiteRules.VPN.
-     * Null when no rule is about it.
+     * Null when no rule is about it. Without [learned], an address is only looked for in the lists.
      */
-    fun targetOf(host: String): String? {
+    fun targetOf(host: String, learned: Boolean = true): String? {
         if (':' !in host && parseIpv4(host) == null) return entryOf(host)?.target
-        return runCatching { InetAddress.getByName(host).address }.getOrNull()?.let { targetOf(it) }
+        return runCatching { InetAddress.getByName(host).address }.getOrNull()?.let { targetOf(it, learned) }
     }
 
     /** The same for an address. IPv6 ones are known only by the names that led to them. */
-    fun targetOf(address: ByteArray): String? {
+    fun targetOf(address: ByteArray, learned: Boolean = true): String? {
         val entries = entries()
         if (entries.isEmpty()) return null
         val a = ByteBuffer.wrap(address)
-        learned[a]?.let { (key, until) ->
+        if (learned) this.learned[a]?.let { (key, until) ->
             if (until > System.currentTimeMillis()) entries.firstOrNull { it.key == key }?.let { return it.target }
-            else learned.remove(a)
+            else this.learned.remove(a)
         }
         if (address.size != 4) return null
         val ip = ByteBuffer.wrap(address).int.toLong() and 0xFFFFFFFFL
@@ -168,16 +168,19 @@ object GeoRules {
     /**
      * Notes the addresses in [answer] when [query] is for a listed domain, so connections to them
      * follow its rule even if the address itself isn't in a list (an Iranian site on a foreign CDN).
-     * The question itself was asked the way the DNS settings say (through the tunnel, for example):
-     * nothing about it leaves outside the chosen route.
      */
     fun learn(query: ByteArray, answer: ByteArray) {
         val type = DnsWire.questionType(query)
         if (type != DnsWire.TYPE_A && type != DnsWire.TYPE_AAAA) return
-        val key = entryOf(DnsWire.questionName(query) ?: return)?.key ?: return
+        learn(DnsWire.questionName(query) ?: return, DnsWire.addresses(answer))
+    }
+
+    /** Notes that the site [name] is at [addresses], if there is a rule for it. */
+    fun learn(name: String, addresses: List<String>) {
+        val key = entryOf(name)?.key ?: return
         val now = System.currentTimeMillis()
         if (learned.size > MAX_LEARNED) learned.values.removeIf { it.second < now }
-        DnsWire.addresses(answer).forEach { a ->
+        addresses.forEach { a ->
             runCatching { InetAddress.getByName(a).address }.onSuccess { learned[ByteBuffer.wrap(it)] = key to now + 10 * 60_000 }
         }
     }

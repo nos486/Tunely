@@ -42,6 +42,8 @@ class OpenedPages(private val isBrowser: (String) -> Boolean, private val isHome
             "com.android.credentialmanager", "com.google.android.credentialmanager",
             // Xiaomi asks whether an app may open another.
             "com.miui.securitycenter",
+            // Samsung Pass fills in logins.
+            "com.samsung.android.samsungpass", "com.samsung.android.samsungpassautofill",
         )
 
         /** Custom tabs of Chrome and those made from it, Samsung Internet and Firefox. */

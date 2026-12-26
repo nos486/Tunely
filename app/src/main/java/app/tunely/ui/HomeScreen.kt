@@ -79,6 +79,7 @@ import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.formatBytes
 import app.tunely.vpn.AppRouter
+import app.tunely.vpn.BrowserPages
 import app.tunely.vpn.VpnBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -118,9 +119,11 @@ fun HomeScreen(
 
     // Not every second, so that the icons don't jump about while somebody looks at them.
     var last by remember { mutableStateOf(history.last) }
+    var opened by remember { mutableStateOf(emptyMap<String, Long>()) }
     LaunchedEffect(owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
+                opened = withContext(Dispatchers.IO) { if (AppRouter.supported) BrowserPages.opened(ctx) else emptyMap() }
                 // The first sums since the page was opened come in now.
                 delay(400)
                 last = withContext(Dispatchers.IO) {
@@ -162,7 +165,7 @@ fun HomeScreen(
             item(key = "graph") {
                 val today = LocalDate.now().toEpochDay()
                 val used = remember(history, today) { history.apps(RECENT_DAYS, today).map { it.first }.filterNot(::isNoApp) }
-                val lanes = remember(vault, used, last) { lanesOf(vault, used, last) }
+                val lanes = remember(vault, used, last, opened) { lanesOf(vault, used, last, opened) }
                 Panel(spacing = 12.dp) {
                     Column {
                         Text("Where traffic goes", fontWeight = FontWeight.SemiBold, fontSize = Ds.textName)
