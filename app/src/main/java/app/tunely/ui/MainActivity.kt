@@ -127,6 +127,10 @@ sealed interface Screen {
     data object Keyhan : Screen
     /** What holds while Tunely is on, with a VPN connection or without. */
     data object Firewall : Screen
+    /** Where [app], or every app, connects to. */
+    data class Requests(val app: String?) : Screen
+    /** Choose an app to look at its requests. */
+    data object PickRequests : Screen
 }
 
 @Composable
@@ -189,7 +193,12 @@ fun AppRoot(start: Tab = Tab.HOME) {
         TabBar(tab) { tab = it }
     }
 
-    app?.let { AppSheet(it) { app = null } }
+    app?.let {
+        AppSheet(it, onRequests = {
+            app = null
+            go(Screen.Requests(it))
+        }) { app = null }
+    }
     if (addingSub) SubscriptionDialog(
         initial = null,
         onDismiss = { addingSub = false },
@@ -248,7 +257,10 @@ private fun Page(s: Screen, stack: MutableList<Screen>, go: (Screen) -> Unit, ba
         is Screen.OwnRule -> OwnRuleScreen(id = s.id, onBack = back)
         is Screen.Rule -> RuleScreen(key = s.key, onBack = back, onDns = { go(Screen.Dns) })
         is Screen.Subscription -> SubscriptionScreen(id = s.id, onBack = back)
-        Screen.Firewall -> FirewallScreen(onBack = back, onPickApps = { go(Screen.PickApps(it)) })
+        Screen.Firewall -> FirewallScreen(onBack = back, onPickApps = { go(Screen.PickApps(it)) }, onRequests = { go(Screen.Requests(null)) })
+        is Screen.Requests -> RequestsScreen(app = s.app, onBack = back, onApp = { go(Screen.Requests(it)) }, onPick = { go(Screen.PickRequests) })
+        // Its place is taken by the app's page.
+        Screen.PickRequests -> PickRequestsScreen(onBack = back, onPick = { stack[stack.lastIndex] = Screen.Requests(it) })
         Screen.Keyhan -> KeyhanScreen(onBack = back, onDetails = { go(Screen.Detail(it)) }, onApps = { go(Screen.PickApps(it)) })
     }
 }
