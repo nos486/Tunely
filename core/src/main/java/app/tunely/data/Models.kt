@@ -172,6 +172,13 @@ data class KeyhanLogin(
     val machineId: Long = UUID.randomUUID().let { it.mostSignificantBits xor it.leastSignificantBits },
     /** The client version reported to the server, as major.minor.patch.build. */
     val clientVersion: String = DEFAULT_VERSION,
+    /**
+     * The user id and client port the licence file itself gives. Kept apart from [userId] and
+     * [clientPort] so Advanced settings can put them back after they are overridden; they default to
+     * the file's values at import and stay put through later edits, so "Default" restores the file's.
+     */
+    val fileUserId: Long = userId,
+    val fileClientPort: Int = clientPort,
 ) {
     /** [clientVersion] as the four numbers the library wants, falling back to the default if it is malformed. */
     fun versionParts(): IntArray {
