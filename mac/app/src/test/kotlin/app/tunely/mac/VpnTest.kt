@@ -2,6 +2,7 @@ package app.tunely.mac
 
 import app.tunely.Host
 import app.tunely.data.AppRoutes
+import app.tunely.data.Filter
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.Net
@@ -10,6 +11,7 @@ import app.tunely.data.Store
 import app.tunely.data.Usage
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
+import app.tunely.vpn.Requests
 import app.tunely.xray.freePort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +44,9 @@ class VpnTest {
 
     /** A program that knows nothing of proxies. */
     private fun page(url: String): String = run("/usr/bin/curl", "-sS", "-m", "15", "-o", "/dev/null", "-w", "%{http_code}", url, timeoutSec = 20).output
+
+    /** curl says why before it says that there was no answer. */
+    private fun refused(url: String): Boolean = page(url).endsWith("000")
 
     /** Where it breaks, when it does: each part of the way on its own, and what every program on it said. */
     private fun report(proxy: Int, card: String): String {
@@ -78,7 +83,7 @@ class VpnTest {
             "outbounds":[{"protocol":"freedom","settings":{"finalRules":[{"action":"allow"}]},"streamSettings":{"sockopt":{"domainStrategy":"UseIPv4","interface":"${network.card}"}}}]}""",
         )
         val server = ProcessBuilder(program.path, "run", "-c", "$dir/server.json").redirectErrorStream(true).redirectOutput(File(dir, "server.out")).start()
-        val vpn = Vpn(dir, program) { command -> run("/usr/bin/sudo", "-n", "/bin/sh", "-c", command) }
+        val vpn = Vpn(dir, program, admin = { command -> run("/usr/bin/sudo", "-n", "/bin/sh", "-c", command) })
         val host = MacHost(dir, program, { ByteArray(32) }, vpn = vpn)
         Host.current = host
         Store.init()
@@ -138,6 +143,44 @@ class VpnTest {
             seen.writeText("")
             assertEquals("200", page("https://example.org"))
             assertFalse("example.org" in seen.readText())
+
+            // The firewall alone: it stops an app, then only its way to one site, and tells who asked.
+            tunnels.setFirewall(true)
+            Store.setApp("/usr/bin/curl", AppRoutes.BLOCK)
+            waitFor("the firewall is up") { host.wall.value.up || host.wall.value.problem != null }
+            assertEquals(WallState(up = true), host.wall.value)
+            waitFor("curl is blocked") { refused("https://example.org") }
+            Store.setApp("/usr/bin/curl", null)
+            waitFor("the firewall has nothing to do") { !host.wall.value.up }
+            assertEquals("200", page("https://example.org"))
+
+            Store.putFilter("/usr/bin/curl", Filter("example.org"))
+            waitFor("the firewall is up for a filter") { host.wall.value.up }
+            waitFor("curl can't open that site") { refused("https://example.org") }
+            assertEquals("200", page("https://example.com"))
+            // All others go straight out over the network card, and Tunely doesn't see them.
+            val other = run("/usr/bin/nc", "-z", "-G", "10", "example.net", "443", timeoutSec = 20)
+            assertEquals(other.output, 0, other.code)
+            assertTrue("${Requests.list()}", Requests.list().none { it.name == "example.net" })
+            val asked = Requests.list("/usr/bin/curl")
+            assertEquals("$asked", Requests.Why.DENIED, asked.first { it.name == "example.org" }.why)
+            assertTrue("$asked", asked.any { it.name == "example.com" && !it.blocked && it.way == AppRoutes.DIRECT && it.down > 0 })
+            Store.removeFilter("/usr/bin/curl", Filter("example.org"))
+
+            // It holds for a program that was given nothing too, and with a connection.
+            Store.setWatchAll(true)
+            waitFor("the requests of all come") { page("https://example.net") == "200" && Requests.list().any { it.name == "example.net" } }
+            tunnels.start(p, system = true)
+            waitFor("the VPN is up again") { host.route.value.ownerId == p.id }
+            waitFor("traffic goes through it") { page("https://example.net") == "200" && "example.net" in seen.readText() }
+            tunnels.disconnect()
+            waitFor("only the firewall stays") { host.route.value.ownerId == null && host.wall.value.up }
+            seen.writeText("")
+            waitFor("traffic goes out") { page("https://example.org") == "200" }
+            assertFalse("example.org" in seen.readText())
+            tunnels.setFirewall(false)
+            waitFor("the firewall is off") { !host.wall.value.up }
+            assertEquals("200", page("https://example.org"))
         } catch (e: Throwable) {
             println(report(TunnelHub.get(p.id)?.proxyPort ?: 0, network.card))
             throw e

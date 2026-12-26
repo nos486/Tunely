@@ -23,6 +23,7 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.BindException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -66,19 +67,17 @@ class DnsFront(
     /** The port to listen on, or 0 for any free one. */
     listenPort: Int = 0,
     /**
-     * For a VPN engine that signs in with a name for some apps' traffic, as the Mac's does: what that
-     * name stands for, a rule's target. All other traffic comes without a name.
+     * For a VPN engine that signs in with a name for the traffic of some apps, as the Mac's does: the way
+     * of what comes under that name, or without one. Used instead of [route].
      */
-    private val appTarget: ((name: String) -> String?)? = null,
-    /** With [appTarget]: the target of traffic without a name, which is that of all other apps. Null for the usual way. */
-    private val othersTarget: () -> String? = { null },
+    private val named: ((name: String?) -> Route)? = null,
     /** Where sites are said by name in the first message, for rules about a site that was asked for by address. */
     private val tlsPort: Int = 443,
     /** Without a connection: DNS is answered here all the same. */
     private val dnsHere: Boolean = false,
     /** Whether apps are told IPv6 addresses. */
     private val ipv6: () -> Boolean = { Net.ipv6 },
-    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. See also [CHOSEN] and [ONLY_DNS]. */
+    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. See also [CHOSEN], [ONLY_DNS] and [BY_TARGET]. */
     private val route: ((clientPort: Int) -> Route)? = null,
 ) {
     /**
@@ -91,7 +90,7 @@ class DnsFront(
 
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
     private val loopback: InetAddress = Socks5Client.LOCALHOST
-    private val server = ServerSocket(listenPort, 128, loopback)
+    private val server = listen(listenPort)
     /** For questions to a DNS server. While it does not answer they pile up, and the newest are dropped: who asked asks again. */
     private val dnsPool = ThreadPoolExecutor(DNS_THREADS, DNS_THREADS, 30, TimeUnit.SECONDS, LinkedBlockingQueue(DNS_WAITING)) { r ->
         Thread(r, "dns-answer").apply { isDaemon = true }
@@ -100,6 +99,21 @@ class DnsFront(
     val port: Int get() = server.localPort
 
     companion object {
+        private const val BIND_MS = 3_000L
+
+        /** One that was closed a moment ago may still hold its [port]: its thread lets go of that by itself. */
+        private fun listen(port: Int): ServerSocket {
+            val end = System.nanoTime() + BIND_MS * 1_000_000
+            while (true) {
+                try {
+                    return ServerSocket(port, 128, Socks5Client.LOCALHOST)
+                } catch (e: BindException) {
+                    if (port == 0 || System.nanoTime() > end) throw e
+                    Thread.sleep(20)
+                }
+            }
+        }
+
         private const val FOUND_MS = 10 * 60_000L
         private const val FAILED_MS = 5_000L
         private const val LOOKUP_MS = 3_000L
@@ -119,6 +133,10 @@ class DnsFront(
         const val CHOSEN = -2
         /** From [route]: nobody knows whose this is while only some apps have internet. It may ask for names, as Android does for all apps. */
         const val ONLY_DNS = -3
+        /** From [named]: the proxy that [Route.app], a rule's target, stands for. The usual one if that is null. */
+        const val BY_TARGET = -4
+        /** As [Route.app], without a connection: goes direct, but not where a rule of the user's blocks it. */
+        const val GUARDED = "guarded"
         /** Who connects to this port of the stand-in DNS server gets [CHECK_ANSWER] from here: so the way to here works. */
         const val CHECK_PORT = 9
         val CHECK_ANSWER = "Tunely".toByteArray()
@@ -177,12 +195,13 @@ class DnsFront(
 
     /**
      * Where [host], a name or an address, goes. [up] is the port of its usual proxy, and [keyhan] is set
-     * when that is a Keyhan connection. [app] is what [appTarget] said. [named]: [host] is an address, and the
+     * when that is a Keyhan connection. [app] is [Route.app]. [named]: [host] is an address, and the
      * site's name is known and has no rule, so other sites that were at that address say nothing about it.
      * [only]: see [Route.only].
      */
     private fun wayOf(host: String, up: Int, keyhan: TunnelStatus?, app: String?, net: NetPin, only: Boolean, named: Boolean = false): Way {
         if (app == AppRoutes.DIRECT || app == AppRoutes.BLOCK) return Way(app)
+        if (app == GUARDED) return guarded(host, net, named)
         val literal = Socks5Client.isIpLiteral(host)
         val own = OwnRules.now
         if (!own.isEmpty) {
@@ -200,6 +219,17 @@ class DnsFront(
         }
         // An app with a connection of its own was given that for everything.
         return Way(if (!only && app == null && (up == upstreamPort || net != NetPin.ANY) && Store.vault.value.restDirect) AppRoutes.DIRECT else null)
+    }
+
+    /** Direct, unless one of the user's rules blocks [host]. Its other rules wait for a connection. */
+    private fun guarded(host: String, net: NetPin, named: Boolean): Way {
+        val literal = Socks5Client.isIpLiteral(host)
+        val own = OwnRules.now
+        val byName = if (literal) null else own.ofName(host)
+        val ip = if (literal) host else if (byName == null && own.hasRanges) directAddressOf(host, net) else null
+        val target = byName ?: ip?.let { own.ofAddress(InetAddress.getByName(it).address) }
+            ?: if (isLocal(host)) null else GeoRules.targetOf(host, learned = !named)
+        return Way(if (target == AppRoutes.BLOCK) target else AppRoutes.DIRECT, ip.takeIf { !literal })
     }
 
     /** What is left of a rule's [target] for an app that may [only] use the VPN. Without a VPN for the others, the connections of rules don't run. */
@@ -333,23 +363,19 @@ class DnsFront(
             // Greeting: "no login", like the proxies behind us, or a name that says whose traffic it is.
             if (input.readUnsignedByte() != 5) return client.close()
             val methods = ByteArray(input.readUnsignedByte()).also { input.readFully(it) }
-            val named = appTarget != null && 2.toByte() in methods
-            out.write(byteArrayOf(5, if (named) 2 else 0))
+            val signsIn = named != null && 2.toByte() in methods
+            out.write(byteArrayOf(5, if (signsIn) 2 else 0))
             out.flush()
-            var app = if (named) appTarget?.invoke(readName(input, out)) else othersTarget()
+            val name = if (signsIn) readName(input, out) else null
             val req = readRequest(input) ?: return client.close()
+            val r = if (named != null) named.invoke(name) else route?.invoke(client.port) ?: Route(upstreamPort)
+            var up = r.port
+            var app = r.app
+            val net = r.net
+            val only = r.only
+            val pkg = r.pkg
             // What is blocked by its target keeps the usual proxy, for questions to a DNS server that come with it.
-            var up = if (app != null && app != AppRoutes.DIRECT && app != AppRoutes.BLOCK) portOf(app, upstreamPort, NetPin.ANY) else upstreamPort
-            var net = NetPin.ANY
-            var only = false
-            var pkg: String? = null
-            if (app == null) route?.invoke(client.port)?.let { r ->
-                up = r.port
-                net = r.net
-                app = r.app
-                only = r.only
-                pkg = r.pkg
-            }
+            if (up == BY_TARGET) up = if (app == null || app == AppRoutes.DIRECT || app == AppRoutes.BLOCK || app == GUARDED) upstreamPort else portOf(app, upstreamPort, NetPin.ANY)
             if (up == CHOSEN || up == ONLY_DNS) {
                 app = if (up == CHOSEN) SiteRules.VPN else AppRoutes.BLOCK
                 up = upstreamPort
@@ -379,7 +405,7 @@ class DnsFront(
                 }
                 req.cmd == 1 && req.port == 53 && ownDns -> tcpDns(client, input, out)
                 req.cmd == 1 -> follow(client, req, out, up, null, app, net, pkg, only)
-                req.cmd == 3 -> if (up == 0 && app != AppRoutes.DIRECT && !(dnsHere && app == null)) refuse(client, out) else UdpRelay(client, input, out, up, keyhan, app, net, pkg, only = only).run()
+                req.cmd == 3 -> if (up == 0 && app != AppRoutes.DIRECT && app != GUARDED && !(dnsHere && (app == null || app == AppRoutes.BLOCK))) refuse(client, out) else UdpRelay(client, input, out, up, keyhan, app, net, pkg, only = only).run()
                 else -> {
                     Socks5.reply(out, 7)
                     client.close()
@@ -497,7 +523,7 @@ class DnsFront(
         val own = OwnRules.now
         val ruled = if (rules) name?.let { own.ofName(it) ?: own.ofAddress(address) ?: GeoRules.targetOf(it) } else null
         val filtered = wayOf(filter, app, only)
-        val target = if (filtered != null) filtered.target else if (!rules) usual else if (ruled != null) allowed(ruled, only) else wayOf(req.host, up, null, app, net, only, named = name != null).target
+        val target = if (filtered != null) filtered.target else if (!rules) usual else if (ruled != null) (if (app != GUARDED) allowed(ruled, only) else if (ruled == AppRoutes.BLOCK) ruled else AppRoutes.DIRECT) else wayOf(req.host, up, null, app, net, only, named = name != null).target
         // For what follows over UDP, which doesn't show the name.
         if (name != null) GeoRules.learn(name, listOf(req.host))
         val port = if (target == AppRoutes.DIRECT) 0 else if (filtered != null) portFor(target, net, up) else portOf(target, up, net)

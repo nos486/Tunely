@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -132,11 +134,13 @@ fun HomePage(host: MacHost, actions: Actions) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (p == null) {
-            Welcome { actions.go(Page.CONNECTIONS) }
+            Welcome { actions.go(Page.VPN) }
+            Panel { FirewallSwitch(host, actions) }
             return@Column
         }
         val order = orderOf(vault, host, p)
         var otherVpn by remember { mutableStateOf(false) }
+        NewAppsNote(host)
         OtherVpnNote({ otherVpn = it }) { actions.run(order) }
         val status = statuses[p.id]
         val speeds = if (on) Traffic.of(p.id) else emptyList()
@@ -209,12 +213,12 @@ private fun Welcome(onConnections: () -> Unit) {
                 "Paste a link from your provider or from Tunely on Android, or type in a server.",
                 Modifier.widthIn(max = 380.dp).padding(bottom = 10.dp), color = muted, textAlign = TextAlign.Center,
             )
-            Action("Go to Connections", strong = true, onClick = onConnections)
+            Action("Go to VPN", strong = true, onClick = onConnections)
         }
     }
 }
 
-/** The big button, what it is about, and the way there. */
+/** The two big buttons, the connection that the VPN is about, and the way there. */
 @Composable
 private fun Hero(p: Profile, order: List<ChainEntry>, host: MacHost, actions: Actions) {
     val vault by Store.vault.collectAsState()
@@ -224,6 +228,7 @@ private fun Hero(p: Profile, order: List<ChainEntry>, host: MacHost, actions: Ac
     val now by rememberNow()
     val on = vault.vpnEntry != null
     val state = stateOf(p.takeIf { on || statuses[it.id]?.phase == Phase.ERROR }, vault, statuses, route, now)
+    val wall = wallState(vault, host)
     val shape = RoundedCornerShape(16.dp)
     val glow by animateColorAsState(if (state.mood == Mood.OFF) accent.copy(alpha = 0.05f) else state.color.copy(alpha = 0.16f), tween(600))
     Column(
@@ -232,15 +237,19 @@ private fun Hero(p: Profile, order: List<ChainEntry>, host: MacHost, actions: Ac
             .padding(horizontal = 16.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
-        PowerButton(state.mood, state.color, if (on) "Disconnect" else "Connect") { if (on) actions.tunnels.disconnect() else actions.run(order) }
-        Text(
-            state.short, Modifier.padding(top = 6.dp), fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
-            color = if (state.mood == Mood.OFF) MaterialTheme.colorScheme.onSurface else state.color, maxLines = 1,
-        )
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+            Half("Firewall", wall.short, wall.color, wall.mood, TnIcons.Shield, if (vault.on) "Turn the firewall off" else "Turn the firewall on") {
+                actions.save { actions.tunnels.setFirewall(!vault.on) }
+            }
+            Half("VPN", if (state.mood == Mood.OFF) "Off" else state.short, state.color, state.mood, TnIcons.Power, if (on) "Disconnect" else "Connect") {
+                if (on) actions.tunnels.disconnect() else actions.run(order)
+            }
+        }
+        if (wall.problem != null) Note("Firewall: ${wall.problem}", Status.Bad, lines = 3)
         Text(
             when (state.mood) {
-                Mood.OFF -> if (whole) "Click to connect all of this Mac" else "Click to connect browsers and other programs with proxy support"
-                Mood.ON -> duration(now - (statuses[p.id]?.since ?: now))
+                Mood.OFF -> if (whole) "VPN connects all of this Mac" else "VPN connects browsers and other programs with proxy support"
+                Mood.ON -> "Connected for " + duration(now - (statuses[p.id]?.since ?: now))
                 else -> state.text
             },
             Modifier.widthIn(max = 460.dp), color = muted, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
@@ -250,6 +259,16 @@ private fun Hero(p: Profile, order: List<ChainEntry>, host: MacHost, actions: Ac
         Chooser(p, vault, host, actions, on)
         if (order.size > 1) Way(order.mapNotNull { Store.profile(it.id) }, if (on) statuses.mapValues { it.value.phase } else null)
     }
+}
+
+/** One of the two big buttons, over what it is and how that is doing. */
+@Composable
+private fun RowScope.Half(title: String, text: String, color: Color, mood: Mood, icon: ImageVector, what: String, onClick: () -> Unit) = Column(
+    Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp),
+) {
+    PowerButton(mood, color, icon, what, onClick)
+    Text(title, Modifier.padding(top = 4.dp), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = if (mood == Mood.OFF) muted else color, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** Every way that traffic takes, and who takes it. */
@@ -296,9 +315,9 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
     fun open(lane: Lane) {
         when {
             lane.kind == LaneKind.PROXY -> actions.open(Over.Details(lane.profile!!.id))
-            !whole -> if (lane.profile != null) actions.open(Over.Details(lane.profile.id)) else actions.go(Page.RULES)
+            !whole -> if (lane.profile != null) actions.open(Over.Details(lane.profile.id)) else actions.firewall(FirewallPart.RULES)
             // What the card shows is what opens: the rules when it has only sites.
-            lane.apps.isEmpty() && lane.sites.isNotEmpty() -> actions.go(Page.RULES)
+            lane.apps.isEmpty() && lane.sites.isNotEmpty() -> actions.firewall(FirewallPart.RULES)
             lane.kind == LaneKind.DIRECT -> actions.picking = AppRoutes.DIRECT
             // With all others blocked, the choice is who is not.
             lane.kind == LaneKind.BLOCKED -> actions.picking = if (vault.appRoutes.othersBlocked) SiteRules.VPN else AppRoutes.BLOCK
@@ -309,7 +328,7 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
     Panel(modifier) {
         Column {
             Heading("Where traffic goes")
-            Note(if (on) "Click a way to change who takes it" else if (otherVpn) "Now the other VPN decides. Once connected:" else "Now everything goes direct. Once connected:")
+            Note(if (on) "Click a way to change who takes it" else if (otherVpn) "Now the other VPN decides. Once connected:" else "The VPN is off. Once connected:")
         }
         // It draws all the time while it moves, so it stands still in a window that is only left open.
         val moves = seen && LocalWindowInfo.current.isWindowFocused
@@ -381,7 +400,7 @@ private fun TopApps(actions: Actions) {
                     Heading("Apps")
                     Note(if (live) "Using the internet now" else "Today")
                 }
-                Action("All apps") { actions.go(Page.APPS) }
+                Action("All apps") { actions.go(Page.REPORTS) }
             }
             if (apps.isEmpty()) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) { Note("Shown here once apps use the VPN. A click on one lets you choose its connection.") }
             apps.forEach { (app, used) ->
@@ -419,7 +438,7 @@ private fun Proxies(host: MacHost, actions: Actions) {
 }
 
 @Composable
-private fun PowerButton(mood: Mood, color: Color, what: String, onClick: () -> Unit) {
+private fun PowerButton(mood: Mood, color: Color, icon: ImageVector, what: String, onClick: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
     val over by touch.collectIsHoveredAsState()
     // Only while there is something to wait for: it draws the page again all the time.
@@ -429,7 +448,7 @@ private fun PowerButton(mood: Mood, color: Color, what: String, onClick: () -> U
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val face = MaterialTheme.colorScheme.surfaceContainerHigh
     Box(
-        Modifier.size(116.dp).clip(CircleShape).semantics { contentDescription = what }.clickable(touch, null, role = Role.Button, onClick = onClick),
+        Modifier.size(100.dp).clip(CircleShape).semantics { contentDescription = what }.clickable(touch, null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -446,7 +465,7 @@ private fun PowerButton(mood: Mood, color: Color, what: String, onClick: () -> U
                 else -> drawArc(ink, 0f, 360f, false, at, box, style = Stroke(w))
             }
         }
-        Icon(TnIcons.Power, null, Modifier.size(40.dp), tint = ink)
+        Icon(icon, null, Modifier.size(34.dp), tint = ink)
     }
 }
 
@@ -532,7 +551,7 @@ private fun ExitLine(p: Profile, actions: Actions) {
 }
 
 @Composable
-private fun SpeedCard(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, speeds: List<Long>, total: Long, on: Boolean, color: Color, modifier: Modifier) {
+private fun SpeedCard(title: String, icon: ImageVector, speeds: List<Long>, total: Long, on: Boolean, color: Color, modifier: Modifier) {
     Panel(modifier, padding = PaddingValues(0.dp)) {
         Column {
             Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

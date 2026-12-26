@@ -4,6 +4,9 @@ import java.io.File
 
 /** The apps on this Mac, for rules about them. An app is known by its path, such as /Applications/Safari.app. */
 object MacApps {
+    /** Stands for the programs that nobody knows yet, and those that had ended before anybody could look. */
+    const val OTHERS = "?"
+
     fun name(app: String): String = app.trimEnd('/').substringAfterLast('/').removeSuffix(".app").let { file ->
         // Helpers in the background often have only an identifier: the maker and the product say more.
         val parts = file.split('.')

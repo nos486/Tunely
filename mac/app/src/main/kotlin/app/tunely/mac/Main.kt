@@ -61,6 +61,7 @@ fun main(args: Array<String>) {
     if (problem != null) LogBus.e(null, problem)
     Store.init()
     app.tunely.geo.GeoRules.init()
+    app.tunely.geo.AdBlock.init()
     Usage.init()
 
     val tunnels = Tunnels(host)
@@ -69,7 +70,7 @@ fun main(args: Array<String>) {
         tunnels.close()
         host.close()
     })
-    if (Store.vault.value.running.isNotEmpty()) tunnels.resume()
+    if (Store.vault.value.running.isNotEmpty()) tunnels.resume() else tunnels.guard()
 
     application(exitProcessOnExit = true) {
         // Opened by macOS at login: only the icon in the menu bar.

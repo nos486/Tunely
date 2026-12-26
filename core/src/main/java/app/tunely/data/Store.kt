@@ -138,9 +138,9 @@ object Store {
     @Synchronized
     fun runPlan(entries: List<ChainEntry>): List<String> = change(_vault.value.settled().withPlan(entries)) { it.copy(lastChain = it.chain, lastProxies = it.proxies) }
 
-    /** See [Vault.withoutVpn]. Returns what ran and has to stop. */
+    /** See [Vault.withoutVpn]. Returns what ran and has to stop. The firewall stays as it is. */
     @Synchronized
-    fun stopVpn(): List<String> = change(_vault.value.withoutVpn()) { it }
+    fun stopVpn(): List<String> = _vault.value.on.let { on -> change(_vault.value.withoutVpn()) { it.copy(power = if (on) true else it.power) } }
 
     private fun change(next: Vault, also: (Vault) -> Vault): List<String> {
         val v = _vault.value
@@ -185,6 +185,12 @@ object Store {
     @Synchronized
     fun setPower(on: Boolean) {
         if (!on) clearChain()
+        save(_vault.value.copy(power = on))
+    }
+
+    /** The Mac's firewall, on or off. There, the connections run on without it. */
+    @Synchronized
+    fun setFirewall(on: Boolean) {
         save(_vault.value.copy(power = on))
     }
 

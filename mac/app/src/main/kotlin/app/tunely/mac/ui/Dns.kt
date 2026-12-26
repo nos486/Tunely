@@ -51,9 +51,10 @@ class DnsDraft(first: DnsSettings) {
     var route by mutableStateOf(first.route)
     var text by mutableStateOf(first.servers.joinToString("\n"))
     var cache by mutableStateOf(first.cache)
+    var alone by mutableStateOf(first.alone)
 
     val servers: List<String> get() = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-    val value: DnsSettings get() = DnsSettings(route, servers, cache)
+    val value: DnsSettings get() = DnsSettings(route, servers, cache, alone)
 
     /** Why these can't be used, or null. */
     val problem: String?
@@ -61,7 +62,7 @@ class DnsDraft(first: DnsSettings) {
             val bad = servers.filter { DnsUpstream.parse(it) == null }
             return when {
                 bad.isNotEmpty() -> "Not a DNS server: ${bad.joinToString(", ")}"
-                route != DnsRoute.REMOTE && servers.isEmpty() -> "Enter at least one DNS server"
+                (route != DnsRoute.REMOTE || alone) && servers.isEmpty() -> "Enter at least one DNS server"
                 else -> null
             }
         }
@@ -72,12 +73,13 @@ fun DnsPage(actions: Actions) {
     var saved by remember { mutableStateOf(Store.vault.value.dns) }
     val draft = remember { DnsDraft(saved) }
     val changed = draft.value != saved
-    PageFrame("DNS", "Who looks up the names of sites while this Mac is connected", onBack = actions::back, actions = {
+    PageFrame("DNS", "Who looks up the names of sites", onBack = actions::back, actions = {
         if (changed) {
             Action("Undo") {
                 draft.route = saved.route
                 draft.text = saved.servers.joinToString("\n")
                 draft.cache = saved.cache
+                draft.alone = saved.alone
             }
             Action("Save", strong = true, enabled = draft.problem == null) {
                 actions.save {
@@ -88,7 +90,12 @@ fun DnsPage(actions: Actions) {
             }
         }
     }) {
+        Caption("While the VPN is on")
         DnsForm(draft)
+        Caption("Without the VPN")
+        Panel {
+            Toggle("Use my DNS servers too", "They are asked directly while the firewall is on. Otherwise this Mac's network looks names up, as if Tunely weren't there.", draft.alone) { draft.alone = it }
+        }
         Note("A connection can have DNS settings of its own, in Edit. Programs that use a connection's proxy look names up their own way.")
     }
 }
@@ -97,7 +104,7 @@ fun DnsPage(actions: Actions) {
 @Composable
 fun DnsForm(draft: DnsDraft) {
     Panel { ways.forEach { (route, title, text) -> Option(title, text, draft.route == route) { draft.route = route } } }
-    if (draft.route == DnsRoute.REMOTE) return
+    if (draft.route == DnsRoute.REMOTE && !draft.alone) return
     Panel {
         Field("DNS servers, one on each line, tried in order", draft.text, { draft.text = it }, Modifier.fillMaxWidth(), hint = "https://cloudflare-dns.com/dns-query", lines = 3)
         draft.problem?.let { Note(it, Status.Bad) }
@@ -152,7 +159,7 @@ class OwnDns(p: Profile) {
     var on by mutableStateOf(p.dns != null)
     val draft = DnsDraft(p.dns ?: Store.vault.value.dns)
 
-    /** Null for those in Settings. */
+    /** Null for the ones that hold for all. */
     fun checked(onProblem: (String) -> Unit): DnsSettings? {
         if (!on) return null
         draft.problem?.let(onProblem)
@@ -162,12 +169,13 @@ class OwnDns(p: Profile) {
 
 @Composable
 fun OwnDnsPanel(own: OwnDns) {
-    Panel { Toggle("DNS settings of its own", "While it has this Mac's traffic, instead of those in Settings", own.on) { own.on = it } }
+    Panel { Toggle("DNS settings of its own", "While it has this Mac's traffic, instead of those of the firewall's page", own.on) { own.on = it } }
     if (own.on) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { DnsForm(own.draft) }
 }
 
 /** For the line that leads to the page. */
 internal fun dnsSummary(d: DnsSettings): String {
+    if (d.route == DnsRoute.REMOTE && d.alone) return d.servers.firstOrNull().orEmpty() + " without the VPN, and with it at the far end"
     val way = when (d.route) {
         DnsRoute.REMOTE -> return "Names are looked up at the far end"
         DnsRoute.TUNNEL -> "through the connection"

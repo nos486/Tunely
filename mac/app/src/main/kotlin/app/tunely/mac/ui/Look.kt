@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -143,6 +145,11 @@ fun PageFrame(
     }
 }
 
+/** In a page that doesn't scroll by itself: cards that do. */
+@Composable
+fun Scrolling(content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+
 /** A card. With [onClick], all of it is a button. */
 @Composable
 fun Panel(
@@ -204,6 +211,14 @@ fun Tag(text: String, color: Color = muted) = Text(
     text,
     Modifier.background(color.copy(alpha = 0.13f), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
     fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+)
+
+/** One of a few filters in a row. */
+@Composable
+fun Pill(text: String, on: Boolean, onClick: () -> Unit) = Text(
+    text,
+    Modifier.clip(CircleShape).background(if (on) accent.copy(alpha = 0.16f) else inset).clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+    fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = if (on) accent else muted, maxLines = 1,
 )
 
 /** Something the user should know, on a tint of [color]. */
@@ -412,6 +427,22 @@ fun SheetCard(title: String, buttons: @Composable RowScope.() -> Unit, content: 
             Text(title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = buttons)
+        }
+    }
+}
+
+/** A titled run of [rows] in a list of a page that looks like one card. Nothing when there are none. */
+fun <T> LazyListScope.group(title: String, rows: List<T>, id: (T) -> Any, row: @Composable (T) -> Unit) {
+    if (rows.isEmpty()) return
+    item(key = "title $title") { Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) { if (title.isNotBlank()) Caption(title) } }
+    itemsIndexed(rows, key = { _, r -> id(r) }) { i, r ->
+        val up = if (i == 0) 12.dp else 0.dp
+        val down = if (i == rows.lastIndex) 12.dp else 0.dp
+        val shape = RoundedCornerShape(up, up, down, down)
+        // The edge of the whole card: each row draws its part, and the lines between are where two meet.
+        Column(Modifier.fillMaxWidth().clip(shape).background(hairline).padding(start = 1.dp, end = 1.dp, top = if (i == 0) 1.dp else 0.dp, bottom = 1.dp)) {
+            val inner = RoundedCornerShape((up - 1.dp).coerceAtLeast(0.dp), (up - 1.dp).coerceAtLeast(0.dp), (down - 1.dp).coerceAtLeast(0.dp), (down - 1.dp).coerceAtLeast(0.dp))
+            Box(Modifier.clip(inner).background(MaterialTheme.colorScheme.surface)) { row(r) }
         }
     }
 }
