@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import androidx.annotation.RequiresApi
 import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
+import app.tunely.data.LogBus
 import app.tunely.data.Store
 import app.tunely.geo.GeoRules
 import app.tunely.geo.IranianApps
@@ -23,6 +24,8 @@ class TunelyVpnService : VpnService() {
 
     companion object {
         const val ACTION_UP = "app.tunely.VPN_UP"
+        /** Raise or drop the [wall], as the settings say. */
+        const val ACTION_WALL = "app.tunely.VPN_WALL"
         const val EXTRA_PORT = "port"
         const val EXTRA_NAME = "name"
     }
@@ -31,6 +34,15 @@ class TunelyVpnService : VpnService() {
     private val worker = Executors.newSingleThreadExecutor()
     private var tun: ParcelFileDescriptor? = null
     private var tunPort = 0
+    /**
+     * A VPN with only the blocked apps in it, up while no connection has the VPN (see [AppRoutes.walled]).
+     * Nobody reads what they send, so it leads nowhere, and costs nothing.
+     */
+    private var wall: ParcelFileDescriptor? = null
+    private var walled: Set<String> = emptySet()
+
+    /** One of the two is up. */
+    private val holds: Boolean get() = tun != null || wall != null
     private var tunName = "Tunely"
     /** The SOCKS5 front that answers DNS, when the global DNS server is on. */
     private var front: DnsFront? = null
@@ -43,10 +55,14 @@ class TunelyVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_WALL) {
+            worker.execute { if (tun == null && !raiseWall()) stopSelf(startId) }
+            return START_NOT_STICKY
+        }
         val port = intent?.getIntExtra(EXTRA_PORT, 0) ?: 0
         if (intent?.action != ACTION_UP || port == 0) {
             // Started by the system (for example always-on VPN) without a tunnel to carry it.
-            if (tun == null) stopSelf()
+            worker.execute { if (!holds) stopSelf(startId) }
             return START_NOT_STICKY
         }
         val name = intent.getStringExtra(EXTRA_NAME) ?: "Tunely"
@@ -85,24 +101,20 @@ class TunelyVpnService : VpnService() {
             // ask for a network, which is nearly all traffic, still go into the VPN.
             if (lan) b.allowBypass()
             chooseApps(b)
-            b.setConfigureIntent(
-                PendingIntent.getActivity(
-                    this, 0, Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                ),
-            )
-            if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
-            b.establish()
+            finish(b)
         } catch (e: Exception) {
             VpnBridge.onFailed("VPN could not start: ${e.message ?: e.javaClass.simpleName}")
-            stopSelf()
+            if (!raiseWall()) stopSelf()
             return
         }
         if (fd == null) {
             VpnBridge.onFailed("VPN permission was taken back. Connect the server again to allow it")
+            dropWall()
             stopSelf()
             return
         }
+        // Android put the new one in its place already.
+        dropWall()
         val conf = File(cacheDir, "tproxy.yml")
         val ownDns = Store.effectiveDns().route != DnsRoute.REMOTE
         // The front answers DNS (own DNS) and sends sites where the rules say.
@@ -126,14 +138,58 @@ class TunelyVpnService : VpnService() {
             front = null
             stopMeter()
             if (routing) runCatching { Flows.track(false) }
-            runCatching { fd.close() }
             VpnBridge.onFailed("The VPN engine did not start")
-            stopSelf()
+            val walled = raiseWall()
+            runCatching { fd.close() }
+            if (!walled) stopSelf()
             return
         }
         tun = fd
         tunPort = port
         VpnBridge.onUp()
+    }
+
+    private fun finish(b: Builder): ParcelFileDescriptor? {
+        b.setConfigureIntent(
+            PendingIntent.getActivity(
+                this, 0, Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+        )
+        if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
+        return b.establish()
+    }
+
+    /** Makes the [wall] what the settings say. False if there is none now. */
+    private fun raiseWall(): Boolean {
+        val apps = VpnBridge.walled()
+        if (wall != null && apps == walled) return true
+        val fd = if (apps.isEmpty()) null else try {
+            val b = Builder().setSession("Blocked apps").setMtu(VpnConfig.MTU).setBlocking(false)
+                .addAddress(VpnConfig.ADDRESS_V4, 32).addRoute("0.0.0.0", 0)
+            runCatching { b.addAddress(VpnConfig.ADDRESS_V6, 128).addRoute("::", 0) }
+            // With none of them installed, an empty list would mean every app.
+            if (apps.count { runCatching { b.addAllowedApplication(it) }.isSuccess } == 0) null else finish(b)
+        } catch (e: Exception) {
+            LogBus.w(null, "Blocked apps could not be kept without internet: ${e.message ?: e.javaClass.simpleName}")
+            null
+        }
+        dropWall()
+        if (fd == null) {
+            if (apps.isNotEmpty()) VpnBridge.onGone()
+            return false
+        }
+        wall = fd
+        walled = apps
+        VpnBridge.onWall(true)
+        return true
+    }
+
+    private fun dropWall() {
+        runCatching { wall?.close() }
+        wall = null
+        walled = emptySet()
+        VpnBridge.onWall(false)
     }
 
     /**
@@ -165,8 +221,10 @@ class TunelyVpnService : VpnService() {
         if (AppMeter.supported) runCatching { m.stop() }
     }
 
-    private fun teardown() {
+    /** With [keepBlocked], the [wall] takes over first, so that blocked apps find no gap. */
+    private fun teardown(keepBlocked: Boolean = false) {
         if (tun == null) return
+        if (keepBlocked) raiseWall()
         runCatching { TProxy.TProxyStopService() }
         stopMeter()
         runCatching { tun?.close() }
@@ -189,20 +247,44 @@ class TunelyVpnService : VpnService() {
 
     /** Called by [VpnBridge] when the tunnel that owns the VPN stops. */
     fun shutdown() {
-        worker.execute { teardown() }
-        stopSelf()
+        worker.execute {
+            teardown(keepBlocked = true)
+            stopIfEmpty()
+        }
+    }
+
+    /** The settings changed: raises, drops or changes the [wall], unless a connection has the VPN. */
+    fun syncWall() {
+        worker.execute {
+            if (tun == null) raiseWall()
+            stopIfEmpty()
+        }
+    }
+
+    private fun stopIfEmpty() {
+        // With an owner, a new connection is on its way to here.
+        if (!holds && VpnBridge.state.value.ownerId == null) stopSelf()
     }
 
     override fun onRevoke() {
-        worker.execute { teardown() }
+        worker.execute {
+            teardown()
+            dropWall()
+        }
         VpnBridge.onRevoked()
         stopSelf()
         super.onRevoke()
     }
 
     override fun onDestroy() {
-        if (VpnBridge.service === this) VpnBridge.service = null
-        worker.execute { teardown() }
+        if (VpnBridge.service === this) {
+            VpnBridge.service = null
+            VpnBridge.onGone()
+        }
+        worker.execute {
+            teardown()
+            dropWall()
+        }
         worker.shutdown()
         super.onDestroy()
     }

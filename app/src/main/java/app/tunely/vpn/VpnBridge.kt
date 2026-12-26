@@ -2,6 +2,8 @@ package app.tunely.vpn
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +15,8 @@ import app.tunely.ssh.LocalSocksServer
 import com.jcraft.jsch.Session
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 
 data class VpnState(
     /** The profile that holds the VPN, if any. Only one server can hold it at a time. */
@@ -21,6 +25,10 @@ data class VpnState(
     val up: Boolean = false,
     /** Why the VPN is not up for a profile that asked for it, by profile id. */
     val problems: Map<String, String> = emptyMap(),
+    /** No connection has the VPN, but it is up to keep blocked apps without internet. */
+    val walled: Boolean = false,
+    /** Android or another VPN app took the VPN away, so that one is left alone until the user turns something on here. */
+    val takenAway: Boolean = false,
 )
 
 /**
@@ -44,6 +52,9 @@ object VpnBridge {
     /** Profiles whose VPN the user or another VPN app turned off; not brought back until restarted. */
     private val revoked = mutableSetOf<String>()
 
+    /** Android gave the VPN to Tunely, and no other app took it since. */
+    @Volatile private var ours = false
+
     @Volatile var service: TunelyVpnService? = null
 
     /** The tunnel of [profile] is connected; send the VPN's traffic into [upstream]. */
@@ -64,6 +75,7 @@ object VpnBridge {
             Notifier.alert(ctx, ("vpn" + profile.id).hashCode(), profile.displayName, "Tunely needs your OK to start the VPN. Open the app and connect the server again.")
             return
         }
+        ours = true
         val port: Int
         when (upstream) {
             is VpnUpstream.Ssh -> {
@@ -88,7 +100,7 @@ object VpnBridge {
         }
         socksPort = port
         owner = profile.id
-        _state.value = _state.value.copy(ownerId = profile.id, up = false, problems = _state.value.problems - profile.id)
+        _state.update { it.copy(ownerId = profile.id, up = false, problems = it.problems - profile.id) }
         LogBus.i(profile, "Starting VPN")
         try {
             ctx.startService(
@@ -103,6 +115,56 @@ object VpnBridge {
         }
     }
 
+    /** The apps to keep without internet while no connection has the VPN. */
+    fun walled(): Set<String> = if (AppRouter.supported && !_state.value.takenAway) Store.vault.value.appRoutes.walled else emptySet()
+
+    /**
+     * Raises, changes or drops the VPN that only keeps blocked apps without internet. True if it is
+     * wanted. [asked] is the user's own wish, for which another VPN app has to go.
+     */
+    fun syncWall(ctx: Context, asked: Boolean = false): Boolean {
+        if (asked) _state.update { it.copy(takenAway = false) }
+        if (!ours && walled().isNotEmpty()) {
+            // To prepare is to take the VPN from the app that has it, if the user ever allowed Tunely to.
+            if (!asked && othersVpn(ctx)) _state.update { it.copy(takenAway = true) }
+            else if (VpnService.prepare(ctx) != null) {
+                LogBus.w(null, "Blocked apps have internet now: Tunely has no VPN permission")
+                return false
+            } else ours = true
+        }
+        val wanted = walled().isNotEmpty()
+        if (!wanted) {
+            if (_state.value.walled) service?.syncWall()
+        } else try {
+            ctx.startService(Intent(ctx, TunelyVpnService::class.java).setAction(TunelyVpnService.ACTION_WALL))
+        } catch (e: Exception) {
+            LogBus.w(null, "Blocked apps could not be kept without internet: ${e.message}")
+            return false
+        }
+        return wanted
+    }
+
+    /** Whether another app may have the VPN: there is one that [service] knows nothing of. */
+    @Suppress("DEPRECATION")
+    fun othersVpn(ctx: Context): Boolean {
+        if (ours) return false
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+    }
+
+    /** To be called before looking again whether the VPN can be had. */
+    fun retryWall() = _state.update { it.copy(takenAway = false) }
+
+    /** Nothing of ours is up, or Android refused it: the next one has to ask for the VPN again. */
+    fun onGone() {
+        ours = false
+    }
+
+    fun onWall(up: Boolean) {
+        val before = _state.getAndUpdate { it.copy(walled = up) }.walled
+        if (up && !before) LogBus.i(null, "Blocked apps stay without internet")
+    }
+
     /** The tunnel of [profileId] lost its session; keep the VPN up and wait for the next one. */
     @Synchronized
     fun detach(profileId: String) {
@@ -113,7 +175,7 @@ object VpnBridge {
     @Synchronized
     fun release(profileId: String) {
         revoked -= profileId
-        _state.value = _state.value.copy(problems = _state.value.problems - profileId)
+        _state.update { it.copy(problems = it.problems - profileId) }
         if (owner != profileId) return
         dropOwner()
         LogBus.i(Store.profile(profileId), "VPN stopped")
@@ -132,7 +194,7 @@ object VpnBridge {
     @Synchronized
     fun onUp() {
         if (owner == null) return
-        _state.value = _state.value.copy(up = true)
+        _state.update { it.copy(up = true, takenAway = false) }
         LogBus.ok(Store.profile(owner), "VPN up: phone traffic now goes through the server")
     }
 
@@ -147,6 +209,8 @@ object VpnBridge {
     /** Android revoked the VPN: turned off in settings, or another VPN app started. The SSH tunnel stays. */
     @Synchronized
     fun onRevoked() {
+        ours = false
+        _state.update { it.copy(takenAway = true) }
         val id = owner ?: return
         revoked += id
         dropOwner()
@@ -159,11 +223,11 @@ object VpnBridge {
         socks?.close()
         socks = null
         socksPort = 0
-        _state.value = _state.value.copy(ownerId = null, up = false)
+        _state.update { it.copy(ownerId = null, up = false) }
     }
 
     private fun problem(profile: Profile?, msg: String) {
         LogBus.w(profile, msg)
-        if (profile != null) _state.value = _state.value.copy(problems = _state.value.problems + (profile.id to msg))
+        if (profile != null) _state.update { it.copy(problems = it.problems + (profile.id to msg)) }
     }
 }

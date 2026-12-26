@@ -368,6 +368,15 @@ object GeoRules {
 
     // ---- IPv4 ranges ----
 
+    /** Iran's addresses, from the list in the app or a newer one, whether or not there is a rule for Iran. */
+    private val iran by lazy { buildRanges(read(ipFile(SiteRules.IRAN)).orEmpty()) }
+
+    /** Whether [ip] is an IPv4 address in Iran. */
+    fun inIran(ip: String): Boolean {
+        val a = parseIpv4(ip) ?: return false
+        return runCatching { inRanges(iran, a.toLong() and 0xFFFFFFFFL) }.getOrDefault(false)
+    }
+
     fun parseIpv4(s: String): Int? {
         val p = s.split('.')
         if (p.size != 4) return null

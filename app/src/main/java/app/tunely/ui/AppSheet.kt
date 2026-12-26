@@ -188,6 +188,7 @@ private fun Ways(app: String, vault: Vault) {
         return
     }
     Option("Blocked", "No internet for this app", own == AppRoutes.BLOCK, icon = { WayIcon(TnIcons.Close, StatusColors.Bad) }) { choose(AppRoutes.BLOCK) }
+    if (own == AppRoutes.BLOCK) Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { KeepBlocked() }
 
     if (vault.shownProfiles.isEmpty()) return
     Caption("Or always through one connection", Modifier.padding(start = 2.dp, top = 6.dp))
@@ -202,6 +203,19 @@ private fun Ways(app: String, vault: Vault) {
         ) { choose(p.id) }
     }
     Muted("It starts and stops with the VPN and runs next to it. If it is down, this app is blocked rather than sent another way.", Modifier.padding(horizontal = 2.dp))
+}
+
+/** Whether blocked apps stay blocked without a connection. It is one choice for all of them. */
+@Composable
+fun KeepBlocked() {
+    val vault by Store.vault.collectAsState()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Always keep blocked", fontWeight = FontWeight.Medium, fontSize = Ds.textBody)
+            Muted("Also when you disconnect. Android shows the VPN key then, but only blocked apps are in it.")
+        }
+        Toggle(vault.appRoutes.keepBlocked, { Store.setKeepBlocked(it) })
+    }
 }
 
 @Composable

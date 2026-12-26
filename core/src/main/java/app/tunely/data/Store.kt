@@ -356,6 +356,13 @@ object Store {
         save(v.copy(appRoutes = v.appRoutes.copy(othersDirect = on)))
     }
 
+    /** Whether blocked apps stay without internet when nothing is connected; see [AppRoutes.walled]. */
+    @Synchronized
+    fun setKeepBlocked(on: Boolean) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.copy(keepBlocked = on)))
+    }
+
     // ---- Keyhan ----
 
     /** Turns Keyhan's section on or off; see [Vault.withKeyhan]. The service still has to stop it. */

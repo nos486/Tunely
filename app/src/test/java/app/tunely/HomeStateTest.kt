@@ -44,6 +44,13 @@ class HomeStateTest {
         assertEquals(listOf(listOf("chat"), listOf("work"), listOf("bank"), listOf("game")), lanes.map { it.apps })
     }
 
+    @Test fun theLastUsedAppComesFirst() {
+        val routes = AppRoutes(mapOf("bank" to AppRoutes.DIRECT, "shop" to AppRoutes.DIRECT, "work" to own.id, "mail" to own.id))
+        val last = mapOf("chat" to 30L, "video" to 10L, "mail" to 40L, "work" to 20L, "shop" to 5L)
+        val lanes = lanesOf(vault.copy(appRoutes = routes), listOf("maps", "video", "chat"), last, split = true)
+        assertEquals(listOf(listOf("chat", "video", "maps"), listOf("mail", "work"), listOf("shop", "bank")), lanes.map { it.apps })
+    }
+
     @Test fun withoutAChoiceAllAppsShareTheVpn() {
         val lanes = lanesOf(vault.copy(siteRules = emptyMap()), listOf("chat"), split = true)
         assertEquals(listOf(LaneKind.VPN to "All apps", LaneKind.DIRECT to "Nothing now"), lanes.map { it.kind to it.who })
