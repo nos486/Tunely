@@ -36,7 +36,7 @@ class TunelyVpnService : VpnService() {
     private sealed interface Carry {
         /** The connection whose proxy is on [port]. */
         data class Tunnel(val port: Int) : Carry
-        /** Tunely itself, without a connection: each app over the network it may use. */
+        /** Tunely itself, without a connection for all: each app over the network it may use, or through a connection that runs only for it. */
         data object Direct : Carry
         /** Nobody reads it, so it leads nowhere, and costs nothing. */
         data object Nobody : Carry
@@ -206,8 +206,8 @@ class TunelyVpnService : VpnService() {
         // Lets apps that pick the Wi-Fi network themselves use it, which Cast and Quick Share do to
         // reach a device nearby. Android refuses that inside a VPN by default. Apps that don't
         // ask for a network, which is nearly all traffic, still go into the VPN.
-        // While only some apps have internet, nobody may go around.
-        val bypass = vault.bypassLan && !routes.othersBlocked
+        // While only some apps have internet, or some may only use the VPN, nobody may go around.
+        val bypass = vault.bypassLan && !routes.othersBlocked && routes.vpnOnly.isEmpty()
         // Those that the user looks at are in it whichever way they go: AppRouter sends the direct ones on directly.
         val looked = if (AppRouter.supported) vault.looked else emptySet()
         if (routes.onlyListed && AppRouter.supported) {

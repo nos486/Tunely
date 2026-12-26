@@ -3,6 +3,7 @@ package app.tunely
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
 import app.tunely.data.Kind
+import app.tunely.data.NetCopy
 import app.tunely.data.NetPin
 import app.tunely.data.OnNewApp
 import app.tunely.data.OwnRule
@@ -128,5 +129,56 @@ class RoutesTest {
             listOf(ChainEntry("b"), ChainEntry("a", true)),
             v.runnable(listOf(ChainEntry("b", true), ChainEntry("gone"), ChainEntry("a", true), ChainEntry("b"))),
         )
+    }
+
+    @Test
+    fun anAppThatMayOnlyUseTheVpnKeepsAConnectionWhileTheVpnIsOff() {
+        val chained = v.copy(power = true, lastChain = listOf(ChainEntry("a"), ChainEntry("b", vpn = true)))
+        val r = chained.withVpnOnly(setOf("bank"))
+        assertEquals(SiteRules.VPN, r.wayOfApp("bank"))
+        assertTrue(r.guards)
+        // It is what "Connect" would start, but not as the VPN, and only while there is a use for it.
+        assertEquals(listOf(ChainEntry("a"), ChainEntry("b")), r.alone)
+        assertEquals(listOf("a", "b"), r.pathOf("b"))
+        assertEquals(emptyList<ChainEntry>(), r.copy(chain = r.lastChain).alone)
+        assertEquals(emptyList<ChainEntry>(), r.copy(power = false).alone)
+        assertEquals(emptyList<ChainEntry>(), chained.alone)
+        assertEquals(Wall(setOf("bank"), allBut = false, tunneled = setOf("bank")), r.wall(NetPin.WIFI))
+        assertTrue(r.wall(NetPin.WIFI)!!.carries)
+
+        // One with a connection of its own needs only that.
+        val own = r.copy(appRoutes = r.appRoutes.assign("c", listOf("bank")))
+        assertEquals(emptyList<ChainEntry>(), own.alone)
+        assertEquals(listOf("c"), own.appConnections())
+        assertEquals(emptyList<String>(), own.appConnections(apps = false))
+        assertEquals(emptyList<String>(), own.copy(power = false).appConnections())
+        // When that is deleted, it does not go what way all others go.
+        val freed = own.copy(appRoutes = own.appRoutes.copy(othersDirect = true).assign("c", emptyList()))
+        assertEquals(SiteRules.VPN, freed.wayOfApp("bank"))
+        assertEquals(setOf("bank"), freed.appRoutes.vpnOnly)
+    }
+
+    @Test
+    fun vpnOnlyEndsWhenTheUserSendsTheAppElsewhere() {
+        val r = v.copy(appRoutes = AppRoutes(mapOf("bank" to AppRoutes.DIRECT, "game" to AppRoutes.BLOCK, "tube" to "b"))).withVpnOnly(setOf("bank", "game", "tube", "chat"))
+        assertEquals(mapOf("bank" to SiteRules.VPN, "game" to SiteRules.VPN, "tube" to "b", "chat" to SiteRules.VPN), r.appRoutes.apps)
+        assertEquals(setOf("bank", "tube", "chat"), r.appRoutes.assign(AppRoutes.BLOCK, listOf("game")).vpnOnly)
+        assertFalse("bank" in r.withVpnApps(on = emptyList(), off = listOf("bank")).appRoutes.vpnOnly)
+        // Out again: what all others do, or the connection it had.
+        val out = r.withVpnOnly(emptySet())
+        assertEquals(mapOf("tube" to "b"), out.appRoutes.apps)
+        assertEquals(emptySet<String>(), out.appRoutes.vpnOnly)
+        // With all others blocked it has internet, through the VPN.
+        val few = r.copy(power = true, appRoutes = r.appRoutes.copy(othersBlocked = true).withNet("chat", NetPin.WIFI))
+        assertEquals(Wall(setOf(AppRoutes.ANDROID_AUTO), allBut = true, tunneled = setOf("bank", "game", "tube", "chat")), few.wall(NetPin.MOBILE))
+    }
+
+    @Test
+    fun aVpnOnlyAppOnOneNetworkGetsItsConnectionThereToo() {
+        val r = v.copy(power = true, profiles = listOf(Profile(id = "a", kind = Kind.XRAY)), siteRules = emptyMap()).withVpnOnly(setOf("bank"))
+            .let { it.copy(appRoutes = it.appRoutes.withNet("bank", NetPin.MOBILE).withNet("mail", NetPin.MOBILE)) }
+        assertEquals(listOf(NetCopy(listOf("a"), NetPin.MOBILE)), r.copies(NetPin.WIFI))
+        assertEquals(emptyList<NetCopy>(), r.copies(NetPin.MOBILE))
+        assertEquals(emptyList<NetCopy>(), r.copy(appRoutes = r.appRoutes.copy(vpnOnly = emptySet())).copies(NetPin.WIFI))
     }
 }

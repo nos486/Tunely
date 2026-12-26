@@ -8,6 +8,7 @@ import app.tunely.data.Kind
 import app.tunely.data.Net
 import app.tunely.data.NetCopy
 import app.tunely.data.NetPin
+import app.tunely.data.OwnRule
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
@@ -122,6 +123,35 @@ class NetPinTest {
         assertEquals(null, wifi.wall(NetPin.WIFI))
         assertTrue(wifi.guards)
         assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data", r.firewallSummary)
+    }
+
+    @Test
+    fun anAppThatMayOnlyUseTheVpnNeverGoesDirect() {
+        val proxy = says("vpn")
+        setVault(Vault(siteRules = emptyMap(), restDirect = true, ownRules = listOf(
+            OwnRule(id = "1", sites = listOf("7.7.7.7"), target = AppRoutes.DIRECT), OwnRule(id = "2", sites = listOf("8.8.8.8"), target = AppRoutes.BLOCK),
+        )))
+        var way = DnsFront.Route(proxy.localPort, app = SiteRules.VPN, only = true)
+        // Without a VPN for the others, and with one.
+        for (usual in listOf(0, proxy.localPort)) {
+            val front = DnsFront(usual) { way }.start()
+            try {
+                way = DnsFront.Route(proxy.localPort, app = SiteRules.VPN, only = true)
+                assertEquals("vpn", ask(front.port, "7.7.7.7"))
+                assertEquals("vpn", ask(front.port, "9.9.9.9"))
+                assertEquals("refused", ask(front.port, "8.8.8.8"))
+                // On one network only, nothing else says that it was chosen.
+                way = DnsFront.Route(proxy.localPort, NetPin.WIFI, only = true)
+                assertEquals("vpn", ask(front.port, "9.9.9.9"))
+                // Its connection is down.
+                way = DnsFront.Route(0, app = SiteRules.VPN, only = true)
+                assertEquals("refused", ask(front.port, "7.7.7.7"))
+                assertEquals("refused", ask(front.port, "9.9.9.9"))
+            } finally {
+                front.close()
+            }
+        }
+        proxy.close()
     }
 
     @Test

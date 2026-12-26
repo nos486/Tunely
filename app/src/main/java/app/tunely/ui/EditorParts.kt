@@ -38,7 +38,7 @@ fun RunningStrip(id: String, onClick: () -> Unit) {
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
     val position = vault.chain.indexOfFirst { it.id == id }
-    val forApps = id in AppRouter.extras(vault)
+    val forApps = id in AppRouter.beside(vault)
     if (position < 0 && !forApps) return
     val st = statuses[id]
     val now = rememberNow()
@@ -47,7 +47,7 @@ fun RunningStrip(id: String, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusDot(sv.color)
             Text(
-                (if (forApps) "Next to the VPN" else "#${position + 1}") + " · ${sv.text}",
+                (if (forApps) (if (vault.chain.isEmpty()) "Only for some apps" else "Next to the VPN") else "#${position + 1}") + " · ${sv.text}",
                 color = sv.color,
                 fontSize = Ds.textMeta,
                 maxLines = 1,

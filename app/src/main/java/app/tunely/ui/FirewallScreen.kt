@@ -103,6 +103,8 @@ fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit, onRequests:
             }
             Group("Wi-Fi only", "Never uses your mobile data. No internet without Wi-Fi.", routes.pinned.filterValues { it == NetPin.WIFI }.keys, onClick = { onPickApps(targetOf(NetPin.WIFI)) })
             Group("Mobile data only", "Goes over mobile data even while the phone is on Wi-Fi. No internet without it.", routes.pinned.filterValues { it == NetPin.MOBILE }.keys, onClick = { onPickApps(targetOf(NetPin.MOBILE)) })
+            Group(VPN_ONLY_TITLE, "Always through the VPN, even while you have it off for all others. No internet without it.", routes.vpnOnly, onClick = { onPickApps(AppRoutes.VPN_ONLY) })
+            VpnOnlyProblem(vault)
             Panel(onClick = onRequests, spacing = 10.dp) {
                 ListRow("Requests", "See where an app connects to, block single addresses, sites or ports, or save its traffic to a file", trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -133,11 +135,21 @@ fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit, onRequests:
             }
             Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Muted("Battery: blocking and \"Wi-Fi only\" cost practically nothing. On Wi-Fi, mobile data is switched on while a \"Mobile data only\" app uses the internet, and that takes some.")
+                Muted("For \"VPN only\" apps, their connection stays on while the VPN is off, which takes about as much battery as the VPN does when only those apps use it.")
                 Muted("Android shows the VPN key while the firewall has something to stop, also without a VPN connection.")
                 Muted("Where sites go is under Rules. Those hold while the VPN is connected.")
             }
         }
     }
+}
+
+internal const val VPN_ONLY_TITLE = "VPN only"
+
+/** Why no app that may only use the VPN has internet, or nothing. */
+@Composable
+internal fun VpnOnlyProblem(vault: Vault) {
+    if (vault.appRoutes.vpnOnly.any { vault.appRoutes.apps[it] == SiteRules.VPN } && vault.plan.isEmpty())
+        Note("\"VPN only\" apps have no internet until you add a connection.", Tone.Bad)
 }
 
 @Composable
