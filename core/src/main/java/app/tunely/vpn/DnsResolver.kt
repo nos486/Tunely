@@ -1,5 +1,6 @@
 package app.tunely.vpn
 
+import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
 import app.tunely.data.LogBus
@@ -170,7 +171,7 @@ object DnsResolver {
 
     /** Answers [query] (a DNS message). Never throws: a failure becomes a SERVFAIL answer. */
     fun answer(query: ByteArray): ByteArray = try {
-        resolve(query, Store.effectiveDns(), useCache = true).first.also {
+        (fromPhone(query) ?: resolve(query, Store.effectiveDns(), useCache = true).first).also {
             GeoRules.learn(query, it)
             OwnRules.learn(query, it)
         }
@@ -181,6 +182,24 @@ object DnsResolver {
             LogBus.w(null, "DNS: ${e.message ?: e.javaClass.simpleName}")
         }
         DnsWire.servfail(query)
+    }
+
+    /**
+     * The answer of the phone's own network, for a site that a rule sends direct. Many Iranian sites have
+     * DNS servers that answer only inside Iran, or say something else outside. Null for all other
+     * sites, and when there is no answer or a made-up one; then it is asked as the settings say.
+     */
+    private fun fromPhone(query: ByteArray): ByteArray? {
+        val type = DnsWire.questionType(query)
+        // On a Mac, the VPN takes Tunely's own questions as well.
+        if (Net.outside > 0 || type != DnsWire.TYPE_A && !(type == DnsWire.TYPE_AAAA && Net.ipv6)) return null
+        val name = DnsWire.questionName(query) ?: return null
+        if ((OwnRules.now.ofName(name) ?: GeoRules.targetOf(name)) != AppRoutes.DIRECT) return null
+        val found = runCatching { InetAddress.getAllByName(name) }.getOrNull() ?: return null
+        // Blocked sites are given a private address in Iran.
+        if (found.any { it.isSiteLocalAddress || it.isLoopbackAddress || it.isAnyLocalAddress }) return null
+        val fit = found.map { it.address }.filter { (it.size == 4) == (type == DnsWire.TYPE_A) }.take(8)
+        return if (fit.isEmpty()) null else DnsWire.answer(query, fit, 60)
     }
 
     /**

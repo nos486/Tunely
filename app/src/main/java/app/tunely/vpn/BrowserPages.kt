@@ -51,6 +51,16 @@ class BrowserPages(ctx: Context) {
         return null
     }
 
+    /** The browser in front and the app that opened what it shows, if [wanted] says so of it. */
+    fun current(wanted: (String) -> Boolean): Pair<String, String>? = synchronized(this) {
+        read()
+        val browser = pages.front?.takeIf { it in browsers } ?: return null
+        pages.openerOf(browser)?.takeIf(wanted)?.let { browser to it }
+    }
+
+    /** The app in front, as far as is known. */
+    val front: String? get() = synchronized(this) { pages.front }
+
     private fun read() {
         val now = System.currentTimeMillis()
         // A page brings many connections at once.

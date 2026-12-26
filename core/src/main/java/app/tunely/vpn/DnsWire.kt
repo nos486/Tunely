@@ -124,6 +124,21 @@ object DnsWire {
         return out
     }
 
+    /** An answer to [query] with [addresses], which are of the type it asks for, good for [ttl] seconds. */
+    fun answer(query: ByteArray, addresses: List<ByteArray>, ttl: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val head = reply(query, RCODE_OK)
+        head[7] = addresses.size.toByte()
+        out.write(head)
+        for (a in addresses) {
+            val type = if (a.size == 4) TYPE_A else TYPE_AAAA
+            // The name is the question's, at byte 12.
+            out.write(byteArrayOf(0xC0.toByte(), 12, 0, type.toByte(), 0, 1, 0, 0, (ttl shr 8).toByte(), ttl.toByte(), 0, a.size.toByte()))
+            out.write(a)
+        }
+        return out.toByteArray()
+    }
+
     /** The name in the first question, lower case, without the final dot. */
     fun questionName(msg: ByteArray): String? = questionKey(msg)?.substringBefore('|')?.trimEnd('.')
 

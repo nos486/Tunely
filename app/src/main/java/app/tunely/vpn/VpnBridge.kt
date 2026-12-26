@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Handler
 import android.os.Looper
+import app.tunely.data.AppRoutes
 import app.tunely.data.LogBus
 import app.tunely.data.Profile
 import app.tunely.data.Store
@@ -30,6 +31,8 @@ data class VpnState(
     val walled: Boolean = false,
     /** Android or another VPN app took the VPN away, so that one is left alone until the user turns something on here. */
     val takenAway: Boolean = false,
+    /** Android's "Block connections without VPN" is on for Tunely, so apps outside the VPN have no internet. */
+    val lockdown: Boolean = false,
 )
 
 /**
@@ -193,9 +196,11 @@ object VpnBridge {
     fun wants(port: Int): Boolean = owner != null && socksPort == port
 
     @Synchronized
-    fun onUp() {
+    fun onUp(lockdown: Boolean) {
         if (owner == null) return
-        _state.update { it.copy(up = true, takenAway = false) }
+        _state.update { it.copy(up = true, takenAway = false, lockdown = lockdown) }
+        if (lockdown && AppRoutes.DIRECT in Store.vault.value.appRoutes.apps.values)
+            LogBus.w(null, "Direct apps have no internet: Android's \"Block connections without VPN\" is on for Tunely")
         LogBus.ok(Store.profile(owner), "VPN up: phone traffic now goes through the server")
     }
 
