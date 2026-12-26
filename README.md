@@ -193,13 +193,13 @@ The **Firewall** page, under the switch, has what holds with the VPN and without
 - **Wi-Fi only** apps never use mobile data. Right after the phone changes from Wi-Fi to mobile data, it takes the firewall a moment to follow.
 - **Mobile data only** apps go over mobile data even while the phone is on Wi-Fi.
 - **VPN only** apps go through a VPN connection or nowhere, also while you have the VPN off for all others. An app uses its own connection if you gave it one, and otherwise the one that **Connect** would start. That connection then stays on for them, which takes some battery. No rule sends such an app direct, and only the local network is reached without the VPN. While there is one, no app may go around the VPN on its own.
-- The firewall uses Android's VPN for this, so Android asks for that permission and shows the VPN key while there is something to stop. Another VPN app that you start takes over from it.
-- It only takes in the apps it has to stop at that moment, and nothing runs for them, so it costs practically no battery. Tunely only carries traffic for **VPN only** apps, and for **Mobile data only** apps on Wi-Fi, with mobile data switched on while they use the internet.
+- The firewall uses Android's VPN for this, so Android asks for that permission and shows the VPN key while the firewall is on. Another VPN app that you start takes over from it.
+- It only takes in the apps it has to stop at that moment, and nothing runs for them, so it costs practically no battery. With nothing to stop, the only app in it is one that has no internet permission anyway. Tunely only carries traffic for **VPN only** apps, and for **Mobile data only** apps on Wi-Fi, with mobile data switched on while they use the internet.
 - **Newly installed apps** can be blocked at once, or a notification asks what to do with each. It has the buttons to allow or block the app.
 - **Requests** shows where apps connect to, and blocks some of it: see below.
 - Rules for sites, and connections for single apps, need the VPN.
 
-While you switch from one connection to another, Android's VPN stays up and nothing goes out until the next one is there. **Keep Android's VPN up**, on the same page, goes further: it stays up for as long as Tunely is on. Nothing goes out while the first connection starts either, and without a connection, apps use the phone's own internet through Tunely. That takes more battery, so it is off by default.
+While the firewall is on, Android's VPN stays up. To connect, disconnect or switch to another connection doesn't end it, and nothing goes out while a connection is starting: apps that use the VPN have no internet until it is there, or until you turn the VPN off. A connection that you start as a proxy leaves the firewall as it is.
 
 </details>
 

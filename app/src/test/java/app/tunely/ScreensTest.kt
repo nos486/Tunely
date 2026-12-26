@@ -576,8 +576,6 @@ class ScreensTest {
         assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data, 1 app only through the VPN", Store.vault.value.appRoutes.firewallSummary)
         tap("Block")
         assertEquals(OnNewApp.BLOCK, Store.vault.value.onNewApp)
-        tap("Keep Android's VPN up")
-        assertEquals(true, Store.vault.value.keepVpn)
         shoot("firewall")
         tap("Block all other apps")
         assertEquals(true, Store.vault.value.appRoutes.othersBlocked)
@@ -596,7 +594,6 @@ class ScreensTest {
         assertEquals(false, Store.vault.value.on)
         assertEquals(emptyList<ChainEntry>(), Store.vault.value.alone)
         assertEquals(emptyList<ChainEntry>(), Store.bootChain())
-        assertEquals(false, Store.vault.value.stays)
         shoot("home-tunely-off")
     }
 
@@ -697,7 +694,7 @@ class ScreensTest {
         tap("Check one app")
         tap("Chat")
         assertEquals(setOf("com.chat"), Store.vault.value.watched)
-        assertEquals(true, Store.vault.value.stays)
+        assertEquals(true, Store.vault.value.looks)
         fun ask(host: String, port: Int, tcp: Boolean, up: Int, down: Int, ip: String? = null) = Requests.begin("com.chat", tcp, host, port)!!.also { r ->
             ip?.let(r::at)
             if (up > 0) r.sent(ByteArray(up), up)

@@ -290,11 +290,6 @@ data class Vault(
     val keyhanOn: Boolean = false,
     /** Android: whether Tunely is on, as last chosen. Null until it was; read [on] instead. */
     val power: Boolean? = null,
-    /**
-     * Android: its VPN stays up for as long as Tunely is on, whether or not a connection has it. Without one,
-     * Tunely sends everything on directly, and on the way to one, nothing goes out.
-     */
-    val keepVpn: Boolean = false,
     /** Android: the ad blocker, see [app.tunely.geo.AdBlock]. */
     val ads: AdSettings = AdSettings(),
     /** Android: apps whose requests the user looks at. They are in the VPN for that, the direct ones too. */
@@ -306,15 +301,13 @@ data class Vault(
 ) {
     /**
      * Tunely is on: its firewall holds ([AppRoutes.blocked] and [AppRoutes.kept]), whether or not a
-     * connection has the VPN. To connect turns it on, but to disconnect leaves it on.
+     * connection has the VPN. To connect one as the VPN turns it on, but to disconnect leaves it on.
+     * On Android the system's VPN is up for all that time, and on the way to a connection nothing goes out.
      */
-    val on: Boolean get() = power ?: (chain.isNotEmpty() || appRoutes.keepBlocked)
+    val on: Boolean get() = power ?: (chain.lastOrNull()?.vpn == true || appRoutes.keepBlocked)
 
     /** The firewall has something to do, now or once the phone is on another network. */
     val guards: Boolean get() = on && appRoutes.guards
-
-    /** Something has to be there while Tunely is on, without a connection too. */
-    val stays: Boolean get() = guards || on && (keepVpn || looks || onNewApp == OnNewApp.BLOCK) || namesHere
 
     /** Names that apps look up have to come to Tunely while it is on, without a connection too. */
     val namesHere: Boolean get() = on && (ads.on || dns.alone)

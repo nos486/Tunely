@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.tunely.data.AppRoutes
-import app.tunely.data.Net
 import app.tunely.data.NetPin
 import app.tunely.data.OnNewApp
 import app.tunely.data.SiteRules
@@ -51,7 +50,7 @@ internal fun firewallProblem(vault: Vault): String? {
     val vpn by VpnBridge.state.collectAsState()
     var late by remember { mutableStateOf(false) }
     val carried = vault.chain.lastOrNull()?.vpn == true
-    val missing = AppRouter.supported && vault.stays && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.keepVpn || vault.namesHere || vault.looksAtAll || vault.wall(Net.current) != null)
+    val missing = AppRouter.supported && vault.on && !vpn.up && !vpn.walled && !carried
     LaunchedEffect(missing) {
         late = false
         // It takes a moment to start.
@@ -124,24 +123,16 @@ fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit, onRequests:
                     "Newly installed apps",
                     when (vault.onNewApp) {
                         OnNewApp.NOTHING -> "May use the internet like all others."
-                        OnNewApp.ASK -> "May use the internet, and a notification asks whether to block them. It can take up to 15 minutes to come while the firewall has nothing else to do."
+                        OnNewApp.ASK -> "May use the internet, and a notification asks whether to block them."
                         OnNewApp.BLOCK -> "Blocked at once, and a notification asks whether to allow them."
                     },
                 )
                 Segmented(listOf("Allow", "Ask me", "Block"), vault.onNewApp.ordinal, { Store.setOnNewApp(OnNewApp.entries[it]) })
             }
-            Panel {
-                ListRow(
-                    "Keep Android's VPN up",
-                    "It stays up for as long as Tunely is on, and connecting, switching or disconnecting doesn't touch it. " +
-                        "Nothing goes out while a connection is starting. Without one, apps use the phone's own internet through Tunely, which takes more battery.",
-                    trailing = { Toggle(vault.keepVpn, Store::setKeepVpn, Modifier.semantics { contentDescription = "Keep Android's VPN up" }) },
-                )
-            }
             Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Muted("Battery: blocking and \"Wi-Fi only\" cost practically nothing. On Wi-Fi, mobile data is switched on while a \"Mobile data only\" app uses the internet, and that takes some.")
+                Muted("Battery: the firewall alone, blocking and \"Wi-Fi only\" cost practically nothing. On Wi-Fi, mobile data is switched on while a \"Mobile data only\" app uses the internet, and that takes some.")
                 Muted("For \"VPN only\" apps, their connection stays on while the VPN is off, which takes about as much battery as the VPN does when only those apps use it.")
-                Muted("Android shows the VPN key while the firewall has something to stop, also without a VPN connection.")
+                Muted("While the firewall is on, Android's VPN stays up and Android shows its key. Turning a connection on or off or switching to another doesn't end it, and nothing goes out while one is starting.")
                 Muted("Where sites go is under Rules. Those hold while the VPN is connected.")
             }
         }

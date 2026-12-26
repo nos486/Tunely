@@ -125,28 +125,23 @@ object VpnBridge {
     /** What the firewall has to do by itself now, while no connection has the VPN. */
     fun walled(): Wall? = if (guards()) Store.vault.value.wall(Net.current) else null
 
-    /** The VPN has something to do without a connection too, now or on another network. */
-    fun guards(): Boolean = AppRouter.supported && !_state.value.takenAway && Store.vault.value.stays
-
-    /** Android's VPN is to stay up, connection or not; see [app.tunely.data.Vault.keepVpn]. */
-    fun keeps(): Boolean = guards() && Store.vault.value.keepVpn
+    /** Android's VPN is to be up, connection or not, because the firewall is on; see [app.tunely.data.Vault.on]. */
+    fun guards(): Boolean = AppRouter.supported && !_state.value.takenAway && Store.vault.value.on
 
     /** Names have to come to Tunely without a connection too; see [app.tunely.data.Vault.namesHere]. */
     fun names(): Boolean = guards() && Store.vault.value.namesHere
 
-    /** Without a connection, everything passes through Tunely all the same: to stay up, or to be looked at. */
-    fun carriesAll(): Boolean = keeps() || guards() && Store.vault.value.looksAtAll
-
-    private fun needed(): Boolean = carriesAll() || names() || walled() != null
+    /** Without a connection, everything passes through Tunely all the same, to be looked at. */
+    fun carriesAll(): Boolean = guards() && Store.vault.value.looksAtAll
 
     /**
-     * Raises, changes or drops the VPN that is there without a connection. True while there is something for
-     * it to do, if not on this network then on another one, so somebody has to stay and notice.
+     * Raises, changes or drops the VPN that is there without a connection. True while it is to be there, so
+     * somebody has to stay and notice what changes.
      * [asked] is the user's own wish, for which another VPN app has to go.
      */
     fun syncWall(ctx: Context, asked: Boolean = false): Boolean {
         if (asked) _state.update { it.copy(takenAway = false) }
-        if (!ours && needed()) {
+        if (!ours && guards()) {
             // To prepare is to take the VPN from the app that has it, if the user ever allowed Tunely to.
             if (!asked && othersVpn(ctx)) _state.update { it.copy(takenAway = true) }
             else if (VpnService.prepare(ctx) != null) {
@@ -154,7 +149,7 @@ object VpnBridge {
                 return false
             } else ours = true
         }
-        if (!needed()) service?.sync()
+        if (!guards()) service?.sync()
         else try {
             ctx.startService(Intent(ctx, TunelyVpnService::class.java).setAction(TunelyVpnService.ACTION_SYNC))
         } catch (e: Exception) {
