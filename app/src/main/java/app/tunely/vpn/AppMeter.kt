@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import app.tunely.data.Usage
 import app.tunely.data.Used
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /**
@@ -60,24 +61,11 @@ class AppMeter(ctx: Context) {
         val sums = HashMap<String, Used>()
         val last = HashMap<String, Long>()
         for (i in all.indices step 4) {
-            val name = nameOf(all[i].toInt())
+            val name = AppNames.of(app, all[i].toInt())
             sums[name] = (sums[name] ?: Used()) + Used(all[i + 1], all[i + 2])
             last[name] = maxOf(last[name] ?: 0, all[i + 3] * 1000)
         }
         Usage.report(sums, last)
-    }
-
-    /** uid → package. An app that is installed again gets another uid, so this stays true. */
-    private val names = HashMap<Int, String>()
-
-    /** The package of [uid], the first of those that share it, or [SYSTEM] or [UNKNOWN]. */
-    private fun nameOf(uid: Int): String = names.getOrPut(uid) {
-        if (uid < 0) return@getOrPut UNKNOWN
-        if (uid % PER_USER < FIRST_APP) return@getOrPut SYSTEM
-        val pm = app.packageManager
-        // Refused for the apps of another user of this phone.
-        val all = runCatching { pm.getPackagesForUid(uid) }.getOrNull()?.sorted().orEmpty()
-        all.firstOrNull { it == DOWNLOADS || pm.getLaunchIntentForPackage(it) != null } ?: all.firstOrNull() ?: UNKNOWN
     }
 
     companion object {
@@ -85,14 +73,29 @@ class AppMeter(ctx: Context) {
         const val SYSTEM = "android"
         const val UNKNOWN = "?"
 
-        /** Android's download manager. It shares its uid with parts that never use the internet. */
-        private const val DOWNLOADS = "com.android.providers.downloads"
-
         private const val REPORT_NS = 5 * 60_000_000_000L
-        private const val FIRST_APP = 10_000
-        private const val PER_USER = 100_000
 
         /** Android 10 is the first that tells a VPN which app a connection belongs to. */
         val supported: Boolean get() = Build.VERSION.SDK_INT >= 29
+    }
+}
+
+/** uid → package. An app that is installed again gets another uid, so this stays true. */
+object AppNames {
+    /** Android's download manager. It shares its uid with parts that never use the internet. */
+    const val DOWNLOADS = "com.android.providers.downloads"
+    private const val FIRST_APP = 10_000
+    private const val PER_USER = 100_000
+
+    private val names = ConcurrentHashMap<Int, String>()
+
+    /** The package of [uid], the first of those that share it, or [AppMeter.SYSTEM] or [AppMeter.UNKNOWN]. */
+    fun of(ctx: Context, uid: Int): String = names.getOrPut(uid) {
+        if (uid < 0) return@getOrPut AppMeter.UNKNOWN
+        if (uid % PER_USER < FIRST_APP) return@getOrPut AppMeter.SYSTEM
+        val pm = ctx.packageManager
+        // Refused for the apps of another user of this phone.
+        val all = runCatching { pm.getPackagesForUid(uid) }.getOrNull()?.sorted().orEmpty()
+        all.firstOrNull { it == DOWNLOADS || pm.getLaunchIntentForPackage(it) != null } ?: all.firstOrNull() ?: AppMeter.UNKNOWN
     }
 }

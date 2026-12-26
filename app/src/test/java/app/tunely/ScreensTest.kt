@@ -40,7 +40,9 @@ import app.tunely.data.UsageHistory
 import app.tunely.data.Used
 import app.tunely.data.Vault
 import app.tunely.geo.GeoRules
+import app.tunely.service.DayUse
 import app.tunely.service.Phase
+import app.tunely.service.SpeedMeter
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.ui.MainActivity
@@ -179,6 +181,12 @@ class ScreensTest {
             TunnelHub.status.value.mapValues { (_, s) -> s.copy(sent = s.sent + i * i * 900L, received = s.received + i * 80_000L + (i % 9) * (i % 7) * 60_000L) },
             now = now - (59 - i) * 1000,
         )
+        val phone = (0..59).map { i -> Used(i * 2_600L, i * 90_000L + (i % 9) * (i % 7) * 60_000L) }
+        @Suppress("UNCHECKED_CAST")
+        (field(SpeedMeter, "_recent") as MutableStateFlow<List<Used>>).value = phone
+        @Suppress("UNCHECKED_CAST")
+        (field(SpeedMeter, "_reading") as MutableStateFlow<SpeedMeter.Reading>).value =
+            SpeedMeter.Reading(phone.last(), DayUse(now, mobile = Used(41_000_000, 812_000_000), wifi = Used(12_000_000, 390_000_000)))
         if (vpnState().value.up) {
             Usage.started(null)
             Usage.report(sums, now = now - 1_000)

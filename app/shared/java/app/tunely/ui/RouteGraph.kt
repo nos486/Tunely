@@ -1,10 +1,5 @@
 package app.tunely.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +13,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,14 +36,15 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.dp
 import app.tunely.service.Phase
 import app.tunely.service.TunnelStatus
+import kotlinx.coroutines.delay
 
 /** Where the lanes start; left of that are the device and the lines to them. */
 private val LINES = 82.dp
 private val DEVICE = 44.dp
 
 /**
- * The phone or the Mac, and a line from it to every way that its traffic takes. A line is whole while
- * traffic can take that way, with dots that run along it, and dashed while it can't.
+ * The phone or the Mac, and a line from it to every way that its traffic takes. Dots run along a line
+ * while something is sent or received there. It is whole but faint while nothing is, and dashed while nothing can be.
  */
 @Composable
 fun RouteGraph(
@@ -56,6 +54,8 @@ fun RouteGraph(
     on: Boolean,
     device: ImageVector,
     deviceName: String,
+    /** Bytes a second that take this way now. */
+    rate: (Lane) -> Long,
     /** Draws the dots. False while nobody sees the graph, which would be drawn all the time. */
     moves: Boolean = true,
     /** One way, in the look of the app. The line ends at the middle of its [Modifier]. */
@@ -66,16 +66,22 @@ fun RouteGraph(
     val accent = MaterialTheme.colorScheme.primary
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val hairline = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.07f else 0.09f)
-    val looks = lanes.map { it to lookOf(it, statuses, on, accent, dark) }
-    val run: State<Float>? = if (moves && looks.any { it.second.flows }) {
-        rememberInfiniteTransition(label = "flow").animateFloat(0f, 1f, infiniteRepeatable(tween(2_600, easing = LinearEasing)), label = "flow")
-    } else null
+    val looks = lanes.map { it to lookOf(it, statuses, on, accent, dark, rate(it)) }
+    val run = remember { mutableFloatStateOf(0f) }
+    // With pauses, not with every frame of the screen: at up to 120 a second, that would cost battery
+    // for dots that move this slowly.
+    if (moves && looks.any { it.second.busy }) LaunchedEffect(Unit) {
+        while (true) {
+            delay(STEP_MS)
+            run.floatValue = (run.floatValue + STEP_MS / ROUND_MS) % 1f
+        }
+    }
 
     Box(Modifier.fillMaxWidth()) {
         Canvas(Modifier.matchParentSize()) {
             val from = Offset(DEVICE.toPx(), size.height / 2)
             // The ones that stand out are drawn last, over the others where they leave together.
-            looks.sortedBy { it.second.flows }.forEach { (lane, look) ->
+            looks.sortedBy { (_, l) -> if (l.busy) 2 else if (l.flows) 1 else 0 }.forEach { (lane, look) ->
                 val y = middles[lane.key] ?: return@forEach
                 link(from, Offset(LINES.toPx(), y), look, run)
             }
@@ -93,23 +99,33 @@ fun RouteGraph(
     }
 }
 
-/** How a way looks: [flows] while traffic can take it, [closed] when it leads nowhere. */
-class LaneLook(val color: Color, val flows: Boolean, val closed: Boolean, val icon: ImageVector?)
+/** How a way looks: [flows] while traffic can take it, [closed] when it leads nowhere. [rate] is what takes it now, in bytes a second. */
+class LaneLook(val color: Color, val flows: Boolean, val closed: Boolean, val icon: ImageVector?, val rate: Long = 0) {
+    /** Not for the few bytes that only keep a connection open. */
+    val busy: Boolean get() = flows && rate >= BUSY
 
-private fun lookOf(lane: Lane, statuses: Map<String, TunnelStatus>, on: Boolean, accent: Color, dark: Boolean): LaneLook {
+    /** How strong its card stands out: the background, and the line around it. */
+    val strength: Pair<Float, Float> get() = if (busy || closed) 0.08f to 0.35f else if (flows) 0.05f to 0.2f else 0.03f to 0.15f
+}
+
+private const val BUSY = 1_024L
+private const val STEP_MS = 40L
+private const val ROUND_MS = 2_600f
+
+private fun lookOf(lane: Lane, statuses: Map<String, TunnelStatus>, on: Boolean, accent: Color, dark: Boolean, rate: Long): LaneLook {
     val up = statuses[lane.profile?.id]?.phase == Phase.CONNECTED
     return when (lane.kind) {
-        LaneKind.DIRECT -> LaneLook(Palette.good(dark), flows = lane.who != NOTHING, closed = false, TnIcons.Globe)
+        LaneKind.DIRECT -> LaneLook(Palette.good(dark), flows = lane.who != NOTHING, closed = false, TnIcons.Globe, rate)
         LaneKind.BLOCKED -> LaneLook(Palette.bad(dark), flows = false, closed = true, TnIcons.Close)
-        LaneKind.PROXY -> LaneLook(accent, flows = up, closed = false, null)
-        else -> LaneLook(accent, flows = on && up && lane.who != NOTHING, closed = false, null)
+        LaneKind.PROXY -> LaneLook(accent, flows = up, closed = false, null, rate)
+        else -> LaneLook(accent, flows = on && up && lane.who != NOTHING, closed = false, null, rate)
     }
 }
 
 private const val NOTHING = "Nothing now"
 private const val DOTS = 3
 
-private fun DrawScope.link(from: Offset, to: Offset, look: LaneLook, run: State<Float>?) {
+private fun DrawScope.link(from: Offset, to: Offset, look: LaneLook, run: State<Float>) {
     val bend = (to.x - from.x) * 0.6f
     val end = if (look.closed) to.copy(x = to.x - 10.dp.toPx()) else to
     val path = Path().apply {
@@ -127,11 +143,12 @@ private fun DrawScope.link(from: Offset, to: Offset, look: LaneLook, run: State<
         }
         return
     }
+    if (!look.busy) return drawPath(path, look.color.copy(alpha = 0.3f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
     drawPath(path, look.color.copy(alpha = 0.16f), style = Stroke(7.dp.toPx(), cap = StrokeCap.Round))
     drawPath(path, look.color.copy(alpha = 0.75f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
     val way = PathMeasure().apply { setPath(path, false) }
     repeat(DOTS) { i ->
-        val at = ((run?.value ?: 0f) + i / DOTS.toFloat()) % 1f
+        val at = (run.value + i / DOTS.toFloat()) % 1f
         drawCircle(look.color, 2.6.dp.toPx(), way.getPosition(at * way.length))
     }
 }

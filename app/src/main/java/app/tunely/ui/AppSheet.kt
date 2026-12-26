@@ -26,6 +26,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +47,6 @@ import app.tunely.data.AppRoutes
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
-import app.tunely.data.Usage
 import app.tunely.data.Used
 import app.tunely.data.Vault
 import app.tunely.service.ConnectionTests
@@ -54,6 +54,7 @@ import app.tunely.service.TestResult
 import app.tunely.ssh.formatBytes
 import app.tunely.vpn.AppMeter
 import app.tunely.vpn.AppRouter
+import app.tunely.vpn.PhoneUsage
 import app.tunely.vpn.VpnBridge
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -130,7 +131,9 @@ fun AppSheet(app: String, onDismiss: () -> Unit) {
 @Composable
 fun AppSheetContent(app: String) {
     val vault by Store.vault.collectAsState()
-    val history by Usage.history.collectAsState()
+    val history = usageHistory()
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { PhoneUsage.load(ctx, 7) }
     val today = LocalDate.now().toEpochDay()
     val daily = history.daily(7, today, app)
     var picked by remember(app) { mutableStateOf<Int?>(null) }
