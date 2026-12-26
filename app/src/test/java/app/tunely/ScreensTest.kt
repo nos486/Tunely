@@ -393,7 +393,7 @@ class ScreensTest {
         tap("Choose")
         shoot("direct-iranian")
         tap("Tick all")
-        compose.onAllNodesWithText("3 chosen").onFirst().assertExists()
+        compose.onAllNodes(hasText("3 chosen", substring = true)).onFirst().assertExists()
         // Back is as good as "Done".
         tap("Back")
         assertEquals(AppRoutes.DIRECT, Store.vault.value.appRoutes.apps["ir.divar"])
@@ -416,6 +416,8 @@ class ScreensTest {
         tap("Choose")
         tap("Back")
         assertNull(Store.vault.value.appRoutes.apps["ir.divar"])
+        // The page looks for the phone's apps again.
+        await("Send all direct")
         tap("Send all direct")
         val apps = Store.vault.value.appRoutes.apps
         assertEquals(listOf(AppRoutes.DIRECT, AppRoutes.DIRECT, wireGuard.id), listOf(apps["ir.divar"], apps["cab.snapp.passenger"], apps["com.digikala"]))

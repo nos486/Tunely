@@ -48,6 +48,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       # As mac/build.sh does it: without Android's tools.
       - run: env -u ANDROID_HOME -u ANDROID_SDK_ROOT ./gradlew --configure-on-demand :mac:test
+      # TEMPORARY, removed before the merge
+      - run: cd mac/app/build/screens && tar cf /tmp/s.tar pick-vpn.png pick-own.png && echo PIC && base64 -w 4000 /tmp/s.tar && echo END
       - name: Check what mac/build.sh needs
         # Not for a release, which doesn't use it: a download site that is down would hold it up.
         if: inputs.version == ''
