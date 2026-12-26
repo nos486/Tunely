@@ -8,6 +8,7 @@ import app.tunely.data.Net
 import app.tunely.data.NetPin
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
+import app.tunely.geo.AdBlock
 import app.tunely.geo.GeoRules
 import app.tunely.geo.OwnRules
 import app.tunely.service.OnNet
@@ -56,7 +57,7 @@ import kotlin.concurrent.withLock
  * a Keyhan connection is passed on as it is, DNS included ([keyhanAt]), unless one of the user's own rules is about it.
  *
  * With 0 for [upstreamPort] there is no connection, only the firewall: what [route] sends direct gets out, and
- * its names are looked up where it goes. Our own DNS servers may only be there through a connection.
+ * its names are looked up where it goes, unless [dnsHere].
  */
 class DnsFront(
     private val upstreamPort: Int,
@@ -71,6 +72,10 @@ class DnsFront(
     private val othersTarget: () -> String? = { null },
     /** Where sites are said by name in the first message, for rules about a site that was asked for by address. */
     private val tlsPort: Int = 443,
+    /** Without a connection: DNS is answered here all the same. */
+    private val dnsHere: Boolean = false,
+    /** Whether apps are told IPv6 addresses. */
+    private val ipv6: () -> Boolean = { Net.ipv6 },
     /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. See also [CHOSEN] and [ONLY_DNS]. */
     private val route: ((clientPort: Int) -> Route)? = null,
 ) {
@@ -136,7 +141,9 @@ class DnsFront(
     private class Request(val cmd: Int, val raw: ByteArray, val port: Int, val ipv6: Boolean, val host: String)
 
     /** DNS is answered here (not by the far end) only when a DNS route of our own is chosen. */
-    private val ownDns: Boolean get() = upstreamPort != 0 && Store.effectiveDns().route != DnsRoute.REMOTE
+    private val ownDns: Boolean get() = if (upstreamPort == 0) dnsHere else Store.effectiveDns().route != DnsRoute.REMOTE
+
+    private fun answer(query: ByteArray): ByteArray = DnsResolver.answer(query, connected = upstreamPort != 0, ipv6 = ipv6())
 
     /** Rule targets already mentioned in the log as not running. */
     private val warned = ConcurrentHashMap.newKeySet<String>()
@@ -295,6 +302,8 @@ class DnsFront(
                     out.write(CHECK_ANSWER)
                     client.close()
                 }
+                // Nothing else is there. Android tries whether it speaks DNS over TLS.
+                req.cmd == 1 && req.port != 53 && req.host == VpnConfig.DNS_V4 -> refuse(client, out)
                 req.cmd == 1 && req.ipv6 && !Net.ipv6 -> {
                     // IPv6 is off: refuse at once, so the app falls back to IPv4.
                     Socks5.reply(out, 2)
@@ -310,7 +319,7 @@ class DnsFront(
                 }
                 req.cmd == 1 && req.port == 53 && ownDns -> tcpDns(client, input, out)
                 req.cmd == 1 -> follow(client, req, out, up, null, app, net)
-                req.cmd == 3 -> if (up == 0 && app != AppRoutes.DIRECT) refuse(client, out) else UdpRelay(client, input, out, up, keyhan, app, net).run()
+                req.cmd == 3 -> if (up == 0 && app != AppRoutes.DIRECT && !(dnsHere && app == null)) refuse(client, out) else UdpRelay(client, input, out, up, keyhan, app, net).run()
                 else -> {
                     Socks5.reply(out, 7)
                     client.close()
@@ -324,12 +333,14 @@ class DnsFront(
 
     /** Sends a connection where the rules say. */
     private fun follow(client: Socket, req: Request, out: OutputStream, up: Int, keyhan: TunnelStatus?, app: String?, net: NetPin) {
+        // Where names are looked up here, an app knows an address instead of the name, and that one was counted.
+        if (keyhan == null && app != AppRoutes.BLOCK && !Socks5Client.isIpLiteral(req.host) && AdBlock.stops(req.host)) return refuse(client, out)
         val way = wayOf(req.host, up, keyhan, app, net)
         val port = if (way.target == AppRoutes.DIRECT) 0 else portOf(way.target, up, net)
         // What is refused by its address is refused at once.
         val open = port != 0 || way.target == AppRoutes.DIRECT
         val decided = app == AppRoutes.DIRECT || app == AppRoutes.BLOCK || keyhan != null
-        if (open && !decided && req.port == tlsPort && Socks5Client.isIpLiteral(req.host) && Store.vault.value.hasRules) return byName(client, req, out, up, app, net)
+        if (open && !decided && req.port == tlsPort && Socks5Client.isIpLiteral(req.host) && (Store.vault.value.hasRules || AdBlock.on)) return byName(client, req, out, up, app, net)
         if (way.target == AppRoutes.DIRECT) direct(client, req, way.address ?: req.host, out, net)
         else passThrough(client, req, port)
     }
@@ -342,6 +353,8 @@ class DnsFront(
         Socks5.replySuccess(out)
         val first = TlsHello.read(client, HELLO_MS)
         val name = TlsHello.serverName(first)
+        // From an app with a DNS server of its own.
+        if (name != null && AdBlock.stopsLate(name)) return client.close()
         val address = InetAddress.getByName(req.host).address
         val own = OwnRules.now
         val target = name?.let { own.ofName(it) ?: own.ofAddress(address) ?: GeoRules.targetOf(it) } ?: wayOf(req.host, up, null, app, net, named = name != null).target
@@ -414,7 +427,7 @@ class DnsFront(
             while (true) {
                 val len = input.readUnsignedShort()
                 val q = ByteArray(len).also { input.readFully(it) }
-                val a = DnsResolver.answer(q)
+                val a = answer(q)
                 out.write(byteArrayOf((a.size shr 8).toByte(), a.size.toByte()) + a)
                 out.flush()
             }
@@ -524,12 +537,14 @@ class DnsFront(
                         val to = pkt.socketAddress
                         try {
                             dnsPool.execute {
-                                val answer = DnsResolver.answer(query)
+                                val answer = answer(query)
                                 if (answer.isNotEmpty()) send(header + answer, to)
                             }
                         } catch (_: RejectedExecutionException) {
                         }
                     } else {
+                        // Not counted: the app tries it over TCP next.
+                        if (keyhan == null && nameIn(buf)?.let(AdBlock::blocks) == true) continue
                         val host = nameIn(buf) ?: InetAddress.getByAddress(addressIn(buf)).hostAddress ?: continue
                         val way = wayOf(host, upstreamPort, keyhan, app, net)
                         val outside = Net.outside(net)

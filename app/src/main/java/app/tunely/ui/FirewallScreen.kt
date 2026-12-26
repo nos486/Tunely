@@ -56,7 +56,7 @@ private fun firewallProblem(vault: Vault): String? {
     val vpn by VpnBridge.state.collectAsState()
     var late by remember { mutableStateOf(false) }
     val carried = vault.chain.lastOrNull()?.vpn == true
-    val missing = AppRouter.supported && vault.stays && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.keepVpn || vault.wall(Net.current) != null)
+    val missing = AppRouter.supported && vault.stays && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.keepVpn || vault.namesHere || vault.wall(Net.current) != null)
     LaunchedEffect(missing) {
         late = false
         // It takes a moment to start.
@@ -128,7 +128,7 @@ fun FirewallHint(vault: Vault) {
 
 /** Everything that holds without a VPN too: who has no internet, and who only on one kind of network. */
 @Composable
-fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit) {
+fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit, onAds: () -> Unit) {
     val vault by Store.vault.collectAsState()
     val routes = vault.appRoutes
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackTopBar("Firewall", onBack) }) { pad ->
@@ -152,6 +152,11 @@ fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit) {
             }
             Group("Wi-Fi only", "Never uses your mobile data. No internet without Wi-Fi.", routes.pinned.filterValues { it == NetPin.WIFI }.keys, onClick = { onPickApps(targetOf(NetPin.WIFI)) })
             Group("Mobile data only", "Goes over mobile data even while the phone is on Wi-Fi. No internet without it.", routes.pinned.filterValues { it == NetPin.MOBILE }.keys, onClick = { onPickApps(targetOf(NetPin.MOBILE)) })
+            Panel(onClick = onAds) {
+                ListRow("Ad blocker", adsSummary(vault), trailing = {
+                    Icon(TnIcons.ChevronDown, null, Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                })
+            }
             Panel {
                 ListRow(
                     "Keep Android's VPN up",

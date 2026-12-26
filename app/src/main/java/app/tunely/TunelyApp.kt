@@ -30,6 +30,7 @@ class TunelyApp : Application() {
         }
         Store.init()
         app.tunely.geo.GeoRules.init()
+        app.tunely.geo.AdBlock.init()
         Usage.init()
 
         // If the last run went down with a crash (often Keyhan's native library), surface what

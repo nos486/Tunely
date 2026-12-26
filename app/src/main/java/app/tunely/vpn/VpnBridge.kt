@@ -131,7 +131,10 @@ object VpnBridge {
     /** Android's VPN is to stay up, connection or not; see [app.tunely.data.Vault.keepVpn]. */
     fun keeps(): Boolean = guards() && Store.vault.value.keepVpn
 
-    private fun needed(): Boolean = keeps() || walled() != null
+    /** Names have to come to Tunely without a connection too; see [app.tunely.data.Vault.namesHere]. */
+    fun names(): Boolean = guards() && Store.vault.value.namesHere
+
+    private fun needed(): Boolean = keeps() || names() || walled() != null
 
     /**
      * Raises, changes or drops the VPN that is there without a connection. True while there is something for

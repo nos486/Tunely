@@ -291,6 +291,8 @@ data class Vault(
      * Tunely sends everything on directly, and on the way to one, nothing goes out.
      */
     val keepVpn: Boolean = false,
+    /** Android: the ad blocker, see [app.tunely.geo.AdBlock]. */
+    val ads: AdSettings = AdSettings(),
 ) {
     /**
      * Tunely is on: its firewall holds ([AppRoutes.blocked] and [AppRoutes.kept]), whether or not a
@@ -302,7 +304,10 @@ data class Vault(
     val guards: Boolean get() = on && appRoutes.guards
 
     /** Something has to be there while Tunely is on, without a connection too. */
-    val stays: Boolean get() = guards || on && keepVpn
+    val stays: Boolean get() = guards || on && keepVpn || namesHere
+
+    /** Names that apps look up have to come to Tunely while it is on, without a connection too. */
+    val namesHere: Boolean get() = on && (ads.on || dns.alone)
 
     /** See [AppRoutes.wall]. */
     fun wall(current: NetPin): Wall? = if (on) appRoutes.wall(current) else null
@@ -797,4 +802,23 @@ data class DnsSettings(
     val servers: List<String> = listOf("https://cloudflare-dns.com/dns-query", "tls://dns.google"),
     /** Keep answers for their TTL, so a name is asked once. */
     val cache: Boolean = true,
+    /**
+     * Android, and only in the global settings: [servers] are asked while no connection has the VPN too, then
+     * directly. Otherwise names are looked up as if Tunely weren't there, by the DNS server of the network.
+     */
+    val alone: Boolean = false,
+)
+
+/** How much the ad blocker's list holds: the more, the likelier it is that an app or a site misses something. */
+@Serializable
+enum class AdList { LIGHT, NORMAL, PRO }
+
+@Serializable
+data class AdSettings(
+    val on: Boolean = false,
+    val list: AdList = AdList.NORMAL,
+    /** Also a list for Persian sites and apps. */
+    val iran: Boolean = true,
+    /** Sites that are never blocked, with all names under them. */
+    val allowed: Set<String> = emptySet(),
 )

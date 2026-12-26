@@ -1,6 +1,9 @@
 package app.tunely
 
 import android.content.Context
+import android.net.DnsResolver
+import android.os.Build
+import android.os.CancellationSignal
 import app.tunely.data.Profile
 import app.tunely.data.SecretBox
 import app.tunely.keyhan.KeyhanLink
@@ -13,6 +16,7 @@ import app.tunely.vpn.VpnBridge
 import app.tunely.vpn.VpnUpstream
 import app.tunely.xray.XrayEngine
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.util.Optional
 import java.util.concurrent.ArrayBlockingQueue
@@ -54,7 +58,27 @@ class AndroidHost(private val ctx: Context) : Host {
     override fun vpnWait(profileId: String) = VpnBridge.detach(profileId)
     override fun vpnDown(profileId: String) = VpnBridge.release(profileId)
 
+    /** Tunely itself is never in its own VPN, so for it the default network is the real one. */
+    override fun systemDns(query: ByteArray): ByteArray? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val done = ArrayBlockingQueue<Result<ByteArray>>(1)
+        val cancel = CancellationSignal()
+        DnsResolver.getInstance().rawQuery(null, query, DnsResolver.FLAG_EMPTY, { it.run() }, cancel, object : DnsResolver.Callback<ByteArray> {
+            override fun onAnswer(answer: ByteArray, rcode: Int) {
+                done.offer(Result.success(answer))
+            }
+
+            override fun onError(error: DnsResolver.DnsException) {
+                done.offer(Result.failure(IOException("the network's DNS server: ${error.message}", error)))
+            }
+        })
+        val answer = done.poll(DNS_SECONDS, TimeUnit.SECONDS)
+        if (answer == null) cancel.cancel()
+        return (answer ?: throw IOException("the network's DNS server did not answer")).getOrThrow()
+    }
+
     private companion object {
         const val ANSWER_MINUTES = 5L
+        const val DNS_SECONDS = 10L
     }
 }

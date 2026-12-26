@@ -33,6 +33,7 @@ import app.tunely.data.NetPin
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.data.Used
+import app.tunely.geo.AdBlock
 import app.tunely.ssh.formatBytes
 import app.tunely.ui.MainActivity
 import app.tunely.vpn.AppRouter
@@ -137,6 +138,20 @@ class TunnelService : Service() {
         }
         scope.launch {
             Store.vault.map { it.on to it.keepVpn }.distinctUntilChanged().drop(1).collect { main.post { if (running && !stopIfIdle()) updateNotification() } }
+        }
+        scope.launch {
+            Store.vault.map { it.ads.on to it.dns.alone }.distinctUntilChanged().drop(1).collect {
+                main.post {
+                    if (!running || stopIfIdle()) return@post
+                    // Who answers DNS may change, which is settled when the engine starts.
+                    VpnBridge.reloadDns()
+                    updateNotification()
+                }
+            }
+        }
+        scope.launch {
+            // Another list to read or to download.
+            Store.vault.map { v -> v.ads.takeIf { it.on }?.let { it.list to it.iran } }.distinctUntilChanged().drop(1).collect { if (it != null) AdBlock.sync() }
         }
         scope.launch {
             // Apps or sites were given to other connections: start or stop those, then rebuild the VPN, which
@@ -417,15 +432,16 @@ class TunnelService : Service() {
         val up = active.count { statuses[it.id]?.phase == Phase.CONNECTED }
 
         val guard = Store.vault.value.takeIf { active.isEmpty() && AppRouter.supported && it.stays }?.appRoutes
+        val ads = AdBlock.on
 
         val title = when {
-            guard != null -> if (guard.guards) "Firewall is on" else "Tunely is on"
+            guard != null -> if (guard.guards) "Firewall is on" else if (ads) "Ad blocker is on" else "Tunely is on"
             active.isEmpty() -> "Tunely"
             active.size == 1 -> active[0].displayName
             else -> "Chain: $up of ${active.size} up"
         }
         val text = when {
-            guard != null -> listOf(guard.firewallSummary, "No connection").filter { it.isNotEmpty() }.joinToString(" · ")
+            guard != null -> listOf(guard.firewallSummary, if (ads && guard.guards) "Ad blocker on" else "", "No connection").filter { it.isNotEmpty() }.joinToString(" · ")
             active.isEmpty() -> "VPN not connected"
             active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
                 if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""

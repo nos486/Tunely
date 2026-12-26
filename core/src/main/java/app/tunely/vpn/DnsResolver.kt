@@ -1,11 +1,13 @@
 package app.tunely.vpn
 
+import app.tunely.Host
 import app.tunely.data.AppRoutes
 import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
 import app.tunely.data.LogBus
 import app.tunely.data.Net
 import app.tunely.data.Store
+import app.tunely.geo.AdBlock
 import app.tunely.geo.GeoRules
 import app.tunely.geo.OwnRules
 import app.tunely.service.TunnelHub
@@ -169,9 +171,15 @@ object DnsResolver {
 
     val cacheSize: Int get() = synchronized(cache) { cache.size }
 
-    /** Answers [query] (a DNS message). Never throws: a failure becomes a SERVFAIL answer. */
-    fun answer(query: ByteArray): ByteArray = try {
-        (fromPhone(query) ?: resolve(query, Store.effectiveDns(), useCache = true).first).also {
+    /**
+     * Answers [query] (a DNS message). Never throws: a failure becomes a SERVFAIL answer. [connected]: a
+     * connection has the VPN. Without [ipv6], apps are told no IPv6 addresses.
+     */
+    fun answer(query: ByteArray, connected: Boolean = true, ipv6: Boolean = Net.ipv6): ByteArray = try {
+        val name = DnsWire.questionName(query)
+        if (AdBlock.on && name == AdBlock.CANARY) DnsWire.reply(query, DnsWire.RCODE_NXDOMAIN)
+        else if (name != null && AdBlock.stops(name)) DnsWire.refusal(query)
+        else (if (connected) fromPhone(query) ?: resolve(query, Store.effectiveDns(), useCache = true, ipv6).first else alone(query, ipv6)).also {
             GeoRules.learn(query, it)
             OwnRules.learn(query, it)
         }
@@ -182,6 +190,13 @@ object DnsResolver {
             LogBus.w(null, "DNS: ${e.message ?: e.javaClass.simpleName}")
         }
         DnsWire.servfail(query)
+    }
+
+    /** The answer while no connection has the VPN: from the user's servers if they want that, else as if Tunely weren't there. */
+    private fun alone(query: ByteArray, ipv6: Boolean): ByteArray {
+        val dns = Store.vault.value.dns
+        if (dns.alone) return fromPhone(query) ?: resolve(query, dns.copy(route = DnsRoute.DIRECT), useCache = true, ipv6).first
+        return DnsWire.withId(Host.current.systemDns(query) ?: throw IOException("this system can't be asked"), DnsWire.id(query))
     }
 
     /**
@@ -206,11 +221,12 @@ object DnsResolver {
      * Asks the servers in [settings] in order until one answers. Returns the answer and the server
      * that gave it ("cache" when it came from the cache). Throws if none answered.
      */
-    fun resolve(query: ByteArray, settings: DnsSettings, useCache: Boolean): Pair<ByteArray, String> {
+    fun resolve(query: ByteArray, settings: DnsSettings, useCache: Boolean, ipv6: Boolean = Net.ipv6): Pair<ByteArray, String> {
         val id = DnsWire.id(query)
         // IPv6 off: no IPv6 addresses, so apps use IPv4 right away.
-        if (!Net.ipv6 && DnsWire.questionType(query) == DnsWire.TYPE_AAAA) return DnsWire.reply(query, DnsWire.RCODE_OK) to "IPv6 off"
-        val key = DnsWire.questionKey(query)
+        if (!ipv6 && DnsWire.questionType(query) == DnsWire.TYPE_AAAA) return DnsWire.reply(query, DnsWire.RCODE_OK) to "IPv6 off"
+        // What one way says need not be true on another: some networks make answers up.
+        val key = DnsWire.questionKey(query)?.let { "${settings.route} $it" }
         if (useCache && settings.cache && key != null) {
             val hit = synchronized(cache) { cache[key] }
             if (hit != null && hit.expiresAt > System.currentTimeMillis()) return DnsWire.withId(hit.answer, id) to "cache"

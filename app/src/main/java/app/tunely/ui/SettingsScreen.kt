@@ -67,7 +67,7 @@ sudo systemctl restart ssh
 sudo ufw allow 8080/tcp   # if the port must be public"""
 
 @Composable
-fun SettingsScreen(onDns: () -> Unit, onLogs: () -> Unit, onKeyhan: () -> Unit) {
+fun SettingsScreen(onDns: () -> Unit, onAds: () -> Unit, onLogs: () -> Unit, onKeyhan: () -> Unit) {
     val ctx = LocalContext.current
     val theme by Store.theme.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
@@ -113,6 +113,7 @@ fun SettingsScreen(onDns: () -> Unit, onLogs: () -> Unit, onKeyhan: () -> Unit) 
             Rows(
                 listOf<@Composable () -> Unit>(
                     { LinkRow(TnIcons.Globe, "DNS server", dnsSummary(dns.dns), onDns) },
+                    { LinkRow(TnIcons.Shield, "Ad blocker", adsSummary(dns), onAds) },
                     { LinkRow(TnIcons.Logs, "Logs", "What each connection did, and why it failed", onLogs) },
                 ),
             )

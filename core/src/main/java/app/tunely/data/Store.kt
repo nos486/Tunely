@@ -319,6 +319,11 @@ object Store {
         save(v.copy(dns = dns))
     }
 
+    @Synchronized
+    fun setAds(ads: AdSettings) {
+        save(_vault.value.copy(ads = ads))
+    }
+
     /**
      * The DNS settings for the VPN right now: those of the connection that holds the VPN (the top of
      * the chain, when it runs as VPN) if it has its own, else the global ones.

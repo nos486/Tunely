@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import app.tunely.data.DnsRoute
 import app.tunely.data.DnsSettings
 import app.tunely.data.Store
+import app.tunely.vpn.AppRouter
 import app.tunely.vpn.DnsResolver
 import app.tunely.vpn.DnsUpstream
 import app.tunely.vpn.DnsWire
@@ -80,16 +81,20 @@ class DnsDraft(initial: DnsSettings) {
     var route by mutableStateOf(initial.route)
     var serversText by mutableStateOf(initial.servers.joinToString("\n"))
     var cache by mutableStateOf(initial.cache)
+    var alone by mutableStateOf(initial.alone)
+
+    /** The servers are asked in some case. */
+    val usesServers: Boolean get() = route != DnsRoute.REMOTE || alone
 
     val lines: List<String> get() = serversText.lines().map { it.trim() }.filter { it.isNotEmpty() }
     val bad: List<String> get() = lines.filter { DnsUpstream.parse(it) == null }
 
-    fun value() = DnsSettings(route = route, servers = lines, cache = cache)
+    fun value() = DnsSettings(route = route, servers = lines, cache = cache, alone = alone)
 
     /** Why these settings can't be saved, or null. */
     fun problem(): String? = when {
         bad.isNotEmpty() -> "Can't read: ${bad.joinToString(", ")}"
-        route != DnsRoute.REMOTE && lines.isEmpty() -> "Add at least one DNS server, or pick the far end of the chain"
+        usesServers && lines.isEmpty() -> "Add at least one DNS server, or don't use your own"
         else -> null
     }
 }
@@ -142,15 +147,15 @@ fun DnsScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
-            DnsEditor(draft)
+            DnsEditor(draft, global = true)
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
-/** Route, servers, cache and a lookup test for [draft]. */
+/** Route, servers, cache and a lookup test for [draft]. [global]: also what holds without a connection. */
 @Composable
-fun DnsEditor(draft: DnsDraft) {
+fun DnsEditor(draft: DnsDraft, global: Boolean = false) {
     val scope = rememberCoroutineScope()
     var testName by remember { mutableStateOf("google.com") }
     var testing by remember { mutableStateOf(false) }
@@ -159,7 +164,7 @@ fun DnsEditor(draft: DnsDraft) {
     val lines = draft.lines
     val bad = draft.bad
 
-    SectionCard("Which way DNS goes") {
+    SectionCard(if (global) "With a VPN connection" else "Which way DNS goes") {
         routeOptions.forEach { o ->
             val on = o.route == draft.route
             Panel(
@@ -182,7 +187,17 @@ fun DnsEditor(draft: DnsDraft) {
         }
     }
 
-    if (draft.route == DnsRoute.REMOTE) return
+    if (global && AppRouter.supported) SectionCard("Without a VPN connection") {
+        SwitchRow(
+            "Use my DNS servers too",
+            if (draft.alone) "Your DNS servers below are asked directly for as long as Tunely is on. If none of them can be reached, sites don't open."
+            else "Off: names are looked up by the DNS server of the Wi-Fi or mobile network, as if Tunely weren't there.",
+            draft.alone,
+        ) { draft.alone = it }
+        if (draft.alone) PrivateDnsNote()
+    }
+
+    if (!draft.usesServers) return
 
     SectionCard("DNS servers") {
         Field(
@@ -288,7 +303,9 @@ private fun globalSummary(): String = when (Store.vault.value.dns.route) {
 private fun runDnsTest(name: String, settings: DnsSettings): Pair<Boolean, String> = try {
     val query = DnsWire.query(name, DnsWire.TYPE_A, (Math.random() * 65535).toInt())
     val start = System.currentTimeMillis()
-    val (answer, server) = DnsResolver.resolve(query, settings, useCache = false)
+    // Without a connection there is no other way than directly.
+    val way = if (Store.chain.isEmpty()) settings.copy(route = DnsRoute.DIRECT) else settings
+    val (answer, server) = DnsResolver.resolve(query, way, useCache = false)
     val ms = System.currentTimeMillis() - start
     val ips = DnsWire.addresses(answer)
     when (DnsWire.rcode(answer)) {
