@@ -33,8 +33,8 @@ class TunelyApp : Application() {
 
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_TUNNELS, "Running tunnels", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while Tunely keeps tunnels up"
+            NotificationChannel(CHANNEL_TUNNELS, "Connection and internet speed", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shown while Tunely keeps connections up or shows the internet speed"
                 setShowBadge(false)
             }
         )

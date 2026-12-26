@@ -21,11 +21,14 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import app.tunely.Attention
 import app.tunely.R
 import app.tunely.TunelyApp
 import app.tunely.data.LogBus
 import app.tunely.data.Store
+import app.tunely.data.Used
+import app.tunely.ssh.formatBytes
 import app.tunely.ui.MainActivity
 import app.tunely.vpn.AppRouter
 import app.tunely.vpn.VpnBridge
@@ -34,6 +37,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -54,6 +60,8 @@ class TunnelService : Service() {
         const val ACTION_RESTART = "app.tunely.RESTART"
         /** Keeps blocked apps without internet, or stops doing so, as the settings say; see [VpnBridge.syncWall]. */
         const val ACTION_WALL = "app.tunely.WALL"
+        /** Shows the internet speed, or stops doing so, as the settings say; see [SpeedMeter]. */
+        const val ACTION_METER = "app.tunely.METER"
         const val EXTRA_ID = "id"
         /** ACTION_WALL: the user asked for it just now. */
         const val EXTRA_ASKED = "asked"
@@ -95,6 +103,7 @@ class TunnelService : Service() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        if (SpeedMeter.on.value) SpeedMeter.start(this)
         goForeground()
         registerNetwork()
         watchScreen()
@@ -105,6 +114,15 @@ class TunnelService : Service() {
         }
         scope.launch {
             VpnBridge.state.collect { updateNotification() }
+        }
+        scope.launch {
+            combine(SpeedMeter.on, screenOn) { on, screen -> on && screen }.distinctUntilChanged()
+                .collectLatest { if (it) SpeedMeter.watch() }
+        }
+        scope.launch {
+            // Only when another number is to be seen.
+            SpeedMeter.reading.map { r -> listOf(r.speed.up, r.speed.down, r.speed.total).map(::speedText) + used(r.today.mobile) + used(r.today.wifi) }
+                .distinctUntilChanged().drop(1).collect { updateNotification() }
         }
         scope.launch {
             VpnBridge.state.map { it.takenAway }.distinctUntilChanged().drop(1).collect { main.post { stopIfIdle() } }
@@ -125,6 +143,7 @@ class TunnelService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        running = true
         goForeground()
         val id = intent?.getStringExtra(EXTRA_ID)
         when (intent?.action) {
@@ -156,6 +175,7 @@ class TunnelService : Service() {
                 LogBus.i(null, "All connections stopped")
             }
             ACTION_WALL -> VpnBridge.retryWall()
+            ACTION_METER -> if (SpeedMeter.on.value) SpeedMeter.start(this) else SpeedMeter.stop(this)
             // Each goes through the one below it, so all of them start again. Those for single apps go on.
             ACTION_RESTART -> runners.keys.filter { it !in extras }.forEach { rid ->
                 runners.remove(rid)?.stop()
@@ -170,10 +190,17 @@ class TunnelService : Service() {
         return START_STICKY
     }
 
-    /** Stops the service if no connection runs and no app has to be kept without internet. */
+    /** Stops the service if no connection runs, no app has to be kept without internet and the speed isn't shown. */
     private fun stopIfIdle(asked: Boolean = false): Boolean {
         val walled = VpnBridge.syncWall(this, asked)
         if (runners.isNotEmpty() || walled) return false
+        if (SpeedMeter.wanted(this)) {
+            updateNotification()
+            return false
+        }
+        // Until Android destroys the service, a late update would put the notification back, to stay
+        // there with nothing behind it.
+        running = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
         return true
@@ -187,6 +214,7 @@ class TunnelService : Service() {
         runners.values.forEach { it.stop() }
         runners.clear()
         scope.cancel()
+        SpeedMeter.stop(this)
         super.onDestroy()
     }
 
@@ -273,9 +301,12 @@ class TunnelService : Service() {
         runCatching { cm.registerDefaultNetworkCallback(cb); netCallback = cb }
     }
 
+    private val screenOn = MutableStateFlow(true)
+
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             Attention.screenOn = intent.action == Intent.ACTION_SCREEN_ON
+            screenOn.value = Attention.screenOn
         }
     }
 
@@ -284,6 +315,7 @@ class TunnelService : Service() {
         val both = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
         ContextCompat.registerReceiver(this, screen, both, ContextCompat.RECEIVER_NOT_EXPORTED)
         Attention.screenOn = getSystemService(PowerManager::class.java).isInteractive
+        screenOn.value = Attention.screenOn
     }
 
     private fun goForeground() {
@@ -291,10 +323,14 @@ class TunnelService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
     }
 
+    /** On the main thread, where the service also ends: see [stopIfIdle]. */
     private fun updateNotification() {
-        if (!running) return
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+        main.post {
+            if (running) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+        }
     }
+
+    private fun used(u: Used) = "↓ ${formatBytes(u.down)}  ↑ ${formatBytes(u.up)}"
 
     private fun buildNotification(): Notification {
         val statuses = TunnelHub.status.value
@@ -311,7 +347,7 @@ class TunnelService : Service() {
         }
         val text = when {
             walled != null -> if (walled.allBut) "Not connected. All other apps stay blocked" else "Not connected. All other apps use the internet as usual"
-            active.isEmpty() -> "Starting…"
+            active.isEmpty() -> "Not connected"
             active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
                 if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""
             else -> active.joinToString(" → ") { "${it.displayName} (${short(statuses[it.id])})" }
@@ -338,7 +374,20 @@ class TunnelService : Service() {
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (walled == null) b.addAction(0, "Stop all", stopAll)
+        if (active.isNotEmpty()) b.addAction(0, "Stop all", stopAll)
+
+        if (SpeedMeter.on.value) {
+            val (speed, today) = SpeedMeter.reading.value
+            val total = "Today ${used(today.all)}"
+            val state = if (active.isEmpty() && walled == null) text else "$title: $text"
+            b.setSmallIcon(IconCompat.createWithBitmap(SpeedMeter.icon(this, speed.total)))
+                .setContentTitle("↓ ${speedText(speed.down)}   ↑ ${speedText(speed.up)}")
+                .setContentText(total)
+                .setSubText(if (active.isEmpty()) "Not connected" else if (active.size == 1) "$title (${short(statuses[active[0].id])})" else title)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(
+                    "$total\nMobile data ${used(today.mobile)}\nWi-Fi ${used(today.wifi)}\n$state",
+                ))
+        }
 
         if (active.size == 1) {
             val reconnect = PendingIntent.getService(

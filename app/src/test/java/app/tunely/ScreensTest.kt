@@ -368,7 +368,7 @@ class ScreensTest {
         compose.onAllNodes(isToggleable()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         settle()
         assertEquals(setOf("com.weather", "com.game"), Store.vault.value.appRoutes.walled)
-        val started = generateSequence { shadowOf(ctx as Application).nextStartedService }.map { it.action }.toList()
+        val started = generateSequence { shadowOf(ctx as Application).nextStartedService }.map { it.action }.filter { it != TunnelService.ACTION_METER }.toList()
         assertEquals(listOf(TunnelService.ACTION_WALL), started)
         tap("Weather")
         tap("Save")
