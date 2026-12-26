@@ -78,6 +78,14 @@ object TnIcons {
         }
     }
 
+    /** The firewall. */
+    val Shield by lazy {
+        icon("shield") {
+            moveTo(12f, 3.5f); lineTo(19f, 6f); lineTo(19f, 11.5f); curveTo(19f, 16f, 16f, 19f, 12f, 20.5f)
+            curveTo(8f, 19f, 5f, 16f, 5f, 11.5f); lineTo(5f, 6f); close()
+        }
+    }
+
     /** Power, for stopping. */
     val Power by lazy {
         icon("power") {

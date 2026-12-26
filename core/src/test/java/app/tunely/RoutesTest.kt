@@ -3,11 +3,14 @@ package app.tunely
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
 import app.tunely.data.Kind
+import app.tunely.data.NetPin
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
 import app.tunely.data.Vault
+import app.tunely.data.Wall
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,11 +50,15 @@ class RoutesTest {
     }
 
     @Test
-    fun blockedAppsAreKeptBlockedOnlyWhenAsked() {
+    fun blockedAppsStayBlockedWhileTunelyIsOn() {
         val r = AppRoutes(mapOf("game" to AppRoutes.BLOCK, "bank" to AppRoutes.DIRECT, AppRoutes.ANDROID_AUTO to AppRoutes.BLOCK))
-        assertEquals(emptySet<String>(), r.walled)
-        assertEquals(setOf("game"), r.copy(keepBlocked = true).walled)
-        assertEquals(emptySet<String>(), AppRoutes(mapOf("bank" to AppRoutes.DIRECT), keepBlocked = true).walled)
+        assertEquals(setOf("game"), r.blocked)
+        assertNull(Vault(appRoutes = r).wall(NetPin.WIFI))
+        assertEquals(Wall(setOf("game"), allBut = false), Vault(appRoutes = r, power = true).wall(NetPin.WIFI))
+        // Kept blocked before there was a switch: that is on, until it is turned off.
+        assertTrue(Vault(appRoutes = r.copy(keepBlocked = true)).guards)
+        assertFalse(Vault(appRoutes = r.copy(keepBlocked = true), power = false).guards)
+        assertFalse(Vault(appRoutes = AppRoutes(mapOf("bank" to AppRoutes.DIRECT)), power = true).guards)
     }
 
     @Test

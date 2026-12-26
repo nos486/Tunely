@@ -74,6 +74,21 @@ class AppRouter(ctx: Context) {
         return if (net == NetPin.ANY) DnsFront.Route(portFor(pkg, target ?: return DnsFront.Route(default), default)) else pinned(pkg, target, net, default)
     }
 
+    /**
+     * The way of a connection while only the firewall is on ([AppRoutes.wall]): over the one network its app may
+     * use, or nowhere. Android itself, which looks up names for the apps, goes on as usual.
+     */
+    @RequiresApi(29)
+    fun guardedRoute(clientPort: Int): DnsFront.Route {
+        val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return DnsFront.Route(DnsFront.BLOCKED)
+        val uid = runCatching { cm.getConnectionOwnerUid(flow.protocol, flow.app, flow.target) }.getOrDefault(-1)
+        if (uid >= 0 && uid % PER_USER < FIRST_APP) return DnsFront.Route(0, app = AppRoutes.DIRECT)
+        val pkg = uids().targets[uid]?.pkg ?: return DnsFront.Route(DnsFront.BLOCKED)
+        val net = Store.vault.value.appRoutes.kept[pkg] ?: return DnsFront.Route(DnsFront.BLOCKED)
+        if (logged.add("$pkg>$net")) LogBus.i(null, "$pkg goes direct, over ${PinnedNetworks.label(net)} only")
+        return DnsFront.Route(0, net, AppRoutes.DIRECT)
+    }
+
     private fun portFor(pkg: String, target: String, default: Int): Int {
         if (target == AppRoutes.BLOCK) {
             if (logged.add("$pkg>$target")) LogBus.i(null, "$pkg has no internet: you blocked it")

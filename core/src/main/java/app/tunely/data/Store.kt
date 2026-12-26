@@ -110,6 +110,7 @@ object Store {
             chain = chain,
             // The session to bring back with the start button: the chain as last built.
             lastChain = chain,
+            power = true,
             profiles = v.profiles.map { if (it.id == id) it.copy(active = true, vpn = vpn) else it },
         ))
         return true
@@ -175,15 +176,23 @@ object Store {
             if (profile(id)?.active == true) setActive(id, false)
             return emptyList()
         }
-        save(v.without(id).copy(profiles = v.profiles.map { if (it.id in removed) it.copy(active = false) else it }))
+        save(v.without(id).copy(power = v.on, profiles = v.profiles.map { if (it.id in removed) it.copy(active = false) else it }))
         return removed
     }
 
-    /** Stops everything; remembers the chain for the Quick Settings tile. */
+    /** Turns Tunely on, for its firewall, or off, with every connection; see [Vault.on]. */
+    @Synchronized
+    fun setPower(on: Boolean) {
+        if (!on) clearChain()
+        save(_vault.value.copy(power = on))
+    }
+
+    /** Stops every connection; remembers the chain for the Quick Settings tile. The firewall stays on. */
     @Synchronized
     fun clearChain() {
         val v = _vault.value
         save(v.copy(
+            power = if (v.chain.isEmpty()) v.power else v.on,
             chain = emptyList(),
             proxies = emptyList(),
             lastChain = if (v.running.isEmpty()) v.lastChain else v.chain,
@@ -206,7 +215,7 @@ object Store {
             if (e.vpn) break
         }
         val ids = ok.map { it.id }.toSet()
-        save(v.copy(chain = ok, profiles = v.profiles.map { it.copy(active = it.id in ids) }))
+        save(v.copy(chain = ok, power = if (ok.isEmpty()) v.power else true, profiles = v.profiles.map { it.copy(active = it.id in ids) }))
     }
 
     /** What "Connect" starts from now on; see [Vault.plan]. */
@@ -224,8 +233,8 @@ object Store {
         save(v.copy(profiles = v.profiles.sortedBy { place[it.id] ?: ids.size }))
     }
 
-    /** After a reboot: the chain from the bottom, up to the first connection without "Start on boot". */
-    fun bootChain(): List<ChainEntry> = (chain.ifEmpty { _vault.value.lastChain })
+    /** After a reboot: the chain from the bottom, up to the first connection without "Start on boot". Nothing if Tunely was turned off. */
+    fun bootChain(): List<ChainEntry> = (if (_vault.value.power == false) emptyList() else chain.ifEmpty { _vault.value.lastChain })
         .takeWhile { e -> profile(e.id)?.autoStart == true }
 
     /** The chain to bring back from the tile: the last one used, or the first connection as proxy. */
@@ -373,11 +382,25 @@ object Store {
         save(v.copy(appRoutes = v.appRoutes.withNet(app, net)))
     }
 
+    /** Makes [pkgs] the apps that may only use [net]; its other apps may use any. */
+    @Synchronized
+    fun setNets(net: NetPin, pkgs: Collection<String>) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.copy(nets = v.appRoutes.nets.filterValues { it != net } + pkgs.associateWith { net })))
+    }
+
     /** What apps without a choice do: [SiteRules.VPN], [AppRoutes.DIRECT] or [AppRoutes.BLOCK]. */
     @Synchronized
     fun setOthers(way: String) {
         val v = _vault.value
         save(v.copy(appRoutes = v.appRoutes.withOthers(way)))
+    }
+
+    /** Whether apps without a choice are blocked. What they do otherwise stays as it was. */
+    @Synchronized
+    fun setOthersBlocked(on: Boolean) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.copy(othersBlocked = on)))
     }
 
     // ---- Routing profiles ----
@@ -402,13 +425,6 @@ object Store {
     @Synchronized
     fun deleteRoutes(id: String) {
         save(_vault.value.withoutRoutes(id))
-    }
-
-    /** Whether blocked apps stay without internet when nothing is connected; see [AppRoutes.wall]. */
-    @Synchronized
-    fun setKeepBlocked(on: Boolean) {
-        val v = _vault.value
-        save(v.copy(appRoutes = v.appRoutes.copy(keepBlocked = on)))
     }
 
     // ---- Keyhan ----

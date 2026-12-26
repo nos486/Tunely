@@ -2,6 +2,8 @@ package app.tunely
 
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
+import app.tunely.data.DnsRoute
+import app.tunely.data.DnsSettings
 import app.tunely.data.Kind
 import app.tunely.data.Net
 import app.tunely.data.NetCopy
@@ -10,6 +12,7 @@ import app.tunely.data.Profile
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Vault
+import app.tunely.data.Wall
 import app.tunely.service.OnNet
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
@@ -104,6 +107,65 @@ class NetPinTest {
         setVault(vault(AppRoutes(), a.copy(net = NetPin.WIFI)))
         assertEquals(1001, OnNet.portOf("a", NetPin.WIFI))
         assertEquals(0, OnNet.portOf("a", NetPin.MOBILE))
+    }
+
+    @Test
+    fun withoutAVpnTheFirewallOnlyTakesInWhoIsOnTheWrongNetwork() {
+        val r = AppRoutes(mapOf("game" to AppRoutes.BLOCK)).withNet("tube", NetPin.WIFI).withNet("chat", NetPin.MOBILE).withNet("game", NetPin.WIFI)
+        assertEquals(Wall(setOf("game", "chat"), allBut = false, mobile = setOf("chat")), r.wall(NetPin.WIFI))
+        assertEquals(Wall(setOf("game", "tube"), allBut = false), r.wall(NetPin.MOBILE))
+        val only = r.assign(AppRoutes.DIRECT, listOf("tube", "mail")).copy(othersBlocked = true)
+        assertEquals(Wall(setOf("tube", "mail", AppRoutes.ANDROID_AUTO), allBut = true), only.wall(NetPin.WIFI))
+        assertEquals(Wall(setOf("mail", AppRoutes.ANDROID_AUTO), allBut = true), only.wall(NetPin.MOBILE))
+        // Nothing to do on this network, but somebody has to notice when it changes.
+        val wifi = AppRoutes().withNet("tube", NetPin.WIFI)
+        assertEquals(null, wifi.wall(NetPin.WIFI))
+        assertTrue(wifi.guards)
+        assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data", r.firewallSummary)
+    }
+
+    @Test
+    fun theFirewallSendsAnAppOverItsNetworkWithoutAConnection() {
+        val mobile = says("mobile")
+        // Our own DNS servers would be asked through a connection, and there is none.
+        setVault(Vault(dns = DnsSettings(DnsRoute.TUNNEL)))
+        Net.pinned = { if (it == NetPin.MOBILE) mobile.localPort else -1 }
+        var way = DnsFront.Route(0, NetPin.MOBILE, AppRoutes.DIRECT)
+        val front = DnsFront(0) { way }.start()
+        try {
+            assertEquals("mobile", ask(front.port, "7.7.7.7"))
+            assertEquals("mobile", ask(front.port, "7.7.7.7", port = 53))
+            way = DnsFront.Route(DnsFront.BLOCKED)
+            assertEquals("refused", ask(front.port, "7.7.7.7"))
+            way = DnsFront.Route(0, NetPin.WIFI, AppRoutes.DIRECT)
+            assertEquals("refused", ask(front.port, "7.7.7.7"))
+        } finally {
+            front.close(); mobile.close()
+        }
+        val exit = Exit()
+        val proxy = NetProxy(exit).start()
+        val echo = DatagramSocket(0, loopback)
+        thread(isDaemon = true) {
+            runCatching {
+                val p = DatagramPacket(ByteArray(2_000), 2_000)
+                echo.receive(p)
+                echo.send(DatagramPacket("got it".toByteArray(), 6, p.socketAddress))
+            }
+        }
+        Net.pinned = { proxy.port }
+        way = DnsFront.Route(0, NetPin.MOBILE, AppRoutes.DIRECT)
+        val udp = DnsFront(0) { way }.start()
+        try {
+            Dialer(udp.port).udp("here.example", echo.localPort, 5_000).use { d ->
+                d.timeoutMs = 5_000
+                d.send(ByteArray(d.headroom) + "hi".toByteArray(), d.headroom, 2)
+                val buf = ByteArray(2_000)
+                val at = d.receive(buf)!!
+                assertEquals("got it", String(buf, at.first, at.last - at.first + 1))
+            }
+        } finally {
+            udp.close(); proxy.close(); echo.close()
+        }
     }
 
     @Test

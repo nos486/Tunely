@@ -3,6 +3,7 @@ package app.tunely
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
 import app.tunely.data.Kind
+import app.tunely.data.NetPin
 import app.tunely.data.OwnRule
 import app.tunely.data.Profile
 import app.tunely.data.RouteProfile
@@ -95,10 +96,10 @@ class RouteProfilesTest {
         assertFalse(r.onlyListed)
         assertEquals(setOf("bank", AppRoutes.ANDROID_AUTO), r.outside(localDirect = true))
         assertEquals(listOf("a"), v.appConnections())
-        assertNull(r.wall)
-        assertEquals(Wall(setOf("mail", "tube", "bank", AppRoutes.ANDROID_AUTO), allBut = true), r.copy(keepBlocked = true).wall)
-        assertEquals(Wall(setOf("game"), allBut = false), r.withOthers(SiteRules.VPN).copy(keepBlocked = true).wall)
-        assertNull(AppRoutes(keepBlocked = true).wall)
+        assertNull(Vault(appRoutes = r).wall(NetPin.WIFI))
+        assertEquals(Wall(setOf("mail", "tube", "bank", AppRoutes.ANDROID_AUTO), allBut = true), r.wall(NetPin.WIFI))
+        assertEquals(Wall(setOf("game"), allBut = false), r.withOthers(SiteRules.VPN).wall(NetPin.WIFI))
+        assertNull(AppRoutes().wall(NetPin.WIFI))
     }
 
     @Test
