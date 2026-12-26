@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -234,7 +235,7 @@ private fun <T> LazyListScope.rows(rows: List<T>, id: (T) -> Any, row: @Composab
 }
 
 @Composable
-private fun RowFrame(modifier: Modifier, label: String, onClick: () -> Unit, content: @Composable () -> Unit) = Row(
+private fun RowFrame(modifier: Modifier, label: String, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) = Row(
     modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = label, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) { content() }
