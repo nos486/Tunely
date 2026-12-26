@@ -166,7 +166,7 @@ class Tunnels(private val host: MacHost) {
             val p = Store.profile(id) ?: continue
             val via = vault.pathOf(id).dropLast(1).lastOrNull()?.let(Store::profile)
             val vpn = vault.chain.any { it.id == id && it.vpn }
-            runners.getOrPut(id) { TunnelRunner(id, scope, portOf(p), via?.let(::portOf) ?: 0, vpn, via?.displayName, via?.isSsh == true, ::onGaveUp) }.start()
+            runners.getOrPut(id) { TunnelRunner(id, scope, portOf(p), via?.let(::portOf) ?: 0, vpn, via?.displayName, via?.isSsh == true, onGiveUp = ::onGaveUp) }.start()
         }
         for (id in forRules - gaveUp) {
             val p = Store.profile(id) ?: continue
