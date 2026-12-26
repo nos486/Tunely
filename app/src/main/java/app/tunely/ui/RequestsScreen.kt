@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,12 +53,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import app.tunely.data.AppRoutes
-import app.tunely.data.Denial
+import app.tunely.data.Filter
+import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Vault
 import app.tunely.ssh.formatBytes
 import app.tunely.vpn.AppRouter
 import app.tunely.vpn.Destination
+import app.tunely.vpn.DnsResolver
 import app.tunely.vpn.Dump
 import app.tunely.vpn.Request
 import app.tunely.vpn.RequestCount
@@ -74,15 +77,23 @@ import kotlinx.coroutines.withContext
 private const val PCAP = "application/vnd.tcpdump.pcap"
 
 /** What the page shows, as it was a moment ago. */
-private class Seen(val list: List<Request>, val places: List<Destination>, val today: RequestCount, val week: RequestCount, val dump: Dump?, val packets: Int, val bytes: Long)
+private class Seen(val app: String?, val list: List<Request>, val places: List<Destination>, val today: RequestCount, val week: RequestCount, val dump: Dump?, val packets: Int, val bytes: Long)
 
-private fun look(app: String?): Seen {
+private fun look(ctx: Context, app: String?): Seen {
     val list = Requests.list(app)
+    // To find them by name.
+    if (app == null) list.mapTo(HashSet()) { it.app }.forEach { nameOf(ctx, it) }
     val dump = Requests.dump
-    return Seen(list, Requests.destinations(list), Requests.count(1, app), Requests.count(7, app), dump, dump?.packets ?: 0, dump?.bytes ?: 0)
+    return Seen(app, list, Requests.destinations(list), Requests.count(1, app), Requests.count(7, app), dump, dump?.packets ?: 0, dump?.bytes ?: 0)
 }
 
-private enum class Part(val title: String) { APPS("Apps"), PLACES("Places"), LIST("Requests"), BLOCKED("Blocked") }
+private enum class Part(val title: String) { LIST("Requests"), PLACES("Places"), APPS("Apps"), FILTERS("Filters"), FILE("File") }
+
+/** Which requests are shown, by what became of them. */
+private enum class Show(val title: String, val fits: (Request) -> Boolean) {
+    ALL("All", { true }), BLOCKED("Blocked", { it.blocked }), OPEN("Open", { it.state == Requests.State.OPEN }),
+    FAILED("Failed", { it.state == Requests.State.FAILED }), TCP("TCP", { it.tcp }), UDP("UDP", { !it.tcp }),
+}
 
 /** The page about one app: where it connects to, as it happens, and what of it is blocked. With null, about every app that is looked at. */
 @Composable
@@ -96,18 +107,24 @@ fun RequestsScreen(app: String?, onBack: () -> Unit, onApp: (String) -> Unit, on
 /** What that page shows, without its bar: also a part of the Firewall tab, for all apps. */
 @Composable
 fun RequestsList(app: String?, onApp: (String) -> Unit, onPick: () -> Unit, modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(start = Ds.screen, end = Ds.screen, top = 4.dp, bottom = 24.dp)) {
+    val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
+    var paused by rememberSaveable { mutableStateOf(false) }
     // Read each second while this page is open. Nobody has to tell it of every single connection.
-    val seen by produceState<Seen?>(null, app) {
-        while (true) {
-            value = withContext(Dispatchers.IO) { look(app) }
+    val seen by produceState<Seen?>(null, app, paused) {
+        while (!paused || value == null) {
+            value = withContext(Dispatchers.IO) { look(ctx, app) }
             delay(1_000)
         }
     }
     val parts = Part.entries.filter { it != Part.APPS || app == null }
-    var part by rememberSaveable { mutableIntStateOf(0) }
-    var onlyBlocked by rememberSaveable { mutableStateOf(false) }
+    var part by rememberSaveable { mutableStateOf(Part.LIST) }
+    var show by rememberSaveable { mutableStateOf(Show.ALL) }
+    /** Only what goes this way, as a filter's target has it. */
+    var way by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    /** A place that is being made a filter of. */
+    var making by remember { mutableStateOf<String?>(null) }
     /** What was tapped: one request, or the last one to a place. */
     var opened by remember { mutableStateOf<Pair<Request, List<String>>?>(null) }
 
@@ -122,42 +139,60 @@ fun RequestsList(app: String?, onApp: (String) -> Unit, onPick: () -> Unit, modi
                 if (vault.looks) FirewallHint(vault)
             }
         }
-        item(key = "numbers") { Numbers(seen, Modifier.padding(top = Ds.gapXl)) }
-        if (app == null || vault.records(app)) item(key = "dump") { DumpPanel(app, seen, Modifier.padding(top = Ds.gapXl)) }
-        item(key = "parts") { Segmented(parts.map { it.title }, part, { part = it }, Modifier.padding(top = Ds.gapXl)) }
+        item(key = "numbers") { Numbers(seen, Modifier.padding(top = Ds.gapM)) { if (app == null) Requests.clear() } }
+        item(key = "parts") { Segmented(parts.map { it.title }, parts.indexOf(part).coerceAtLeast(0), { part = parts[it] }, Modifier.padding(top = Ds.gapL)) }
 
         val now = seen ?: return@LazyColumn
-        fun fits(r: Request) = (!onlyBlocked || r.blocked) && (query.isBlank() || listOfNotNull(r.name, r.ip, r.says).any { it.contains(query.trim(), ignoreCase = true) })
-        when (parts[part.coerceAtMost(parts.lastIndex)]) {
+        val q = query.trim()
+        when (part.takeIf { it in parts } ?: Part.LIST) {
             Part.APPS -> {
                 val apps = now.list.groupBy { it.app }.toList()
                 if (apps.isEmpty()) nothing(vault, app)
                 rows(apps, { it.first }) { (a, all), shape -> AppRequests(a, all, shape) { onApp(a) } }
             }
             Part.PLACES -> {
-                item(key = "search") { Box(Modifier.padding(top = Ds.gapM)) { SearchField(query, "Search sites and addresses") { query = it } } }
-                val places = now.places.filter { d -> query.isBlank() || (d.ips + d.host).any { it.contains(query.trim(), ignoreCase = true) } }
-                if (places.isEmpty()) nothing(vault, app)
+                item(key = "search") { Box(Modifier.padding(top = Ds.gapM)) { SearchField(query, "Search sites, addresses and ports") { query = it } } }
+                filterFor(q) { making = it }
+                val places = now.places.filter { d -> q.isEmpty() || d.port.toString() == q || (d.ips + d.host).any { it.contains(q, ignoreCase = true) } }
+                if (places.isEmpty()) nothing(vault, app, now.list.isNotEmpty())
                 rows(places, { "${it.host} ${it.port}" }) { d, shape ->
                     Place(d, shape) { now.list.firstOrNull { it.host == d.host && it.port == d.port }?.let { opened = it to d.ips } }
                 }
             }
             Part.LIST -> {
+                val ways = now.list.mapNotNull { it.way }.distinct()
                 item(key = "search") {
                     Column(Modifier.padding(top = Ds.gapM), verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
-                        SearchField(query, "Search sites and addresses") { query = it }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Pill("All", !onlyBlocked) { onlyBlocked = false }
-                            Pill("Only blocked", onlyBlocked) { onlyBlocked = true }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.weight(1f)) { SearchField(query, if (app == null) "Search apps, sites, ports" else "Search sites, addresses, ports") { query = it } }
+                            TonalButton(onClick = { paused = !paused }) { Text(if (paused) "Go on" else "Pause") }
+                        }
+                        Pills { Show.entries.forEach { Pill(it.title, show == it) { show = it } } }
+                        if (ways.size > 1 || way != null) Pills {
+                            Pill("Every way", way == null) { way = null }
+                            (ways + listOfNotNull(way)).distinct().forEach { w -> Pill(wayName(w, vault), way == w) { way = w } }
                         }
                     }
                 }
-                val list = now.list.filter(::fits)
-                if (list.isEmpty()) nothing(vault, app)
-                rows(list, { it.id }) { r, shape -> OneRequest(r, app == null, shape) { opened = r to listOfNotNull(r.ip) } }
+                filterFor(q) { making = it }
+                val list = now.list.filter { r ->
+                    show.fits(r) && (way == null || r.way == way) && (q.isEmpty() || r.port.toString() == q ||
+                        listOfNotNull(r.name, r.ip, r.says, r.protocol, appNameNow(r.app).takeIf { app == null }).any { it.contains(q, ignoreCase = true) })
+                }
+                if (list.isEmpty()) nothing(vault, app, now.list.isNotEmpty())
+                rows(list, { it.id }) { r, shape -> OneRequest(r, app == null, vault, shape) { opened = r to listOfNotNull(r.ip) } }
                 if (now.list.size >= Requests.KEEP) item(key = "more") { Muted("Only the last ${Requests.KEEP} are kept.", Modifier.padding(start = 4.dp, top = 10.dp)) }
             }
-            Part.BLOCKED -> item(key = "denied") { Denied(app, vault) }
+            Part.FILTERS -> item(key = "filters") {
+                Column(Modifier.padding(top = Ds.gapM), verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
+                    FilterList(app)
+                    Muted("A filter wins over all other rules. An app's own filters win over those for all apps, and then the narrower one wins. They are also under Rules.", Modifier.padding(start = 4.dp))
+                }
+            }
+            Part.FILE -> item(key = "dump") {
+                if (app == null || vault.records(app)) DumpPanel(app, seen, Modifier.padding(top = Ds.gapM))
+                else Muted("Turn on \"Check this app\" to save its traffic to a file.", Modifier.padding(start = 4.dp, top = 14.dp))
+            }
         }
         item(key = "hint") {
             Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -167,17 +202,39 @@ fun RequestsList(app: String?, onApp: (String) -> Unit, onPick: () -> Unit, modi
         }
     }
     opened?.let { (r, ips) -> RequestSheet(r, ips, app ?: r.app) { opened = null } }
+    making?.let { FilterSheet(app?.takeUnless(::isNoApp) ?: AppRoutes.EVERY, null, it) { making = null } }
 }
+
+@Composable
+private fun Pills(content: @Composable RowScope.() -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), content = content)
+
+/** Offers to make a filter of what was typed into the search, if it can be one. */
+private fun LazyListScope.filterFor(text: String, onMake: (String) -> Unit) {
+    // A word may be a part of a name, and is no site yet.
+    if (Filter.parse(text) == null || '.' !in text && ':' !in text) return
+    item(key = "make") { TonalButton(onClick = { onMake(text) }, modifier = Modifier.fillMaxWidth().padding(top = Ds.gapM)) { Text("Make a filter for $text", maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+}
+
+/** Which way a request went, in a word or two. */
+private fun wayName(way: String, vault: Vault): String = if (way == SiteRules.VPN) "VPN" else targetName(way, vault)
 
 @Composable
 private fun WatchAll(vault: Vault, onPick: () -> Unit) {
     Panel {
         ListRow(
-            "Record all apps", "All traffic passes through Tunely for this, also without a VPN connection, and that takes more battery. Apps that go direct are left out.",
-            trailing = { Toggle(vault.watchAll, Store::setWatchAll, Modifier.semantics { contentDescription = "Record all apps" }) },
+            "Show all requests live",
+            if (vault.watchAll) "Every request of every app passes through Tunely and is listed below. That takes more battery."
+            else "Every request of every app, as it happens, with the VPN and without it. Takes more battery while it is on.",
+            trailing = { Toggle(vault.watchAll, Store::setWatchAll, Modifier.semantics { contentDescription = "Show all requests live" }) },
         )
-        TonalButton(onClick = onPick) { Text("Check one app") }
-        if (vault.watched.isNotEmpty()) AppIconStack(vault.watched.toList(), max = 8, size = 28.dp)
+        if (vault.watchAll) ListRow(
+            "Also apps that go direct", "They keep using your own internet, but some of them, such as bank apps, may notice a VPN.",
+            trailing = { Toggle(vault.watchDirect, Store::setWatchDirect, Modifier.semantics { contentDescription = "Also apps that go direct" }) },
+        )
+        else {
+            TonalButton(onClick = onPick) { Text("Check one app") }
+            if (vault.watched.isNotEmpty()) AppIconStack(vault.watched.toList(), max = 8, size = 28.dp)
+        }
     }
 }
 
@@ -185,41 +242,41 @@ private fun WatchAll(vault: Vault, onPick: () -> Unit) {
 private fun WatchOne(app: String, vault: Vault) {
     if (isNoApp(app)) return Note("Parts of Android share this one, and traffic whose app Android doesn't tell. It is only seen while all apps are recorded.", Tone.Neutral)
     if (app in AppRoutes.ALWAYS_OUTSIDE) return Note("Android Auto can't reach the car from inside a VPN, so its requests can't be seen.", Tone.Neutral)
-    val denied = app in vault.appRoutes.denied
+    val filters = app in vault.appRoutes.filters
     Panel {
         ListRow(
             "Check this app",
             when {
-                app !in vault.watched && vault.records(app) -> if (vault.watchAll) "It is recorded with all other apps" else "It is recorded, because some destinations are blocked"
+                app !in vault.watched && vault.records(app) -> if (vault.watchAll) "It is recorded with all other apps" else "It is recorded, because there are filters"
                 vault.wayOfApp(app) == AppRoutes.DIRECT -> "It passes through Tunely meanwhile, but still uses your own internet. It may notice a VPN."
                 else -> "Shows where it connects to. Takes some battery while it is on."
             },
             trailing = { Toggle(app in vault.watched, { Store.setWatched(app, it) }, Modifier.semantics { contentDescription = "Check this app" }) },
         )
-        if (vault.wayOfApp(app) == AppRoutes.BLOCK) Muted("It has no internet: you blocked it. What it tries is shown here." + if (denied) " Its list of blocked destinations waits until you unblock it." else "")
+        if (vault.wayOfApp(app) == AppRoutes.BLOCK) Muted("It has no internet: you blocked it. What it tries is shown here." + if (filters) " Its filters wait until you unblock it." else "")
     }
 }
 
 @Composable
-private fun Numbers(seen: Seen?, modifier: Modifier) {
+private fun Numbers(seen: Seen?, modifier: Modifier, onClear: () -> Unit) {
     val today = seen?.today ?: RequestCount()
     val week = seen?.week ?: RequestCount()
-    Panel(modifier) {
-        Row {
-            for ((label, n, sum) in listOf(Triple("Requests today", today.all, week.all), Triple("Blocked today", today.blocked, week.blocked))) Column(Modifier.weight(1f)) {
-                Text("%,d".format(Locale.US, n), fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                Muted(label)
-                Muted("%,d in 7 days".format(Locale.US, sum))
-            }
+    fun n(n: Long) = "%,d".format(Locale.US, n)
+    Row(modifier.fillMaxWidth().heightIn(min = Ds.control).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("${n(today.all)} requests today, ${n(today.blocked)} blocked", fontSize = Ds.textBody, fontWeight = FontWeight.Medium)
+            Muted("${n(week.all)} in 7 days, ${n(week.blocked)} blocked")
         }
+        if (seen != null && seen.app == null && week.all > 0) IconAction(TnIcons.Trash, "Clear requests", onClear)
     }
 }
 
-private fun LazyListScope.nothing(vault: Vault, app: String?) = item(key = "nothing") {
+private fun LazyListScope.nothing(vault: Vault, app: String?, some: Boolean = false) = item(key = "nothing") {
     Muted(
         when {
-            if (app == null) !vault.looks else !vault.records(app) -> if (app == null) "Nothing is recorded now. Check one app, or record all." else "Turn on \"Check this app\" to see its requests."
-            else -> "Nothing yet. Open the app, and its requests appear here."
+            some -> "Nothing here fits what you search for."
+            if (app == null) !vault.looks else !vault.records(app) -> if (app == null) "Nothing is recorded now. Turn on the switch above, or check one app." else "Turn on \"Check this app\" to see its requests."
+            else -> "Nothing yet. Open an app, and its requests appear here."
         },
         Modifier.padding(start = 4.dp, top = 14.dp),
     )
@@ -261,11 +318,12 @@ private fun Place(d: Destination, modifier: Modifier, onClick: () -> Unit) = Row
 }
 
 @Composable
-private fun OneRequest(r: Request, withApp: Boolean, modifier: Modifier, onClick: () -> Unit) = RowFrame(modifier, "Block or show more", onClick) {
+private fun OneRequest(r: Request, withApp: Boolean, vault: Vault, modifier: Modifier, onClick: () -> Unit) = RowFrame(modifier, "Block or show more", onClick) {
     if (withApp) AppIcon(r.app, 28.dp)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(r.host, fontWeight = FontWeight.Medium, fontSize = Ds.textBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Muted("${clock(r.time)} · ${r.protocol} ${r.port} · ↓ ${formatBytes(r.down)}  ↑ ${formatBytes(r.up)}", lines = 1)
+        Muted("${clock(r.time)} · ${r.protocol} ${r.port}" + (r.way?.let { " · " + wayName(it, vault) } ?: ""), lines = 1)
+        Muted("↓ ${formatBytes(r.down)}  ↑ ${formatBytes(r.up)}", lines = 1)
         r.says?.let { Muted(it, lines = 1) }
     }
     when (r.state) {
@@ -280,9 +338,9 @@ private fun clock(time: Long): String = SimpleDateFormat("HH:mm:ss", Locale.US).
 
 private fun reason(why: Requests.Why): String = when (why) {
     Requests.Why.APP -> "The app has no internet: you blocked it."
-    Requests.Why.DENIED -> "You blocked this destination."
+    Requests.Why.DENIED -> "One of your filters blocks it."
     Requests.Why.AD -> "The ad blocker knows it as an ad or a tracker."
-    Requests.Why.RULE -> "One of your rules blocks it."
+    Requests.Why.RULE -> "One of your rules for sites blocks it."
     Requests.Why.UNREACHABLE -> "It could not be reached, or the connection it goes through isn't running."
 }
 
@@ -322,6 +380,7 @@ internal fun RequestSheetContent(r: Request, ips: List<String>, app: String) {
             val facts = listOfNotNull(
                 "Time" to clock(r.time),
                 "Address" to ips.joinToString("\n").ifEmpty { "Only the VPN server knows it" },
+                r.way?.let { "Way" to if (it == AppRoutes.DIRECT) "Direct, without a VPN" else targetName(it, vault) },
                 "Port" to "${r.port} · ${r.protocol}",
                 "Received, sent" to "↓ ${formatBytes(r.down)}  ↑ ${formatBytes(r.up)}",
                 r.says?.let { "Asks for" to it },
@@ -334,73 +393,42 @@ internal fun RequestSheetContent(r: Request, ips: List<String>, app: String) {
                 }
             }
         }
-        r.why?.let { Note(reason(it), if (r.blocked) Tone.Bad else Tone.Warn) }
+        r.why?.let { why ->
+            Note(reason(why), if (r.blocked) Tone.Bad else Tone.Warn, action = r.name?.takeIf { why == Requests.Why.AD && it !in vault.ads.allowed }?.let { name ->
+                {
+                    GhostButton(onClick = {
+                        Store.setAds(vault.ads.copy(allowed = vault.ads.allowed + name))
+                        DnsResolver.clearCache()
+                    }) { Text("Allow") }
+                }
+            })
+        }
 
-        Caption("Block", Modifier.padding(start = 2.dp, top = 6.dp))
+        Caption("Make a filter", Modifier.padding(start = 2.dp, top = 6.dp))
         if (!isNoApp(app)) Segmented(listOf("For this app", "For all apps"), if (everyone) 1 else 0, { everyone = it == 1 })
         val choices = listOfNotNull(
-            r.name?.let { Denial(it) to "This site, and all under it" },
-            r.name?.let(::parentOf)?.let { Denial(it) to "The whole domain, with every site under it" },
-        ) + ips.take(MAX_IPS).map { Denial(it) to "This address, whatever site is there" } + (Denial(port = r.port) to "This port, wherever it leads")
-        choices.forEach { (d, text) ->
-            val on = d in vault.appRoutes.denied[who].orEmpty()
-            Option(d.label, text, on) { Store.setDenial(who, d, !on) }
+            r.name?.let { Filter(it) to "This site, and all under it" },
+            r.name?.let(::parentOf)?.let { Filter(it) to "The whole domain, with every site under it" },
+        ) + ips.take(MAX_IPS).map { Filter(it) to "This address, whatever site is there" } + (Filter(port = r.port) to "This port, wherever it leads")
+        var at by rememberSaveable { mutableIntStateOf(0) }
+        val what = choices[at.coerceAtMost(choices.lastIndex)].first
+        fun saved(f: Filter) = vault.appRoutes.filters[who]?.firstOrNull { it.sameAs(f) && it.on }
+        choices.forEachIndexed { i, (f, text) ->
+            Option(f.label, text, i == at, trailing = saved(f)?.let { { FilterTag(it.target, vault) } }) { at = i }
         }
+        val target = saved(what)?.target
+        FilterTargets(target, vault) { if (it == target) Store.removeFilter(who, what) else Store.putFilter(who, what.copy(target = it)) }
         Muted(
-            if (everyone) "All traffic passes through Tunely while something is blocked for all apps, and that takes more battery. Apps that go direct are left out."
-            else "The app passes through Tunely while something is blocked for it, which takes some battery.",
+            (if (target == null) "Tap what is to happen. " else "Tap it again to remove the filter. ") +
+                if (everyone) "All traffic passes through Tunely while there is a filter for all apps, and that takes more battery. Apps that go direct are left out."
+                else "The app passes through Tunely while there is a filter for it, which takes some battery.",
             Modifier.padding(horizontal = 2.dp),
         )
-        FirewallHint(vault)
+        if (target == AppRoutes.BLOCK) FirewallHint(vault)
     }
 }
 
-private const val MAX_IPS = 6
-
-/** The user's own list for [app], or for all apps. */
-@Composable
-private fun Denied(app: String?, vault: Vault) {
-    val who = app ?: AppRoutes.EVERY
-    var text by rememberSaveable { mutableStateOf("") }
-    val typed = Denial.parse(text)
-    fun add() {
-        Store.setDenial(who, typed ?: return, true)
-        text = ""
-    }
-    Column(Modifier.padding(top = Ds.gapM), verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
-        if (app == null || !isNoApp(app)) Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Field(
-                value = text, onValueChange = { text = it }, modifier = Modifier.weight(1f), singleLine = true,
-                placeholder = { Text("example.com, 1.2.3.4 or :25") },
-                supportingText = { Text(if (text.isNotBlank() && typed == null) "Not a site, an address or a port" else "A site, an address, a range like 1.2.3.0/24, or a port") },
-            )
-            PrimaryButton(onClick = ::add, enabled = typed != null) { Text("Block") }
-        }
-        if (app == null) Muted("What is blocked for all apps. Apps that go direct are left out.", Modifier.padding(start = 4.dp))
-        DeniedList(who, vault.appRoutes.denied[who].orEmpty())
-        // The other lists that hold as well.
-        if (app != null) vault.appRoutes.denied[AppRoutes.EVERY]?.let {
-            Caption("For all apps", Modifier.padding(start = 4.dp, top = 6.dp))
-            DeniedList(AppRoutes.EVERY, it)
-        } else vault.appRoutes.denied.filterKeys { it != AppRoutes.EVERY }.forEach { (a, list) ->
-            Caption(appName(a), Modifier.padding(start = 4.dp, top = 6.dp))
-            DeniedList(a, list)
-        }
-    }
-}
-
-@Composable
-private fun DeniedList(who: String, list: List<Denial>) {
-    if (list.isEmpty()) return Muted("Nothing is blocked here. Tap a place or a request to block it, or type it above.", Modifier.padding(start = 4.dp))
-    Rows(list.map { d ->
-        {
-            Row(Modifier.padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(d.label, Modifier.weight(1f), fontSize = Ds.textBody, fontFamily = Mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconAction(TnIcons.Close, "Allow ${d.label}", { Store.setDenial(who, d, false) })
-            }
-        }
-    })
-}
+private const val MAX_IPS = 4
 
 /** Writes the traffic to a file that Wireshark opens. */
 @Composable

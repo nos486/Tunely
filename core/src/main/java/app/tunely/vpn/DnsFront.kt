@@ -2,8 +2,9 @@ package app.tunely.vpn
 
 import app.tunely.Background
 import app.tunely.data.AppRoutes
-import app.tunely.data.Denials
 import app.tunely.data.DnsRoute
+import app.tunely.data.Filter
+import app.tunely.data.Filters
 import app.tunely.data.LogBus
 import app.tunely.data.Net
 import app.tunely.data.NetPin
@@ -205,6 +206,33 @@ class DnsFront(
     private fun allowed(target: String?, only: Boolean): String? =
         target.takeUnless { only && (it == AppRoutes.DIRECT || upstreamPort == 0 && it != AppRoutes.BLOCK) }
 
+    /**
+     * Where [filter] sends something of an app, or null if it leaves that to the rules: also without a
+     * connection, when there is nothing to choose from. What has no internet at all is not sent anywhere.
+     */
+    private fun wayOf(filter: Filter?, app: String?, only: Boolean): Way? =
+        if (filter?.routes != true || upstreamPort == 0 || app == AppRoutes.BLOCK) null else Way(allowed(filter.target, only)).takeIf { it.target != null }
+
+    /** The proxy for the way that a filter chose. Other than for a rule, "the VPN" is never the app's own connection. */
+    private fun portFor(filtered: String?, net: NetPin, up: Int): Int = when {
+        filtered != SiteRules.VPN -> portOf(filtered, up, net)
+        net == NetPin.ANY -> upstreamPort
+        else -> Store.vault.value.chain.lastOrNull()?.let { OnNet.portOf(it.id, net) } ?: 0
+    }
+
+    /** Notes the way of [live]: what the filter, the rule or the app says ([target]), or whose proxy is on [port]. */
+    private fun went(live: Requests.Live?, filter: Filter?, target: String?, app: String?, port: Int) {
+        if (live == null) return
+        live.rule = filter?.takeIf { it.routes && upstreamPort != 0 }?.target
+        live.way = when {
+            target == AppRoutes.DIRECT || target == null && app == AppRoutes.DIRECT || upstreamPort == 0 && port == 0 -> AppRoutes.DIRECT
+            target != null && target != SiteRules.VPN -> target
+            port == upstreamPort -> SiteRules.VPN
+            // The copy of a connection that runs over another network goes by the same name.
+            else -> TunnelHub.status.value.entries.firstOrNull { port > 0 && it.value.proxyPort == port }?.key?.substringBefore('@') ?: SiteRules.VPN
+        }
+    }
+
     private class Found(val answer: Future<String?>, val until: Long)
 
     /** Names looked up for [addressOf], by the proxy they were asked through. */
@@ -379,14 +407,18 @@ class DnsFront(
         else live?.fail()
     }
 
-    /** Sends a connection where the rules say. */
+    /** Sends a connection where the app's filters and the rules say. */
     private fun follow(client: Socket, req: Request, out: OutputStream, up: Int, keyhan: TunnelStatus?, app: String?, net: NetPin, pkg: String?, only: Boolean) {
         val live = Requests.begin(pkg, true, req.host, req.port)
-        val denials = Denials.of(pkg)
+        val filters = Filters.of(pkg)
         val literal = Socks5Client.isIpLiteral(req.host)
+        val ip = req.host.takeIf { literal }
+        val name = if (literal) Requests.nameAt(req.host) else req.host
         // Its first message tells the name better than an address does, which many sites may share.
-        val waits = denials?.hasNames == true && literal && req.port == tlsPort
-        if (denials?.deny(if (!literal) req.host else if (waits) null else Requests.nameAt(req.host), req.host.takeIf { literal }, req.port) == true) {
+        val waits = literal && req.port == tlsPort && filters?.needsName(ip, req.port, true) == true
+        val looksUp = !literal && filters?.needsAddress(name, req.port, true) == true
+        var filter = if (waits) null else filters?.find(name, ip, req.port)
+        if (!looksUp && filter?.target == AppRoutes.BLOCK) {
             live?.refuse(Requests.Why.DENIED)
             return refuse(client, out)
         }
@@ -395,42 +427,60 @@ class DnsFront(
             live?.refuse(Requests.Why.AD)
             return refuse(client, out)
         }
-        val way = wayOf(req.host, up, keyhan, app, net, only)
-        val direct = way.target == AppRoutes.DIRECT
-        val port = if (direct) 0 else portOf(way.target, up, net)
-        // What is refused by its address is refused at once.
-        val open = port != 0 || direct
+        var filtered = wayOf(filter, app, only)
+        var way = filtered ?: wayOf(req.host, up, keyhan, app, net, only)
+        fun port() = if (way.target == AppRoutes.DIRECT) 0 else if (filtered != null) portFor(way.target, net, up) else portOf(way.target, up, net)
+        var port = port()
+        fun open() = port != 0 || way.target == AppRoutes.DIRECT
         val decided = app == AppRoutes.DIRECT || app == AppRoutes.BLOCK || keyhan != null
-        val rules = !decided && Store.vault.value.hasRules
-        if (open && (rules || waits || !decided && AdBlock.on) && req.port == tlsPort && literal) return byName(client, req, out, up, app, net, only, way.target, rules, live, denials)
-        if (!open) {
+        val rules = !decided && filtered == null && Store.vault.value.hasRules
+        // What is refused by its address is refused at once.
+        if ((open() && (rules || !decided && AdBlock.on) || waits && app != AppRoutes.BLOCK) && req.port == tlsPort && literal)
+            return byName(client, req, out, up, app, net, only, if (filtered != null) filter else null, way.target, rules, live, filters.takeIf { waits })
+        if (!open()) {
+            went(live, filter, way.target, app, port)
             noted(live, app, way.target)
             return refuse(client, out)
         }
         // What was looked up is also where it goes, so that no other address of the site gets around the user's list.
-        val address = way.address ?: if (literal || denials?.hasRanges != true && !(direct && live != null)) null
+        val direct = way.target == AppRoutes.DIRECT
+        val address = way.address ?: if (literal || !looksUp && !(direct && live != null)) null
             else if (direct) directAddressOf(req.host, net) else addressOf(req.host, port, keyhan)
         if (address != null) {
             live?.at(address)
-            if (denials?.deny(null, address, req.port) == true) {
-                live?.refuse(Requests.Why.DENIED)
-                return refuse(client, out)
+            if (looksUp) filters.find(name, address, req.port).let { better ->
+                if (better == filter) return@let
+                filter = better
+                filtered = wayOf(better, app, only)
+                way = filtered ?: wayOf(req.host, up, keyhan, app, net, only)
+                port = port()
             }
         }
-        if (direct) direct(client, req, address ?: req.host, out, net, live)
-        else passThrough(client, if (address != null && denials?.hasRanges == true) at(req, address) else req, port, live)
+        if (filter?.target == AppRoutes.BLOCK) {
+            live?.refuse(Requests.Why.DENIED)
+            return refuse(client, out)
+        }
+        went(live, filter, way.target, app, port)
+        if (!open()) {
+            noted(live, app, way.target)
+            return refuse(client, out)
+        }
+        if (way.target == AppRoutes.DIRECT) direct(client, req, address ?: req.host, out, net, live)
+        else passThrough(client, if (address != null && looksUp) at(req, address) else req, port, live)
     }
 
     /**
      * Sends a connection to an address where the rules say for the site's name, which its first message
      * tells. Browsers with a DNS server of their own, and phones with "Private DNS", look names up unseen.
-     * Without [rules], only [denials] are about the name, and it goes to [usual].
+     * Without [rules], only [filters] are about the name, if there are any, and it goes to [usual]: that is
+     * what [chosen] says, if its address was enough for a filter.
      */
-    private fun byName(client: Socket, req: Request, out: OutputStream, up: Int, app: String?, net: NetPin, only: Boolean, usual: String?, rules: Boolean, live: Requests.Live?, denials: Denials?) {
+    private fun byName(client: Socket, req: Request, out: OutputStream, up: Int, app: String?, net: NetPin, only: Boolean, chosen: Filter?, usual: String?, rules: Boolean, live: Requests.Live?, filters: Filters?) {
         Socks5.replySuccess(out)
         val first = TlsHello.read(client, HELLO_MS)
         val name = TlsHello.serverName(first)
-        if (denials?.deny(name ?: Requests.nameAt(req.host), null, req.port) == true) {
+        val filter = chosen ?: filters?.find(name ?: Requests.nameAt(req.host), req.host, req.port)
+        if (filter?.target == AppRoutes.BLOCK) {
             live?.sent(first, first.size)
             live?.refuse(Requests.Why.DENIED)
             runCatching { client.close() }
@@ -446,13 +496,15 @@ class DnsFront(
         val address = InetAddress.getByName(req.host).address
         val own = OwnRules.now
         val ruled = if (rules) name?.let { own.ofName(it) ?: own.ofAddress(address) ?: GeoRules.targetOf(it) } else null
-        val target = if (!rules) usual else if (ruled != null) allowed(ruled, only) else wayOf(req.host, up, null, app, net, only, named = name != null).target
+        val filtered = wayOf(filter, app, only)
+        val target = if (filtered != null) filtered.target else if (!rules) usual else if (ruled != null) allowed(ruled, only) else wayOf(req.host, up, null, app, net, only, named = name != null).target
         // For what follows over UDP, which doesn't show the name.
         if (name != null) GeoRules.learn(name, listOf(req.host))
+        val port = if (target == AppRoutes.DIRECT) 0 else if (filtered != null) portFor(target, net, up) else portOf(target, up, net)
+        went(live, filter, target, app, port)
         val s = try {
             if (target == AppRoutes.DIRECT) Net.connect(req.host, req.port, 10_000, net)
             else {
-                val port = portOf(target, up, net)
                 if (port == 0) throw IOException("refused")
                 Socks5Client.connect(port, req.host, req.port, 30_000).apply { soTimeout = 0; tcpNoDelay = true }
             }
@@ -598,10 +650,10 @@ class DnsFront(
         private val only: Boolean = false,
     ) {
         /** What is noted of each place that this goes to, by its host and port. Only while somebody looks at the app. */
-        private val lives = object : LinkedHashMap<String, Requests.Live>() {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Requests.Live>): Boolean = (size > MAX_LIVES).also { if (it) eldest.value.end() }
+        private val lives = object : LinkedHashMap<String, Spot>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Spot>): Boolean = (size > MAX_LIVES).also { if (it) eldest.value.live.end() }
         }
-        private var denials: Denials? = null
+        private var filters: Filters? = null
         private val local = DatagramSocket(InetSocketAddress(loopback, 0))
         @Volatile private var clientAddr: SocketAddress? = null
         /** The relays in use, by their proxy's port: the usual one, and those of rules. */
@@ -668,18 +720,32 @@ class DnsFront(
                         }
                     } else {
                         val host = nameIn(buf) ?: InetAddress.getByAddress(addressIn(buf)).hostAddress ?: continue
-                        val live = liveOf(host, dstPort)
+                        val spot = spotOf(host, dstPort)
+                        val live = spot?.live
                         if (live?.blocked == true) continue
                         // Not counted as an ad: the app tries it over TCP next.
                         if (keyhan == null && app != AppRoutes.BLOCK && nameIn(buf)?.let(AdBlock::blocks) == true) {
                             live?.refuse(Requests.Why.AD)
                             continue
                         }
-                        val way = wayOf(host, upstreamPort, keyhan, app, net, only)
+                        var filtered = wayOf(spot?.filter, app, only)
+                        var way = filtered ?: wayOf(host, upstreamPort, keyhan, app, net, only)
                         val outside = Net.outside(net)
-                        val port = if (way.target != AppRoutes.DIRECT) portOf(way.target, upstreamPort, net) else outside
-                        val to = if (way.target == AppRoutes.DIRECT && outside == 0) directAddress(way.address ?: host, dstPort) else null
-                        if (live != null && !allowed(live, host, way.address ?: to?.address?.hostAddress, port)) continue
+                        fun port() = if (way.target == AppRoutes.DIRECT) outside else if (filtered != null) portFor(way.target, net, upstreamPort) else portOf(way.target, upstreamPort, net)
+                        var port = port()
+                        fun to() = if (way.target == AppRoutes.DIRECT && outside == 0) directAddress(spot?.address ?: way.address ?: host, dstPort) else null
+                        var to = to()
+                        if (spot != null && lookUp(spot, host, way.address ?: to?.address?.hostAddress, port)) {
+                            filtered = wayOf(spot.filter, app, only)
+                            way = filtered ?: wayOf(host, upstreamPort, keyhan, app, net, only)
+                            port = port()
+                            to = to()
+                        }
+                        if (spot?.filter?.target == AppRoutes.BLOCK) {
+                            live?.refuse(Requests.Why.DENIED)
+                            continue
+                        }
+                        went(live, spot?.filter, way.target, app, port)
                         if (to == null && port <= 0) {
                             // Also when the site's name wasn't found.
                             noted(live, app, way.target)
@@ -695,30 +761,46 @@ class DnsFront(
             close()
         }
 
-        /** What is noted about [host], and whether the user blocked it. Null if nobody looks. */
-        private fun liveOf(host: String, port: Int): Requests.Live? {
-            if (pkg == null) return null
-            val now = Denials.of(pkg)
-            return synchronized(lives) {
-                // What was blocked may be allowed by now.
-                if (now !== denials) lives.values.removeIf { it.blocked }
-                denials = now
-                val key = "$host $port"
-                lives[key] ?: Requests.begin(pkg, false, host, port)?.also {
-                    lives[key] = it
-                    if (now?.deny(it.name, it.ip, port) == true) it.refuse(Requests.Why.DENIED)
-                }
+        /** A place that this goes to, and the filter that is about it. */
+        private inner class Spot(val live: Requests.Live) {
+            var filter: Filter? = null
+            /** What its name was found to be, once that was asked for. */
+            var address: String? = null
+
+            fun look() {
+                filter = filters?.find(live.name, live.ip, live.port, tcp = false)
             }
         }
 
-        /** Whether the [address] of the site [host], which goes to the proxy on [port], is not one that the user blocked. */
-        private fun allowed(live: Requests.Live, host: String, address: String?, port: Int): Boolean {
-            if (Socks5Client.isIpLiteral(host)) return true
-            val ip = address ?: (if (denials?.hasRanges == true && port > 0) addressOf(host, port, keyhan) else null) ?: return true
-            live.at(ip)
-            if (denials?.deny(null, ip, live.port) != true) return true
-            live.refuse(Requests.Why.DENIED)
-            return false
+        /** What is noted about [host], and which filter is about it. Null if nobody looks. */
+        private fun spotOf(host: String, port: Int): Spot? {
+            if (pkg == null) return null
+            val now = Filters.of(pkg)
+            return synchronized(lives) {
+                if (now !== filters) {
+                    filters = now
+                    // What was blocked may be allowed by now.
+                    lives.values.removeIf { it.live.blocked }
+                    lives.values.forEach { it.look() }
+                }
+                val key = "$host $port"
+                lives[key] ?: Requests.begin(pkg, false, host, port)?.let { live -> Spot(live).also { lives[key] = it; it.look() } }
+            }
+        }
+
+        /**
+         * Finds out the address of the site [host], if a filter may be about it: [known], or what the proxy on
+         * [port] says. True if another filter holds for it then.
+         */
+        private fun lookUp(spot: Spot, host: String, known: String?, port: Int): Boolean {
+            if (spot.address != null || Socks5Client.isIpLiteral(host)) return false
+            val needed = filters?.needsAddress(host, spot.live.port, tcp = false) == true
+            val ip = known ?: (if (needed && port > 0) addressOf(host, port, keyhan) else null) ?: return false
+            spot.address = ip
+            spot.live.at(ip)
+            val before = spot.filter
+            if (needed) spot.look()
+            return spot.filter != before
         }
 
         /** An answer of [n] bytes came, after the header at the start of [data]. */
@@ -734,7 +816,7 @@ class DnsFront(
             val port = ((data[header - 2].toInt() and 0xFF) shl 8) or (data[header - 1].toInt() and 0xFF)
             val host = nameIn(data) ?: InetAddress.getByAddress(addressIn(data)).hostAddress
             // Asked for by name, it answers from an address that may be news to us.
-            val live = synchronized(lives) { lives["$host $port"] ?: lives.values.lastOrNull { it.port == port && it.ip == host } ?: lives.values.lastOrNull { it.port == port && it.ip == null } }
+            val live = synchronized(lives) { lives["$host $port"]?.live ?: lives.values.map { it.live }.let { all -> all.lastOrNull { it.port == port && it.ip == host } ?: all.lastOrNull { it.port == port && it.ip == null } } }
             live?.got(data, n - header, header)
         }
 
@@ -880,7 +962,7 @@ class DnsFront(
         fun close() {
             if (closed) return
             closed = true
-            synchronized(lives) { lives.values.forEach { it.end() } }
+            synchronized(lives) { lives.values.forEach { it.live.end() } }
             runCatching { local.close() }
             upstreams.values.forEach { it.close() }
             runCatching { directUdp?.close() }

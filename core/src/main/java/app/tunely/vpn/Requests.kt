@@ -1,7 +1,9 @@
 package app.tunely.vpn
 
 import app.tunely.Host
-import app.tunely.data.Denials
+import app.tunely.data.AppRoutes
+import app.tunely.data.Filter
+import app.tunely.data.Filters
 import app.tunely.data.LogBus
 import app.tunely.data.Store
 import java.io.File
@@ -32,6 +34,8 @@ data class Request(
     val says: String?,
     /** It is encrypted with TLS. */
     val tls: Boolean,
+    /** The way it went, as a filter's target has it, or null if it never got that far. */
+    val way: String? = null,
 ) {
     val host: String get() = name ?: ip ?: "?"
     val blocked: Boolean get() = state == Requests.State.BLOCKED
@@ -116,6 +120,10 @@ object Requests {
         @Volatile private var why: Why? = null
         @Volatile private var says: String? = null
         @Volatile private var tls = false
+        /** The way it goes: a connection's id, [AppRoutes.DIRECT] or [app.tunely.data.SiteRules.VPN]. */
+        @Volatile var way: String? = null
+        /** The target of the filter that sent it there, if one did. */
+        @Volatile var rule: String? = null
         /** Ends the connection itself. */
         @Volatile var cut: (() -> Unit)? = null
 
@@ -176,9 +184,11 @@ object Requests {
             dump?.end(this, to != State.DONE)
         }
 
-        internal fun denied(): Boolean = Denials.of(app)?.deny(name, ip, port) == true
+        internal fun filter(): Filter? = Filters.of(app)?.find(name, ip, port, tcp)
 
-        fun now() = Request(id, app, time, tcp, name, ip, port, up.get(), down.get(), state, why, says, tls)
+        internal val open: Boolean get() = state == State.OPEN
+
+        fun now() = Request(id, app, time, tcp, name, ip, port, up.get(), down.get(), state, why, says, tls, way)
     }
 
     /** Notes a new connection of [app] to [host], a name or an address. Null if nobody looks at that app. */
@@ -205,11 +215,15 @@ object Requests {
         )
     }.sortedByDescending { it.last }
 
-    /** After the user blocked something: ends what is open to there. */
+    /** After the user changed a filter: ends what is open to where the app may not go, or goes another way from now on. */
     fun recheck() {
-        synchronized(recent) { recent.toList() }.filter { it.now().state == State.OPEN && it.denied() }.forEach {
-            it.refuse(Why.DENIED)
-            runCatching { it.cut?.invoke() }
+        val vpn = Store.vault.value.chain.lastOrNull()?.vpn == true
+        synchronized(recent) { recent.toList() }.filter { it.open }.forEach { live ->
+            val now = live.filter()
+            if (now?.target == AppRoutes.BLOCK) live.refuse(Why.DENIED)
+            // Over UDP, each datagram is looked at anew.
+            else if (!vpn || !live.tcp || now?.takeIf { it.routes }?.target == live.rule) return@forEach
+            runCatching { live.cut?.invoke() }
         }
     }
 

@@ -241,7 +241,7 @@ class TunelyVpnService : VpnService() {
         val bypass = vault.bypassLan && !routes.othersBlocked && routes.vpnOnly.isEmpty()
         // Those that the user looks at are in it whichever way they go: AppRouter sends the direct ones on directly.
         val looked = if (AppRouter.supported) vault.looked else emptySet()
-        if (routes.onlyListed && AppRouter.supported) {
+        if (routes.onlyListed && AppRouter.supported && !vault.takesOthersIn) {
             // With none of them installed, an empty list would mean every app, Tunely included.
             installed(routes.inside + looked).takeIf { it.isNotEmpty() }?.let { return Shape(it, allBut = false, skip, bypass) }
         }

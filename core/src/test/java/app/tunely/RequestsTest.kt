@@ -1,13 +1,21 @@
 package app.tunely
 
 import app.tunely.data.AppRoutes
-import app.tunely.data.Denial
-import app.tunely.data.Denials
+import app.tunely.data.ChainEntry
+import app.tunely.data.Filter
+import app.tunely.data.Filters
 import app.tunely.data.NetPin
 import app.tunely.data.OwnRule
+import app.tunely.data.Profile
+import app.tunely.data.Protocol
+import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Vault
 import app.tunely.data.Wall
+import app.tunely.service.Phase
+import app.tunely.service.TunnelHub
+import app.tunely.service.TunnelStatus
+import app.tunely.ssh.Socks5
 import app.tunely.vpn.DnsFront
 import app.tunely.vpn.DnsWire
 import app.tunely.vpn.Requests
@@ -112,31 +120,31 @@ class RequestsTest {
 
     @Test
     fun whatPeopleTypeAsADestination() {
-        assertEquals(Denial("1.2.3.4"), Denial.parse(" 1.2.3.4 "))
-        assertEquals(Denial("1.2.3.4", 443), Denial.parse("1.2.3.4:443"))
-        assertEquals(Denial("10.0.0.0/8"), Denial.parse("10.0.0.0/8"))
-        assertEquals(Denial("ads.example.com"), Denial.parse("https://Ads.Example.com/"))
-        assertEquals(Denial("example.com", 80), Denial.parse("example.com:80"))
-        assertEquals(Denial(port = 25), Denial.parse(":25"))
-        assertEquals("[2001:db8:0:0:0:0:0:1]:53", Denial.parse("[2001:db8::1]:53")!!.label)
-        assertEquals("Port 25", Denial(port = 25).label)
-        for (bad in listOf("", ":", ":0", "a b", "example.com:99999", "1.2.3", "1.2.3.4:x")) assertNull(bad, Denial.parse(bad))
+        assertEquals(Filter("1.2.3.4"), Filter.parse(" 1.2.3.4 "))
+        assertEquals(Filter("1.2.3.4", 443), Filter.parse("1.2.3.4:443"))
+        assertEquals(Filter("10.0.0.0/8"), Filter.parse("10.0.0.0/8"))
+        assertEquals(Filter("ads.example.com"), Filter.parse("https://Ads.Example.com/"))
+        assertEquals(Filter("example.com", 80), Filter.parse("example.com:80"))
+        assertEquals(Filter(port = 25), Filter.parse(":25"))
+        assertEquals("[2001:db8:0:0:0:0:0:1]:53", Filter.parse("[2001:db8::1]:53")!!.label)
+        assertEquals("Port 25", Filter(port = 25).label)
+        for (bad in listOf("", ":", ":0", "*:x", "a b", "example.com:99999", "1.2.3", "1.2.3.4:x")) assertNull(bad, Filter.parse(bad))
     }
 
     @Test
-    fun whatADenialIsAbout() {
-        val d = Denials(listOf(Denial("example.com"), Denial("site.org", 80), Denial("5.6.0.0/16"), Denial("9.9.9.9", 53), Denial(port = 25), Denial("2001:db8:0:0:0:0:0:1")))
-        assertTrue(d.deny("example.com", null, 443))
-        assertTrue(d.deny("a.b.Example.com", null, 1))
-        assertFalse(d.deny("notexample.com", null, 443))
-        assertTrue(d.deny("www.site.org", null, 80))
-        assertFalse(d.deny("www.site.org", null, 443))
-        assertTrue(d.deny(null, "5.6.7.8", 443))
-        assertFalse(d.deny(null, "5.7.7.8", 443))
-        assertTrue(d.deny(null, "9.9.9.9", 53))
-        assertFalse(d.deny(null, "9.9.9.9", 443))
-        assertTrue(d.deny("any.net", "7.7.7.7", 25))
-        assertTrue(d.deny(null, "2001:db8:0:0:0:0:0:1", 443))
+    fun whatAFilterIsAbout() {
+        val d = Filters(listOf(Filter("example.com"), Filter("site.org", 80), Filter("5.6.0.0/16"), Filter("9.9.9.9", 53), Filter(port = 25), Filter("2001:db8:0:0:0:0:0:1")))
+        assertTrue((d.find("example.com", null, 443) != null))
+        assertTrue((d.find("a.b.Example.com", null, 1) != null))
+        assertFalse((d.find("notexample.com", null, 443) != null))
+        assertTrue((d.find("www.site.org", null, 80) != null))
+        assertFalse((d.find("www.site.org", null, 443) != null))
+        assertTrue((d.find(null, "5.6.7.8", 443) != null))
+        assertFalse((d.find(null, "5.7.7.8", 443) != null))
+        assertTrue((d.find(null, "9.9.9.9", 53) != null))
+        assertFalse((d.find(null, "9.9.9.9", 443) != null))
+        assertTrue((d.find("any.net", "7.7.7.7", 25) != null))
+        assertTrue((d.find(null, "2001:db8:0:0:0:0:0:1", 443) != null))
     }
 
     @Test
@@ -152,10 +160,10 @@ class RequestsTest {
         assertTrue(v.wall(NetPin.WIFI)!!.carries)
         assertNull(v.copy(power = false).wall(NetPin.WIFI))
 
-        val denied = none.copy(appRoutes = AppRoutes().withDenial("tube", Denial("1.2.3.4"), true))
+        val denied = none.copy(appRoutes = AppRoutes().withFilter("tube", Filter("1.2.3.4")))
         assertEquals(setOf("tube"), denied.looked)
         assertEquals("1 destination blocked", denied.appRoutes.firewallSummary)
-        assertEquals(AppRoutes(), denied.appRoutes.withDenial("tube", Denial("1.2.3.4"), false))
+        assertEquals(AppRoutes(), denied.appRoutes.withoutFilter("tube", Filter("1.2.3.4")))
         // Without internet at all, there is nothing left to keep it from.
         val blocked = denied.copy(appRoutes = denied.appRoutes.assign(AppRoutes.BLOCK, listOf("tube")))
         assertEquals(Wall(setOf("tube"), allBut = false), blocked.wall(NetPin.WIFI))
@@ -163,7 +171,7 @@ class RequestsTest {
         // While all others are blocked, those let through stay out of the VPN, but not the watched one.
         val only = v.copy(appRoutes = AppRoutes(mapOf("chat" to AppRoutes.DIRECT, "mail" to AppRoutes.DIRECT), othersBlocked = true))
         assertEquals(Wall(setOf("mail", AppRoutes.ANDROID_AUTO), allBut = true, looked = setOf("chat")), only.wall(NetPin.WIFI))
-        assertTrue(none.copy(appRoutes = AppRoutes().withDenial(AppRoutes.EVERY, Denial(port = 25), true)).records("anything"))
+        assertTrue(none.copy(appRoutes = AppRoutes().withFilter(AppRoutes.EVERY, Filter(port = 25))).records("anything"))
     }
 
     @Test
@@ -192,7 +200,7 @@ class RequestsTest {
         }
 
         val v = Store.vault.value
-        setVault(v.copy(appRoutes = AppRoutes().withDenial("chat", Denial("127.0.0.0/8", site.localPort), true)))
+        setVault(v.copy(appRoutes = AppRoutes().withFilter("chat", Filter("127.0.0.0/8", site.localPort))))
         assertNull(ask(front, "127.0.0.1", site.localPort))
         // By name too: the address it leads to counts.
         assertNull(ask(front, "localhost", site.localPort))
@@ -208,7 +216,7 @@ class RequestsTest {
     @Test
     fun aSiteIsKnownByWhatItsFirstMessageSays() {
         val site = echo()
-        val routes = AppRoutes().withDenial("chat", Denial("bad.example"), true)
+        val routes = AppRoutes().withFilter("chat", Filter("bad.example"))
         setVault(Vault(power = true, appRoutes = routes, siteRules = emptyMap()))
         val front = front({ direct("chat") }, tls = site.localPort)
         assertNotNull(ask(front, "127.0.0.1", site.localPort, hello("good.example")))
@@ -236,7 +244,7 @@ class RequestsTest {
             assertEquals('e'.code, s.getInputStream().read())
             Requests.recheck()
             assertEquals(Requests.State.OPEN, Requests.list().single().state)
-            setVault(Store.vault.value.let { it.copy(appRoutes = it.appRoutes.withDenial(AppRoutes.EVERY, Denial("127.0.0.1"), true)) })
+            setVault(Store.vault.value.let { it.copy(appRoutes = it.appRoutes.withFilter(AppRoutes.EVERY, Filter("127.0.0.1"))) })
             Requests.recheck()
             assertTrue(Requests.list().single().blocked)
             assertTrue(runCatching { while (s.getInputStream().read() >= 0) Unit }.exceptionOrNull() !is java.net.SocketTimeoutException)
@@ -264,6 +272,168 @@ class RequestsTest {
         assertNull(ask(front, "bad.example", 80))
         assertNull(ask(front, "good.example", 80))
         assertEquals(listOf(Requests.Why.UNREACHABLE to Requests.State.FAILED, Requests.Why.RULE to Requests.State.BLOCKED), Requests.list().map { it.why to it.state })
+    }
+
+    @Test
+    fun theNarrowerFilterWins() {
+        val own = listOf(
+            Filter(), Filter("example.com", target = Filter.ALLOW), Filter("ads.example.com"), Filter("5.6.0.0/16", target = AppRoutes.DIRECT), Filter("5.6.7.8"),
+            Filter(port = 53, target = "a"), Filter(port = 53, protocol = Protocol.UDP, target = "b"), Filter("off.org", target = "x", on = false),
+        )
+        val f = Filters(own, listOf(Filter("example.org", target = Filter.ALLOW), Filter("5.6.7.9")))
+        fun at(name: String?, ip: String?, port: Int = 443, tcp: Boolean = true) = f.find(name, ip, port, tcp)?.target
+        assertEquals(Filter.ALLOW, at("www.example.com", "5.6.7.8"))
+        assertEquals(AppRoutes.BLOCK, at("x.ads.example.com", null))
+        assertEquals(AppRoutes.BLOCK, at("off.org", null))
+        assertEquals(AppRoutes.DIRECT, at(null, "5.6.1.1"))
+        assertEquals(AppRoutes.BLOCK, at(null, "5.6.7.8"))
+        // The app's own win over those for all.
+        assertEquals(AppRoutes.DIRECT, at(null, "5.6.7.9"))
+        assertEquals(AppRoutes.BLOCK, at("example.org", null))
+        assertEquals("a", at("any.net", null, 53))
+        assertEquals("b", at("any.net", null, 53, tcp = false))
+        // What is still to be found out, and only where it can change something.
+        assertFalse(f.needsAddress("www.example.com", 443, true))
+        assertTrue(f.needsAddress("any.net", 443, true))
+        assertTrue(f.needsName("5.6.7.8", 443, true))
+        val ports = Filters(listOf(Filter(port = 25)), listOf(Filter("5.6.7.9"), Filter("example.org")))
+        assertFalse(ports.needsAddress("any.net", 25, true))
+        assertTrue(ports.needsAddress("any.net", 443, true))
+        assertFalse(ports.needsAddress("example.org", 443, true))
+        assertEquals(listOf("Everything", "UDP port 443", "All TCP", "a.com:80 TCP"), listOf(Filter(), Filter(port = 443, protocol = Protocol.UDP), Filter(protocol = Protocol.TCP), Filter("a.com", 80, Protocol.TCP)).map { it.label })
+        assertEquals(Filter(), Filter.parse("*"))
+    }
+
+    @Test
+    fun aFilterIsKeptWithTheAppsRoutes() {
+        val a = Filter("a.com", target = "office")
+        val r = AppRoutes().withFilter("chat", a).withFilter("chat", Filter(port = 25)).withFilter("chat", a.copy(target = AppRoutes.BLOCK))
+        assertEquals(listOf(Filter("a.com"), Filter(port = 25)), r.filters["chat"])
+        // As they were saved before they could do anything but block.
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        assertEquals(mapOf("chat" to listOf(Filter("1.2.3.4", 80))), json.decodeFromString<AppRoutes>("""{"denied":{"chat":[{"site":"1.2.3.4","port":80}]}}""").filters)
+        assertEquals(listOf(a.copy(target = SiteRules.VPN, on = false)), AppRoutes().withFilter("chat", a).without("office").filters["chat"])
+
+        // Its connection runs with the VPN. Without the VPN, only blocking is left to do.
+        val v = Vault(power = true, profiles = listOf(Profile(id = "vpn"), Profile(id = "office")), siteRules = emptyMap(), appRoutes = AppRoutes().withFilter("chat", a))
+        assertFalse(v.stays)
+        assertEquals(emptyList<String>(), v.appConnections())
+        val on = v.copy(chain = listOf(ChainEntry("vpn", vpn = true)))
+        assertEquals(setOf("chat"), on.looked)
+        assertEquals(listOf("office"), on.appConnections())
+        assertTrue(on.copy(appRoutes = AppRoutes().withFilter(AppRoutes.EVERY, Filter("10.0.0.5"))).privateInVpn)
+        // To look at the direct ones too is a choice of its own.
+        val direct = Vault(power = true, watchAll = true, appRoutes = AppRoutes(mapOf("bank" to AppRoutes.DIRECT)))
+        assertEquals(emptySet<String>(), direct.looked)
+        assertEquals(setOf("bank"), direct.copy(watchDirect = true).looked)
+    }
+
+    /** A connection's proxy: says its [name] to everybody, wherever they want to go. */
+    private fun proxy(name: String): ServerSocket = ServerSocket(0, 50, loopback).also { s ->
+        open += s
+        thread(isDaemon = true) {
+            while (!s.isClosed) runCatching {
+                val c = s.accept()
+                thread(isDaemon = true) {
+                    runCatching {
+                        val i = java.io.DataInputStream(c.getInputStream())
+                        i.readFully(ByteArray(3))
+                        c.getOutputStream().write(byteArrayOf(5, 0))
+                        val head = ByteArray(4).also(i::readFully)
+                        i.readFully(ByteArray((if (head[3].toInt() == 3) i.readUnsignedByte() else 4) + 2))
+                        Socks5.replySuccess(c.getOutputStream())
+                        i.read(ByteArray(1024))
+                        c.getOutputStream().write(name.toByteArray())
+                        while (i.read() >= 0) Unit
+                    }
+                    c.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aFilterSendsAPlaceItsOwnWay() {
+        val here = echo()
+        val vpn = proxy("vpn")
+        val office = proxy("office")
+        TunnelHub.update("office") { TunnelStatus(phase = Phase.CONNECTED, proxyPort = office.localPort) }
+        val routes = AppRoutes()
+            .withFilter("chat", Filter("7.7.7.7", target = "office"))
+            .withFilter("chat", Filter("office.example", target = "office"))
+            .withFilter("chat", Filter("127.0.0.1", target = AppRoutes.DIRECT))
+            .withFilter("chat", Filter("9.9.9.0/24"))
+            .withFilter("chat", Filter("9.9.9.9", target = Filter.ALLOW))
+            .withFilter("chat", Filter("vpn.example", target = SiteRules.VPN))
+        // Rules for everybody say otherwise, but the filter is narrower.
+        val rules = listOf(OwnRule(sites = listOf("7.0.0.0/8", "bad.example"), target = AppRoutes.BLOCK))
+        setVault(Vault(power = true, profiles = listOf(Profile(id = "vpn"), Profile(id = "office")), chain = listOf(ChainEntry("vpn", vpn = true)), siteRules = emptyMap(), ownRules = rules, appRoutes = routes))
+        var route = DnsFront.Route(vpn.localPort, pkg = "chat")
+        val front = DnsFront(vpn.localPort, tlsPort = 4433) { route }.start()
+        open += AutoCloseable { front.close() }
+        assertEquals("office", ask(front, "7.7.7.7", 80))
+        assertEquals("office", Requests.list().first().way)
+        assertNull(ask(front, "7.7.7.8", 80))
+        assertEquals("vpn", ask(front, "8.8.8.8", 80))
+        assertEquals(SiteRules.VPN, Requests.list().first().way)
+        assertEquals("echo hello", ask(front, "127.0.0.1", here.localPort))
+        assertEquals(AppRoutes.DIRECT, Requests.list().first().way)
+        assertNull(ask(front, "9.9.9.1", 80))
+        assertEquals("vpn", ask(front, "9.9.9.9", 80))
+        // By what the first message says, whatever the address.
+        assertEquals("office", ask(front, "8.8.8.8", 4433, hello("www.office.example")))
+        assertEquals("vpn", ask(front, "8.8.8.8", 4433, hello("other.example")))
+        assertNull(ask(front, "8.8.8.8", 4433, hello("bad.example")))
+        // Also for an app that otherwise goes direct, or has a connection of its own.
+        route = DnsFront.Route(vpn.localPort, app = AppRoutes.DIRECT, pkg = "chat")
+        assertEquals("office", ask(front, "7.7.7.7", 80))
+        route = DnsFront.Route(office.localPort, pkg = "chat")
+        assertEquals("office", ask(front, "8.8.8.8", 80))
+        assertEquals("office", Requests.list().first().way)
+        assertEquals("vpn", ask(front, "8.8.8.8", 4433, hello("vpn.example")))
+        // One that may only use the VPN never goes direct.
+        route = DnsFront.Route(vpn.localPort, pkg = "chat", only = true)
+        assertEquals("vpn", ask(front, "127.0.0.1", here.localPort))
+        // Nobody else is meant.
+        route = DnsFront.Route(vpn.localPort, pkg = "tube")
+        assertNull(ask(front, "7.7.7.7", 80))
+        // If its connection is down, it goes nowhere.
+        route = DnsFront.Route(vpn.localPort, pkg = "chat")
+        TunnelHub.update("office") { TunnelStatus(phase = Phase.ERROR) }
+        assertNull(ask(front, "7.7.7.7", 80))
+    }
+
+    @Test
+    fun allButSomePlacesCanBeBlocked() {
+        val site = echo()
+        val routes = AppRoutes().withFilter("chat", Filter()).withFilter("chat", Filter("good.example", target = Filter.ALLOW)).withFilter("chat", Filter("localhost", target = Filter.ALLOW))
+        setVault(Vault(power = true, appRoutes = routes, siteRules = emptyMap()))
+        val front = front({ direct("chat") }, tls = site.localPort)
+        assertNotNull(ask(front, "127.0.0.1", site.localPort, hello("www.good.example")))
+        assertNotNull(ask(front, "localhost", site.localPort))
+        assertNull(ask(front, "127.0.0.1", site.localPort, hello("other.example")))
+        assertNull(ask(front, "127.0.0.1", site.localPort))
+        assertNull(ask(front, "other.example", 80))
+    }
+
+    @Test
+    fun whatIsOpenEndsWhenItsWayChanges() {
+        val vpn = proxy("vpn")
+        setVault(Vault(power = true, profiles = listOf(Profile(id = "vpn")), chain = listOf(ChainEntry("vpn", vpn = true)), watched = setOf("chat"), siteRules = emptyMap()))
+        val front = DnsFront(vpn.localPort) { DnsFront.Route(vpn.localPort, pkg = "chat") }.start()
+        open += AutoCloseable { front.close() }
+        Socks5Client.connect(front.port, "8.8.8.8", 80, 5_000).use { s ->
+            s.soTimeout = 5_000
+            s.getOutputStream().write(1)
+            assertEquals('v'.code, s.getInputStream().read())
+            setVault(Store.vault.value.let { it.copy(appRoutes = it.appRoutes.withFilter("chat", Filter("9.9.9.9", target = "x"))) })
+            Requests.recheck()
+            assertEquals(Requests.State.OPEN, Requests.list().single().state)
+            setVault(Store.vault.value.let { it.copy(appRoutes = it.appRoutes.withFilter("chat", Filter("8.8.8.8", target = AppRoutes.DIRECT))) })
+            Requests.recheck()
+            assertTrue(runCatching { while (s.getInputStream().read() >= 0) Unit }.exceptionOrNull() !is java.net.SocketTimeoutException)
+            waitFor { Requests.list().single().state == Requests.State.DONE }
+        }
     }
 
     /** Opens a UDP relay; what [use] gets sends "ping" somewhere. */
@@ -306,7 +476,7 @@ class RequestsTest {
             val r = Requests.list().single()
             assertEquals(listOf(8L, 10L, other.localPort.toLong()), listOf(r.up, r.down, r.port.toLong()))
             assertFalse(r.tcp)
-            setVault(Store.vault.value.let { it.copy(appRoutes = it.appRoutes.withDenial("chat", Denial("127.0.0.1"), true)) })
+            setVault(Store.vault.value.let { it.copy(appRoutes = it.appRoutes.withFilter("chat", Filter("127.0.0.1"))) })
             Requests.recheck()
             send("127.0.0.1", other.localPort)
             waitFor { Requests.list().let { l -> l.size == 2 && l.all { it.blocked } } }

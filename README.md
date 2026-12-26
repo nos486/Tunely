@@ -55,7 +55,7 @@ Paths are under `core/src/main/java/app/tunely/` or, marked *app*, under `app/sr
 | --- | --- | --- |
 | VPN engine | *app* `vpn/TunelyVpnService.kt`, `jni/hev-socks5-tunnel` | Opens the Android VPN and turns its packets into SOCKS5 connections |
 | Traffic router | `vpn/DnsFront.kt`, *app* `vpn/AppRouter.kt`, `jni/tunely-flows.c` | Finds the app behind each connection and picks its path |
-| Requests of apps | `vpn/Requests.kt`, `vpn/Dump.kt`, `data/Denial.kt` | Notes what the apps you check connect to, blocks what you don't want, and writes pcap files |
+| Requests of apps | `vpn/Requests.kt`, `vpn/Dump.kt`, `data/Filter.kt` | Notes what the apps you check connect to, blocks what you don't want, and writes pcap files |
 | DNS | `vpn/DnsResolver.kt` | Plain DNS, DoH and DoT, with a cache |
 | Ad blocker | `geo/AdBlock.kt` | The lists of names for ads, and the counts |
 | Rules | `data/OwnRule.kt`, `geo/OwnRules.kt`, `data/SiteRules.kt`, `geo/GeoRules.kt`, `geo/GeoDat.kt` | Decides where your own lists of sites and IP ranges, and a country's or service's sites go; reads and updates the lists |
@@ -196,7 +196,7 @@ The **Firewall** page, under the switch, has what holds with the VPN and without
 - The firewall uses Android's VPN for this, so Android asks for that permission and shows the VPN key while there is something to stop. Another VPN app that you start takes over from it.
 - It only takes in the apps it has to stop at that moment, and nothing runs for them, so it costs practically no battery. Tunely only carries traffic for **VPN only** apps, and for **Mobile data only** apps on Wi-Fi, with mobile data switched on while they use the internet.
 - **Newly installed apps** can be blocked at once, or a notification asks what to do with each. It has the buttons to allow or block the app.
-- **Requests** shows where apps connect to, and blocks some of it: see below.
+- **Live** shows where apps connect to, and filters it: see below.
 - Rules for sites, and connections for single apps, need the VPN.
 
 While you switch from one connection to another, Android's VPN stays up and nothing goes out until the next one is there. **Keep Android's VPN up**, on the same page, goes further: it stays up for as long as Tunely is on. Nothing goes out while the first connection starts either, and without a connection, apps use the phone's own internet through Tunely. That takes more battery, so it is off by default.
@@ -207,14 +207,16 @@ While you switch from one connection to another, Android's VPN stays up and noth
 <summary><b>Requests of an app</b></summary>
 <br>
 
-Under **Firewall → Requests**, or with a tap on an app, you see what an app does on the internet while it does it (Android 10 or newer):
+Under **Firewall → Live**, or with a tap on an app, you see what apps do on the internet while they do it (Android 10 or newer):
 
-- **Places** lists every site and address it connects to, with the number of requests and the data. **Requests** has them one by one, with the time, the port and whether it was blocked. How many there were, and how many were blocked, is counted for each day.
-- Tap one to block it, for this app or for all apps: the site, its whole domain, one address or a port. You can also type an address range such as `1.2.3.0/24`. It holds at once, also for connections that are open, with the VPN and without it.
+- **Show all requests live** lists every request of every app, with the VPN and without it. Or check only one app, which takes less battery.
+- **Requests** has them one by one: the time, the port, the way it went (direct, the VPN or another connection) and whether it was blocked. Search them by app, site, address or port, show only the blocked, open or failed ones, or those that went one way, and pause the list to read it. **Places** lists every site and address with its number of requests and the data. How many there were, and how many were blocked, is counted for each day.
+- Tap one to make a **filter**, for this app or for all: about the site, its whole domain, one address or a port. It can **block** it, **allow** it as an exception, or send it **direct**, through the **VPN**, or through **one connection**. A filter can also be typed in: `example.com:443`, a range such as `1.2.3.0/24`, `:25`, or `*` for everything, and only for TCP or UDP. To let an app go to a few places only, block `*` and allow these.
+- Blocking holds with the VPN and without it, at once, also for connections that are open. Where a filter sends traffic holds while the VPN is on. All filters are in one list, under **Filters** and on the **Rules** page. A filter wins over the other rules, an app's own over those for all apps, and then the narrower one.
 - **Save traffic to a file** writes a pcap file that Wireshark opens. Tunely carries streams rather than packets, so the packets in it are made again from what was sent: contents, order and times are real, packet sizes and the app's own address are not. It stops at 200 MB.
 - Most apps encrypt what they send. Tunely doesn't break that, so you see where it goes, when and how much, but not what it says. Only plain HTTP can be read. Some sites are known only by address, and the address of a site that the VPN server looks up isn't known.
 - Nothing is recorded until you ask for it. The list holds the last 3,000 requests, in memory only.
-- An app that is checked passes through Tunely, which takes some battery. A direct app still uses your own internet meanwhile, but may notice a VPN. **Record all apps** leaves the direct ones out. With **Local network direct**, devices at home aren't shown while a VPN is connected.
+- An app that is checked passes through Tunely, which takes some battery. A direct app still uses your own internet meanwhile, but may notice a VPN. **Show all requests live** leaves the direct ones out unless you ask for them too. With **Local network direct**, devices at home aren't shown while a VPN is connected.
 
 </details>
 

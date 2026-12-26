@@ -70,8 +70,11 @@ private val names = ConcurrentHashMap<String, String>()
 /** Android's own parts and traffic of nobody known: they are counted, but nothing can be chosen for them. */
 fun isNoApp(app: String) = app == AppMeter.SYSTEM || app == AppMeter.UNKNOWN
 
+/** The app's name if it is known by now, or its package name: for searching. */
+internal fun appNameNow(app: String): String = names[app] ?: app
+
 /** Slow the first time: not on the main thread. */
-private fun nameOf(ctx: Context, app: String): String = names.getOrPut(app) {
+internal fun nameOf(ctx: Context, app: String): String = names.getOrPut(app) {
     when (app) {
         AppMeter.SYSTEM -> "Android system"
         AppMeter.UNKNOWN -> "Unknown app"
@@ -198,11 +201,11 @@ private fun Firewall(app: String, vault: Vault, onRequests: () -> Unit) {
         }
     }
     if (way == AppRoutes.BLOCK || app in vault.appRoutes.pinned || app in vault.appRoutes.vpnOnly) FirewallHint(vault)
-    val denied = vault.appRoutes.denied[app].orEmpty().size
+    val filters = vault.appRoutes.filters[app].orEmpty().count { it.on }
     Panel(onClick = onRequests) {
         ListRow(
             "Requests",
-            if (denied > 0) "Blocked for it: " + (if (denied == 1) "1 destination" else "$denied destinations") else "See where it connects to, and block some of it",
+            (if (filters == 0) "" else if (filters == 1) "1 filter. " else "$filters filters. ") + "See where it connects to, and block some of it or send it another way",
             trailing = { Icon(TnIcons.ChevronDown, null, Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         )
     }

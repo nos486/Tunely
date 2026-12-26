@@ -1,5 +1,6 @@
 package app.tunely.data
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -301,6 +302,8 @@ data class Vault(
     val watched: Set<String> = emptySet(),
     /** Android: the requests of all apps are recorded. Those that go direct stay out, unless they are [watched]. */
     val watchAll: Boolean = false,
+    /** Android: with [watchAll], those that go direct are in the VPN too, and only pass through it. */
+    val watchDirect: Boolean = false,
     /** Android: about apps that are installed while Tunely is on. */
     val onNewApp: OnNewApp = OnNewApp.ASK,
 ) {
@@ -322,11 +325,24 @@ data class Vault(
     /** See [AppRoutes.wall]. */
     fun wall(current: NetPin): Wall? = if (on) appRoutes.wall(current, looked) else null
 
+    /** By app, or [AppRoutes.EVERY]: the filters that say something now. Where traffic goes is only settled while the VPN is on. */
+    private val filtering: Map<String, List<Filter>>
+        get() {
+            if (appRoutes.filters.isEmpty()) return emptyMap()
+            val vpn = chain.lastOrNull()?.vpn == true
+            return appRoutes.filters.mapValues { (_, list) -> list.filter { it.on && (it.target == AppRoutes.BLOCK || vpn && it.routes) } }.filterValues { it.isNotEmpty() }
+        }
+
     /** The apps whose traffic has to pass through Tunely one by one: to show it, or to keep it from some places. */
-    val looked: Set<String> get() = watched + appRoutes.denied.keys.filter { it != AppRoutes.EVERY && (appRoutes.apps[it] ?: appRoutes.others) != AppRoutes.BLOCK } - AppRoutes.ALWAYS_OUTSIDE
+    val looked: Set<String>
+        get() = watched + filtering.keys.filter { it != AppRoutes.EVERY && (appRoutes.apps[it] ?: appRoutes.others) != AppRoutes.BLOCK } +
+            (if (watchAll && watchDirect) appRoutes.appsOf(AppRoutes.DIRECT) else emptyList()) - AppRoutes.ALWAYS_OUTSIDE
 
     /** The same for all apps that don't go direct. */
-    val looksAtAll: Boolean get() = watchAll || AppRoutes.EVERY in appRoutes.denied
+    val looksAtAll: Boolean get() = watchAll || AppRoutes.EVERY in filtering
+
+    /** Apps that nothing was chosen for are in the VPN to be looked at, though they go direct. */
+    val takesOthersIn: Boolean get() = watchAll && watchDirect && appRoutes.onlyListed
 
     val looks: Boolean get() = looksAtAll || looked.isNotEmpty()
 
@@ -341,8 +357,11 @@ data class Vault(
         if (appRoutes.onlyListed || appRoutes.othersBlocked) emptySet() else iranian - appRoutes.apps.keys - directAsked
 
     /** The connections chosen for at least one rule. */
-    val ruleConnections: List<String>
-        get() = (ownRules.filter { it.on }.map { it.target } + rules.values).filter { it != AppRoutes.DIRECT && it != AppRoutes.BLOCK && it != SiteRules.VPN }.distinct()
+    val ruleConnections: List<String> get() = connectionsIn(siteTargets + appRoutes.filterTargets())
+
+    private val siteTargets: List<String> get() = ownRules.filter { it.on }.map { it.target } + rules.values
+
+    private fun connectionsIn(targets: Collection<String>): List<String> = targets.filter { it != AppRoutes.DIRECT && it != AppRoutes.BLOCK && it != SiteRules.VPN }.distinct()
 
     /** Something decides where traffic goes, so all of it has to be looked at. */
     val hasRules: Boolean get() = rules.isNotEmpty() || ownRules.any { it.on } || restDirect
@@ -357,7 +376,7 @@ data class Vault(
     val privateInVpn: Boolean
         get() = keyhanInVpn || ownRules.any { r ->
             r.on && r.target != AppRoutes.DIRECT && (r.target == SiteRules.VPN || r.target == AppRoutes.BLOCK || shownProfiles.any { it.id == r.target }) && r.sites.any(SiteText::isPrivate)
-        }
+        } || appRoutes.filtersPrivate
 
     /** Inside the VPN, each app has to be told apart: some go another way than the rest. */
     val splitsApps: Boolean get() = appRoutes.splits || restDirect && SiteRules.VPN in appRoutes.apps.values
@@ -499,11 +518,12 @@ data class Vault(
         if (current == NetPin.ANY || !vpn && !on) return emptyList()
         val top = plan.lastOrNull()?.id ?: return emptyList()
         val runs = (running + alone.map { it.id } + appConnections()).toSet()
-        val byRules = if (!vpn) emptyList() else ruleConnections + (if (SiteRules.VPN in rules.values || ownRules.any { it.on && it.target == SiteRules.VPN }) listOf(top) else emptyList())
+        val byRules = if (!vpn) emptyList() else connectionsIn(siteTargets.map { if (it == SiteRules.VPN) top else it })
         return appRoutes.pinned.filter { (app, net) -> net != current && (vpn || app in appRoutes.vpnOnly) }.flatMap { (app, net) ->
             val own = appRoutes.apps[app]
             val way = wayOfApp(app)
-            when {
+            val byFilters = if (!vpn || way == AppRoutes.BLOCK) emptyList() else connectionsIn(appRoutes.filterTargets(app).map { if (it == SiteRules.VPN) top else it })
+            byFilters.map { it to net } + when {
                 way == AppRoutes.BLOCK -> emptyList()
                 // Rules hold for it, though nothing else goes into the VPN.
                 way == AppRoutes.DIRECT -> if (own == null && restDirect && !appRoutes.onlyListed) byRules else emptyList()
@@ -609,8 +629,8 @@ data class Vault(
             proxies = ids.fold(this) { v, id -> v.without(id) }.proxies,
             lastProxies = lastProxies.filter { it.id !in ids },
             profiles = profiles.map { if (it.active && it.id in stopped) it.copy(active = false) else it },
-            appRoutes = ids.fold(appRoutes) { r, id -> r.assign(id, emptyList()) },
-            savedRoutes = savedRoutes.map { p -> p.copy(appRoutes = ids.fold(p.appRoutes) { r, id -> r.assign(id, emptyList()) }) },
+            appRoutes = ids.fold(appRoutes) { r, id -> r.without(id) },
+            savedRoutes = savedRoutes.map { p -> p.copy(appRoutes = ids.fold(p.appRoutes) { r, id -> r.without(id) }) },
             paused = paused - ids,
         )
     }
@@ -677,7 +697,7 @@ data class RouteProfile(
 
     /** Without the connection [id], which was deleted. */
     fun without(id: String): RouteProfile = copy(
-        appRoutes = appRoutes.assign(id, emptyList()),
+        appRoutes = appRoutes.without(id),
         siteRules = siteRules.filterValues { it != id },
         ownRules = ownRules.freeOf(id),
     )
@@ -741,8 +761,8 @@ data class AppRoutes(
      * Which one is in [apps], as for any other; see [settled].
      */
     val vpnOnly: Set<String> = emptySet(),
-    /** Package name, or [EVERY] → where it may not go, whichever way it takes. No list in it is empty. */
-    val denied: Map<String, List<Denial>> = emptyMap(),
+    /** Package name, or [EVERY] → what happens to its traffic to some places. No list in it is empty. */
+    @SerialName("denied") val filters: Map<String, List<Filter>> = emptyMap(),
 ) {
     /** The apps that may only use one kind of network. They have to be in the VPN for that, the direct ones too. */
     val pinned: Map<String, NetPin> get() = if (nets.isEmpty()) nets else nets.filter { (app, net) -> net != NetPin.ANY && app !in ALWAYS_OUTSIDE }
@@ -759,11 +779,34 @@ data class AppRoutes(
         return copy(apps = apps + (left - apps.keys).associateWith { SiteRules.VPN }, vpnOnly = left)
     }
 
-    /** With [denial] for [app], or with [on] false, without it. */
-    fun withDenial(app: String, denial: Denial, on: Boolean): AppRoutes {
-        val list = denied[app].orEmpty() - denial + if (on) listOf(denial) else emptyList()
-        return copy(denied = if (list.isEmpty()) denied - app else denied + (app to list))
+    /** With [filter] for [app], in the place of what was there about the same traffic. */
+    fun withFilter(app: String, filter: Filter): AppRoutes {
+        val list = filters[app].orEmpty()
+        return copy(filters = filters + (app to if (list.any(filter::sameAs)) list.map { if (it.sameAs(filter)) filter else it } else list + filter))
     }
+
+    /** Without what [app] has about the same traffic as [filter]. */
+    fun withoutFilter(app: String, filter: Filter): AppRoutes {
+        val list = filters[app].orEmpty().filterNot(filter::sameAs)
+        return copy(filters = if (list.isEmpty()) filters - app else filters + (app to list))
+    }
+
+    /** Where filters send traffic: that of [app], or of any app. */
+    fun filterTargets(app: String? = null): List<String> =
+        (if (app == null) filters.values else listOfNotNull(filters[app], filters[EVERY])).flatten().filter { it.on && it.routes }.map { it.target }.distinct()
+
+    /** A filter is about private addresses, which otherwise don't come to Tunely. */
+    val filtersPrivate: Boolean get() = filters.values.any { list -> list.any { it.on && it.target != DIRECT && it.target != Filter.ALLOW && SiteText.isPrivate(it.site) } }
+
+    private val blocking: Int get() = filters.values.sumOf { list -> list.count { it.on && it.target == BLOCK } }
+
+    /** What of [filters] the VPN has to be made anew for. All else is looked up for each connection. */
+    val filterNeeds: List<Any> get() = listOf(filters.mapValues { (_, l) -> l.filter { it.on && it.target != Filter.ALLOW }.map { it.target }.toSet() }.filterValues { it.isNotEmpty() }, filtersPrivate)
+
+    /** Without the connection [id], which was deleted: its apps are freed, and its filters stay, switched off. */
+    fun without(id: String): AppRoutes = assign(id, emptyList()).copy(
+        filters = filters.mapValues { (_, l) -> l.map { if (it.target == id) it.copy(target = SiteRules.VPN, on = false) else it } },
+    )
 
     /** Where apps not listed go: [DIRECT], [BLOCK] or [SiteRules.VPN]. */
     val others: String get() = if (othersBlocked) BLOCK else if (othersDirect) DIRECT else SiteRules.VPN
@@ -786,12 +829,12 @@ data class AppRoutes(
                 if (othersBlocked) "Only apps you chose have internet" else "${apps(blocked.size)} blocked".takeIf { blocked.isNotEmpty() },
                 "${apps(wifi)} only on Wi-Fi".takeIf { wifi > 0 }, "${apps(mobile)} only on mobile data".takeIf { mobile > 0 },
                 "${apps(vpnOnly.size)} only through the VPN".takeIf { vpnOnly.isNotEmpty() },
-                denied.values.sumOf { it.size }.let { n -> (if (n == 1) "1 destination blocked" else "$n destinations blocked").takeIf { n > 0 } },
+                blocking.let { n -> (if (n == 1) "1 destination blocked" else "$n destinations blocked").takeIf { n > 0 } },
             ).joinToString(", ")
         }
 
     /** There is something here that holds without a VPN connection too. */
-    val guards: Boolean get() = othersBlocked || blocked.isNotEmpty() || kept.isNotEmpty() || denied.isNotEmpty() || vpnOnly.isNotEmpty()
+    val guards: Boolean get() = othersBlocked || blocked.isNotEmpty() || kept.isNotEmpty() || blocking > 0 || vpnOnly.isNotEmpty()
 
     /**
      * What the firewall has to do by itself while no connection has the VPN and the phone uses the network
@@ -843,7 +886,7 @@ data class AppRoutes(
         /** Not in [apps]: stands for [vpnOnly] where the apps of a way are picked. */
         const val VPN_ONLY = "vpn-only"
 
-        /** In [denied]: every app. */
+        /** In [filters]: every app. */
         const val EVERY = "*"
 
         const val ANDROID_AUTO = "com.google.android.projection.gearhead"
