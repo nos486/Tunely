@@ -63,7 +63,7 @@ class DnsFront(
      * name stands for, a rule's target. All other traffic comes without a name.
      */
     private val appTarget: ((name: String) -> String?)? = null,
-    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. */
+    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. See also [STRAIGHT]. */
     private val route: ((clientPort: Int) -> Int)? = null,
 ) {
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
@@ -89,6 +89,8 @@ class DnsFront(
         private const val DNS_IDLE_MS = 60_000
         /** From [route]: the app has no internet, whatever the rules say. */
         const val BLOCKED = -1
+        /** From [route]: straight out of the phone, whatever the rules say, as for an app outside the VPN. */
+        const val STRAIGHT = -4
         /** Who connects to this port of the stand-in DNS server gets [CHECK_ANSWER] from here: so the way to here works. */
         const val CHECK_PORT = 9
         val CHECK_ANSWER = "Tunely".toByteArray()
@@ -251,9 +253,13 @@ class DnsFront(
             val named = appTarget != null && 2.toByte() in methods
             out.write(byteArrayOf(5, if (named) 2 else 0))
             out.flush()
-            val app = if (named) appTarget?.invoke(readName(input, out)) else null
+            var app = if (named) appTarget?.invoke(readName(input, out)) else null
             val req = readRequest(input) ?: return client.close()
-            val up = if (app != null && app != AppRoutes.DIRECT) portOf(app, upstreamPort) else route?.invoke(client.port) ?: upstreamPort
+            var up = if (app != null && app != AppRoutes.DIRECT) portOf(app, upstreamPort) else route?.invoke(client.port) ?: upstreamPort
+            if (up == STRAIGHT) {
+                app = AppRoutes.DIRECT
+                up = upstreamPort
+            }
             if (up == BLOCKED) return refuse(client, out)
             val keyhan = keyhanAt(up)
             when {

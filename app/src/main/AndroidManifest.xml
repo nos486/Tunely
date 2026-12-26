@@ -12,6 +12,12 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Names every app in the list of what each one uses. Without it, Android 11+ hides parts that have
+         no launcher icon, and what they use is "Unknown app". -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+    <!-- Which app opened the browser (BrowserPages.kt). The user gives it in Android's settings, if at all. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+
     <!-- Lists the apps that can be given a connection of their own (Apps screen). -->
     <queries>
         <intent>

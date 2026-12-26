@@ -328,6 +328,7 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
                     )
                 }
                 if (block && AppRouter.supported) Panel { KeepBlocked() }
+                if (direct && AppRouter.supported) Panel { PagesDirect() }
                 val count = apps.orEmpty().count { it.pkg in chosen }
                 Caption(
                     if (count == 0) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet" else "use this connection")
