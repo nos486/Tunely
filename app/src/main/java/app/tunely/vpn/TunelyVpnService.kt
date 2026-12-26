@@ -113,7 +113,9 @@ class TunelyVpnService : VpnService() {
         // With none of them installed, an empty list would mean every app.
         val walls = wall != null && (apps.isNotEmpty() || wall.allBut)
         // Android has one list of apps and one of addresses for a VPN. To stop some apps and hear the names that the others look up, all has to go in.
-        if (VpnBridge.names()) return if (walls) Plan(wholeShape(), Carry.Direct, whole = true) else Plan(namesShape(), Carry.Names, whole = false)
+        // The same while Android blocks all that is not in the VPN.
+        val lockdown = Build.VERSION.SDK_INT >= 29 && isLockdownEnabled
+        if (VpnBridge.names()) return if (walls || lockdown) Plan(wholeShape(), Carry.Direct, whole = true) else Plan(namesShape(), Carry.Names, whole = false)
         if (wall == null || !walls) return null
         val mobile = wall.mobile.isNotEmpty()
         // Metered, so that apps on mobile data don't take it for Wi-Fi, and download what can wait.
