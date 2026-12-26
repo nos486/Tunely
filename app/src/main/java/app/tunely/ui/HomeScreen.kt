@@ -115,11 +115,6 @@ fun HomeScreen(
     val top = vault.plan.lastOrNull()?.let { e -> vault.profiles.firstOrNull { it.id == e.id } }
     val status = top?.let { statuses[it.id] }
 
-    // Once per connection, so that the page can say where it comes out.
-    LaunchedEffect(top?.id, state.mood == Mood.ON, status?.since) {
-        if (top != null && on && state.mood == Mood.ON && (Store.vault.value.exitIps[top.id]?.at ?: 0) < (status?.since ?: 0)) IpChecks.runFor(listOf(top))
-    }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {

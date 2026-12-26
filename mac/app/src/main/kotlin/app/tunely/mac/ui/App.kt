@@ -46,6 +46,7 @@ import app.tunely.mac.MacHost
 import app.tunely.mac.Tunnels
 import app.tunely.mac.Updates
 import app.tunely.service.TunnelHub
+import app.tunely.ui.KeepFlags
 import app.tunely.ui.TnIcons
 import app.tunely.ui.Traffic
 import kotlinx.coroutines.delay
@@ -209,6 +210,7 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
                 color = MaterialTheme.colorScheme.surface, fontSize = 12.5.sp,
             )
         }
+        KeepFlags()
         actions.WaySheet()
         actions.sure?.let { s ->
             Sheet(s.title, { actions.sure = null }, {

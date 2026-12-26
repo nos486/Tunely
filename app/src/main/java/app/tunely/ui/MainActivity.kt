@@ -168,6 +168,7 @@ fun AppRoot(start: Tab = Tab.HOME) {
         },
     )
     KeepBlockedHost()
+    KeepFlags()
     HostKeyAlertHost()
     KeyhanPromptHost()
 }
