@@ -79,7 +79,7 @@ import app.tunely.service.TunnelService
 import app.tunely.service.TunnelStatus
 import app.tunely.ssh.formatBytes
 import app.tunely.vpn.AppRouter
-import app.tunely.vpn.BrowserPages
+import app.tunely.vpn.UsageAccess
 import app.tunely.vpn.VpnBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -123,7 +123,7 @@ fun HomeScreen(
     LaunchedEffect(owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                opened = withContext(Dispatchers.IO) { if (AppRouter.supported) BrowserPages.opened(ctx) else emptyMap() }
+                opened = withContext(Dispatchers.IO) { if (AppRouter.supported) UsageAccess.opened(ctx) else emptyMap() }
                 // The first sums since the page was opened come in now.
                 delay(400)
                 last = withContext(Dispatchers.IO) {

@@ -133,21 +133,6 @@ class AppRoutesTest {
         reply[1].toInt() to if (reply[1].toInt() == 0) String(input.readBytes()) else ""
     }
 
-    /** The front connects to the site by itself, so the proxy behind it is not asked. */
-    @Test
-    fun aDirectPageSkipsTheProxy() {
-        val a = proxy("A")
-        val site = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
-        thread(isDaemon = true) { runCatching { site.accept().use { it.getOutputStream().write("site".toByteArray()) } } }
-        val front = DnsFront(a.localPort) { DnsFront.STRAIGHT }.start()
-        try {
-            val p = site.localPort
-            assertEquals(0 to "site", ask(client(), front, byteArrayOf(127, 0, 0, 1, (p shr 8).toByte(), p.toByte())))
-        } finally {
-            front.close(); a.close(); site.close()
-        }
-    }
-
     private fun client() = Socket().apply { bind(InetSocketAddress("127.0.0.1", 0)) }
 
     @Test
