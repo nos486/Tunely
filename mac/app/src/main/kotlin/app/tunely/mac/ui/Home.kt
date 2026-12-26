@@ -132,11 +132,13 @@ fun HomePage(host: MacHost, actions: Actions) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (p == null) {
-            Welcome { actions.go(Page.CONNECTIONS) }
+            Welcome { actions.go(Page.VPN) }
+            Panel { FirewallSwitch(host, actions) }
             return@Column
         }
         val order = orderOf(vault, host, p)
         var otherVpn by remember { mutableStateOf(false) }
+        NewAppsNote(host)
         OtherVpnNote({ otherVpn = it }) { actions.run(order) }
         val status = statuses[p.id]
         val speeds = if (on) Traffic.of(p.id) else emptyList()
@@ -209,7 +211,7 @@ private fun Welcome(onConnections: () -> Unit) {
                 "Paste a link from your provider or from Tunely on Android, or type in a server.",
                 Modifier.widthIn(max = 380.dp).padding(bottom = 10.dp), color = muted, textAlign = TextAlign.Center,
             )
-            Action("Go to Connections", strong = true, onClick = onConnections)
+            Action("Go to VPN", strong = true, onClick = onConnections)
         }
     }
 }
@@ -249,6 +251,8 @@ private fun Hero(p: Profile, order: List<ChainEntry>, host: MacHost, actions: Ac
         Box(Modifier.height(5.dp))
         Chooser(p, vault, host, actions, on)
         if (order.size > 1) Way(order.mapNotNull { Store.profile(it.id) }, if (on) statuses.mapValues { it.value.phase } else null)
+        Box(Modifier.padding(top = 13.dp, bottom = 10.dp)) { Line() }
+        FirewallSwitch(host, actions)
     }
 }
 
@@ -296,9 +300,9 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
     fun open(lane: Lane) {
         when {
             lane.kind == LaneKind.PROXY -> actions.open(Over.Details(lane.profile!!.id))
-            !whole -> if (lane.profile != null) actions.open(Over.Details(lane.profile.id)) else actions.go(Page.RULES)
+            !whole -> if (lane.profile != null) actions.open(Over.Details(lane.profile.id)) else actions.firewall(FirewallPart.RULES)
             // What the card shows is what opens: the rules when it has only sites.
-            lane.apps.isEmpty() && lane.sites.isNotEmpty() -> actions.go(Page.RULES)
+            lane.apps.isEmpty() && lane.sites.isNotEmpty() -> actions.firewall(FirewallPart.RULES)
             lane.kind == LaneKind.DIRECT -> actions.picking = AppRoutes.DIRECT
             // With all others blocked, the choice is who is not.
             lane.kind == LaneKind.BLOCKED -> actions.picking = if (vault.appRoutes.othersBlocked) SiteRules.VPN else AppRoutes.BLOCK
@@ -381,7 +385,7 @@ private fun TopApps(actions: Actions) {
                     Heading("Apps")
                     Note(if (live) "Using the internet now" else "Today")
                 }
-                Action("All apps") { actions.go(Page.APPS) }
+                Action("All apps") { actions.go(Page.REPORTS) }
             }
             if (apps.isEmpty()) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) { Note("Shown here once apps use the VPN. A click on one lets you choose its connection.") }
             apps.forEach { (app, used) ->

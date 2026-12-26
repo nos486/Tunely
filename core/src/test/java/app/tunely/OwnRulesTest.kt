@@ -2,6 +2,7 @@ package app.tunely
 
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
+import app.tunely.data.Filter
 import app.tunely.data.IpRange
 import app.tunely.data.KeyhanLogin
 import app.tunely.data.Kind
@@ -158,7 +159,7 @@ class OwnRulesTest {
         val vault = Vault(profiles = listOf(Profile(id = "a"), Profile(id = "b")), siteRules = emptyMap(), ownRules = listOf(OwnRule(sites = listOf("5.0.0.0/8"), target = "a")))
         setVault(vault)
         val targets = mapOf("1" to "a", "2" to AppRoutes.DIRECT, "3" to SiteRules.VPN, "4" to "b")
-        val front = DnsFront(main.localPort, appTarget = targets::get).start()
+        val front = DnsFront(main.localPort, named = { DnsFront.Route(DnsFront.BY_TARGET, app = targets[it]) }).start()
         try {
             assertEquals("main", ask(front, "7.7.7.7"))
             assertEquals("office", ask(front, "7.7.7.7", app = "1"))
@@ -184,7 +185,7 @@ class OwnRulesTest {
         assertEquals(emptyList<String>(), vault.ruleConnections)
         var others: String? = null
         val targets = mapOf("1" to AppRoutes.BLOCK, "2" to SiteRules.VPN)
-        val front = DnsFront(main.localPort, appTarget = targets::get, othersTarget = { others }).start()
+        val front = DnsFront(main.localPort, named = { DnsFront.Route(DnsFront.BY_TARGET, app = if (it == null) others else targets[it]) }).start()
         try {
             assertEquals("refused", ask(front, "5.1.1.1"))
             assertEquals("refused", ask(front, "www.bad.example"))
@@ -198,6 +199,39 @@ class OwnRulesTest {
             assertEquals("main", ask(front, "7.7.7.7", app = "2"))
             others = AppRoutes.DIRECT
             assertEquals("here", ask(front, "127.0.0.1", here.localPort))
+        } finally {
+            front.close()
+        }
+    }
+
+    /** The Mac's firewall without a connection: all goes direct, but what the user blocked. */
+    @Test
+    fun withoutAConnectionOnlyBlockingHolds() {
+        val here = server("here", socks = false)
+        val office = server("office")
+        TunnelHub.update("a") { TunnelStatus(phase = Phase.CONNECTED, proxyPort = office.localPort) }
+        val block = OwnRule(sites = listOf("127.0.0.0/8", "5.0.0.0/8"), target = AppRoutes.BLOCK)
+        val vault = Vault(profiles = listOf(Profile(id = "a")), siteRules = emptyMap(), ownRules = listOf(block), appRoutes = AppRoutes(filters = mapOf("mail" to listOf(Filter("127.0.0.1")))))
+        val ways = mapOf(
+            null to DnsFront.Route(DnsFront.BY_TARGET, app = DnsFront.GUARDED),
+            "1" to DnsFront.Route(DnsFront.BY_TARGET, app = AppRoutes.BLOCK, pkg = "game"),
+            "2" to DnsFront.Route(DnsFront.BY_TARGET, app = "a", only = true),
+            "3" to DnsFront.Route(DnsFront.BY_TARGET, app = DnsFront.GUARDED, pkg = "mail"),
+            "4" to DnsFront.Route(DnsFront.BY_TARGET, app = AppRoutes.DIRECT),
+        )
+        val front = DnsFront(0, dnsHere = true, named = { ways[it]!! }).start()
+        try {
+            setVault(vault)
+            assertEquals("refused", ask(front, "127.0.0.1", here.localPort))
+            assertEquals("here", ask(front, "127.0.0.1", here.localPort, app = "4"))
+            // A rule to a connection waits for one.
+            setVault(vault.copy(ownRules = listOf(block.copy(target = "a"))))
+            assertEquals("here", ask(front, "127.0.0.1", here.localPort))
+            assertEquals("refused", ask(front, "127.0.0.1", here.localPort, app = "1"))
+            assertEquals("office", ask(front, "7.7.7.7", app = "2"))
+            assertEquals("refused", ask(front, "127.0.0.1", here.localPort, app = "3"))
+            setVault(vault.copy(ownRules = emptyList(), appRoutes = AppRoutes()))
+            assertEquals("here", ask(front, "127.0.0.1", here.localPort, app = "3"))
         } finally {
             front.close()
         }

@@ -17,24 +17,30 @@ import androidx.compose.ui.unit.dp
 import app.tunely.Host
 import app.tunely.data.AppRoutes
 import app.tunely.data.ExitIp
+import app.tunely.data.Filter
 import app.tunely.data.KeyhanLogin
 import app.tunely.data.KeyhanServer
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
 import app.tunely.data.OwnRule
 import app.tunely.data.Profile
+import app.tunely.data.Protocol
 import app.tunely.data.RouteProfile
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Usage
 import app.tunely.data.UsageHistory
 import app.tunely.data.Used
+import app.tunely.geo.AdBlock
 import app.tunely.geo.GeoRules
 import app.tunely.mac.ui.Action
 import app.tunely.mac.ui.Actions
 import app.tunely.mac.ui.App
 import app.tunely.mac.ui.AppSheetContent
 import app.tunely.mac.ui.Field
+import app.tunely.mac.ui.FilterDraft
+import app.tunely.mac.ui.FilterForm
+import app.tunely.mac.ui.FirewallPart
 import app.tunely.mac.ui.KeyhanEditor
 import app.tunely.mac.ui.Look
 import app.tunely.mac.ui.NewProfile
@@ -44,14 +50,17 @@ import app.tunely.mac.ui.Over
 import app.tunely.mac.ui.Page
 import app.tunely.mac.ui.PickApps
 import app.tunely.mac.ui.PickAppsSheet
+import app.tunely.mac.ui.RequestSheetContent
 import app.tunely.mac.ui.SheetCard
 import app.tunely.mac.ui.Span
 import app.tunely.mac.ui.Status
 import app.tunely.ui.Traffic
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
+import app.tunely.vpn.Requests
 import kotlinx.serialization.json.Json
 import org.jetbrains.skia.EncodedImageFormat
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.awt.Color
@@ -66,7 +75,7 @@ class ScreensTest {
     @Test fun drawsEveryPage() {
         val dir = Files.createTempDirectory("tunely").toFile()
         val host = MacHost(dir, File(dir, "xray"), { ByteArray(32) }, SystemProxy(File(dir, "p.json")) { Finished(0, if (it[0] == "-listallnetworkservices") "note\nWi-Fi" else "Enabled: No") },
-            meter = AppMeter(emptyList(), { ProcessBuilder("sleep", "100").start() }))
+            meter = AppMeter(emptyList(), { ProcessBuilder("sleep", "100").start() }), vpn = FakeHelper(dir).vpn)
         host.setWholeMac(false)
         Host.current = host
         Store.init()
@@ -145,11 +154,42 @@ class ScreensTest {
         draw(File(out, "pick-apps.png")) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("Direct, without VPN", {}) { PickApps("They go around the VPN.", setOf("/Applications/Steam.app")) {} } } } }
         for ((name, way) in listOf("pick-vpn" to SiteRules.VPN, "pick-own" to list[0].id)) draw(File(out, "$name.png")) { Look(2) { PickAppsSheet(way, Actions(tunnels)) {} } }
         Store.setTheme(1)
-        for (span in Span.entries) draw(File(out, "apps-${span.name.lowercase()}.png")) { App(host, tunnels, first = Page.APPS, span = span) }
-        Store.setTheme(2)
+        for (span in Span.entries) draw(File(out, "reports-${span.name.lowercase()}.png")) { App(host, tunnels, first = Page.REPORTS, span = span) }
+        // The firewall, with requests as they come.
+        Store.setFirewall(true)
+        Store.setWatchAll(true)
+        Store.setVpnOnly(setOf("/Applications/Telegram.app"))
+        Store.putFilter(AppRoutes.EVERY, Filter("tracker.example"))
+        Store.putFilter("/Applications/Google Chrome.app", Filter("video.example.com", 443, Protocol.UDP, list[0].id))
+        Store.putFilter("/Applications/Slack.app", Filter(port = 25, on = false))
+        AdBlock.init()
+        val asked = listOf(
+            Triple("/Applications/Google Chrome.app", "www.example.com", 443), Triple("/Applications/Google Chrome.app", "video.example.com", 443),
+            Triple("/Applications/Telegram.app", "149.154.167.50", 443), Triple(AppMeter.SYSTEM, "time.example.com", 123),
+            Triple("/Applications/Weather.app", "api.weather.example", 443), Triple(MacApps.OTHERS, "203.0.113.9", 8080),
+            Triple("/Applications/Slack.app", "a.very.long.name.of.some.server.somewhere.in.the.cloud.example.com", 443),
+        ).mapIndexed { i, (app, site, to) ->
+            Requests.begin(app, to != 123, site, to)!!.apply {
+                way = if (app == AppMeter.SYSTEM) AppRoutes.DIRECT else if (i == 1) list[0].id else SiteRules.VPN
+                sent(ByteArray(600 * (i + 1)), 600 * (i + 1))
+                got(ByteArray(90_000), 9_000 * (i + 1))
+                if (i == 4) refuse(Requests.Why.APP)
+                if (i == 5) fail()
+                if (i == 6) end()
+            }
+        }
+        for (mode in 1..2) {
+            Store.setTheme(mode)
+            for (part in FirewallPart.entries) draw(File(out, "firewall-${part.name.lowercase()}-$mode.png"), 900) { App(host, tunnels, first = Page.FIREWALL, part = part) }
+        }
+        draw(File(out, "firewall-live-820.png"), 700, 820) { App(host, tunnels, first = Page.FIREWALL, part = FirewallPart.LIVE) }
+        val one = Requests.list().first { it.port == 443 && it.name == "video.example.com" }
+        draw(File(out, "request.png"), 900) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard(one.host, {}) { RequestSheetContent(one, listOf("203.0.113.20", "203.0.113.21"), one.app, Actions(tunnels)) } } } }
+        draw(File(out, "filter.png"), 900) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("New filter", {}) { FilterForm(FilterDraft("/Applications/Google Chrome.app", null, "example.com:443"), Actions(tunnels)) } } } }
+        asked.forEach { it.end() }
         val own = Store.vault.value.ownRules[0].id
         val overs = mapOf(
-            "dns" to Over.Dns, "log" to Over.Log,
+            "dns" to Over.Dns, "log" to Over.Log, "ads" to Over.Ads, "requests" to Over.Requests("/Applications/Telegram.app"),
             "details" to Over.Details(list[1].id), "details-ssh" to Over.Details(list[0].id),
             "edit-ssh" to Over.Edit(list[0]), "edit-v2ray" to Over.Edit(list[1]), "list" to Over.OwnList(own),
             "edit-openvpn" to Over.Edit(Profile(kind = Kind.OPENVPN, vpnConfig = "client\nremote vpn.example.com 1194 udp\nauth-user-pass\nca ca.crt\n")),
@@ -175,7 +215,7 @@ class ScreensTest {
         draw(File(out, "keyhan-light.png")) { Look(1) { KeyhanEditor(list[3], Actions(tunnels)) {} } }
         draw(File(out, "profile-new.png")) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("New profile", {}) { NewProfile(host, Actions(tunnels)) } } } }
         Store.addRoutes(RouteProfile(name = "Only Chrome", appRoutes = AppRoutes(mapOf("/Applications/Google Chrome.app" to SiteRules.VPN), othersBlocked = true)))
-        draw(File(out, "profile-rules.png")) { App(host, tunnels, first = Page.RULES) }
+        draw(File(out, "profile-rules.png")) { App(host, tunnels, first = Page.FIREWALL, part = FirewallPart.RULES) }
         Store.useRoutes(RouteProfile.FIRST)
         draw(File(out, "question.png")) {
             Look(2) {
@@ -188,12 +228,21 @@ class ScreensTest {
                 }
             }
         }
-        host.dropRoute()
+        // Without the VPN, only the firewall stays.
         list.forEach { Store.removeFrom(it.id) }
+        host.vpnDown(list[1].id)
+        host.syncWall()
+        assertEquals(WallState(up = true), host.wall.value)
+        draw(File(out, "firewall-alone.png")) { App(host, tunnels, first = Page.FIREWALL) }
         draw(File(out, "home-off.png")) { App(host, tunnels) }
         draw(File(out, "other-vpn.png"), 160) { Look(2) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(10.dp)) { for (o in listOf(OtherVpn("WireGuard", "x", true), OtherVpn())) OtherVpnBanner(o, {}) {} } } }
         list.forEach { Store.delete(it.id) }
+        Store.setFirewall(false)
+        host.syncWall()
+        assertEquals(WallState(), host.wall.value)
         draw(File(out, "home-empty.png")) { App(host, tunnels) }
+        draw(File(out, "firewall-off.png")) { App(host, tunnels, first = Page.FIREWALL) }
+        host.close()
     }
 
     /** In the thread that also draws the real window: Compose is not made for two. */

@@ -14,7 +14,12 @@ import java.security.MessageDigest
  * interface the way command line VPNs do, which takes an administrator. vpn.sh is the only part that
  * runs as one: macOS asks for the password the first time, and it stays until Tunely ends.
  */
-class Vpn(private val files: File, private val program: File, private val admin: (String) -> Finished = ::asAdministrator) {
+class Vpn(
+    private val files: File,
+    private val program: File,
+    private val folder: File = File("/var/run/tunely.${ProcessHandle.current().pid()}"),
+    private val admin: (String) -> Finished = ::asAdministrator,
+) {
     /** What goes into the tunnel. */
     enum class Range {
         /** All but the local network. */
@@ -28,7 +33,6 @@ class Vpn(private val files: File, private val program: File, private val admin:
 
     val port = freePort()
     private val pid = ProcessHandle.current().pid()
-    private val folder = File("/var/run/tunely.$pid")
     private val pipe = File(files, "vpn-$pid")
     private var number = 0
 
@@ -45,12 +49,13 @@ class Vpn(private val files: File, private val program: File, private val admin:
     /**
      * Makes the tunnel, or a new one. [names]: programs get stand-in addresses, and the proxy the
      * names; otherwise the proxy gets the questions for DNS. [beside] are addresses that stay outside.
-     * What the programs in [apps] send comes to the proxy with a login, whose name is their key there.
+     * What the programs in [apps] send comes to the proxy with a login, whose name is their key there. With
+     * [card], all others go straight out over that network card, and only their questions for DNS come here.
      */
     @Synchronized
-    fun up(names: Boolean, range: Range, beside: List<String> = emptyList(), apps: Map<Int, List<String>> = emptyMap()) {
+    fun up(names: Boolean, range: Range, beside: List<String> = emptyList(), apps: Map<Int, List<String>> = emptyMap(), card: String? = null) {
         if (answer() == null) install()
-        val a = tell("up", listOf(if (names) "names" else "servers", "${range.ordinal + 1}") + beside + words(apps))
+        val a = tell("up", listOf(if (names) "names" else "servers", "${range.ordinal + 1}") + beside + words(apps) + listOfNotNull(card?.let { "card=$it" }))
         if (a.getOrNull(1) != "up") throw IOException("The VPN did not start: ${a.getOrElse(2) { "no reason given" }}")
     }
 
@@ -128,7 +133,7 @@ class Vpn(private val files: File, private val program: File, private val admin:
             "-e", "on run argv",
             "-e", "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges",
             "-e", "end run",
-            command, "Tunely wants to send this Mac's traffic through your connection.",
+            command, "Tunely needs this to lead this Mac's traffic through its VPN and firewall.",
             timeoutSec = 300,
         )
     }

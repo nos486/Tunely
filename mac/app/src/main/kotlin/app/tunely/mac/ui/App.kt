@@ -62,9 +62,9 @@ import java.awt.datatransfer.StringSelection
 /** The same as the tabs of the Android app. */
 enum class Page(val title: String, val icon: ImageVector) {
     HOME("Home", TnIcons.Home),
-    CONNECTIONS("Connections", TnIcons.Servers),
-    APPS("Apps", TnIcons.Apps),
-    RULES("Rules", TnIcons.Route),
+    VPN("VPN", TnIcons.Servers),
+    FIREWALL("Firewall", TnIcons.Shield),
+    REPORTS("Reports", TnIcons.Chart),
     SETTINGS("Settings", TnIcons.Settings),
 }
 
@@ -80,13 +80,19 @@ sealed interface Over {
     data class Servers(val id: String) : Over
     data object Dns : Over
     data object Log : Over
+    data object Ads : Over
+    /** What one app connects to. */
+    data class Requests(val app: String) : Over
 }
 
 /** What a page can do besides showing itself. */
-class Actions(val tunnels: Tunnels, first: Over? = null, page: Page = Page.HOME) {
+class Actions(val tunnels: Tunnels, first: Over? = null, page: Page = Page.HOME, part: FirewallPart = FirewallPart.OVERVIEW) {
     internal var page by mutableStateOf(page)
         private set
     internal val over = mutableStateListOf<Over>().apply { first?.let(::add) }
+
+    /** What the firewall's page shows. */
+    internal var part by mutableStateOf(part)
 
     /** The app whose way is being chosen. */
     internal var app by mutableStateOf<String?>(null)
@@ -116,6 +122,11 @@ class Actions(val tunnels: Tunnels, first: Over? = null, page: Page = Page.HOME)
         over.clear()
         app = null
         picking = null
+    }
+
+    fun firewall(to: FirewallPart = FirewallPart.OVERVIEW) {
+        part = to
+        go(Page.FIREWALL)
     }
 
     fun open(o: Over) { over += o }
@@ -190,9 +201,9 @@ class Actions(val tunnels: Tunnels, first: Over? = null, page: Page = Page.HOME)
 
 /** [span] is what the page of apps shows first. */
 @Composable
-fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = Page.HOME, updates: Updates? = null, login: LoginItem? = null, over: Over? = null, span: Span = Span.LIVE) {
+fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = Page.HOME, updates: Updates? = null, login: LoginItem? = null, over: Over? = null, span: Span = Span.LIVE, part: FirewallPart = FirewallPart.OVERVIEW) {
     val theme by Store.theme.collectAsState()
-    val actions = remember { Actions(tunnels, over, first) }
+    val actions = remember { Actions(tunnels, over, first, part) }
     val page = actions.page
     LaunchedEffect(actions.message) {
         if (actions.message.isNotEmpty()) {
@@ -229,11 +240,13 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
                         is Over.Servers -> ServersPage(o.id, actions)
                         Over.Dns -> DnsPage(actions)
                         Over.Log -> LogPage(actions)
+                        Over.Ads -> AdsPage(host, actions)
+                        is Over.Requests -> RequestsPage(o.app, host, actions)
                         null -> when (page) {
                             Page.HOME -> HomePage(host, actions)
-                            Page.CONNECTIONS -> ConnectionsPage(host, actions)
-                            Page.APPS -> AppsPage(host, actions, span)
-                            Page.RULES -> RulesPage(actions)
+                            Page.VPN -> ConnectionsPage(host, actions)
+                            Page.FIREWALL -> FirewallPage(host, actions)
+                            Page.REPORTS -> ReportsPage(actions, span)
                             Page.SETTINGS -> SettingsPage(host, actions, updates, login)
                         }
                     }
@@ -280,17 +293,26 @@ private fun Sidebar(page: Page, host: MacHost, actions: Actions, onGo: (Page) ->
         Spacer(Modifier.weight(1f))
         val top = vault.vpnEntry?.let { Store.profile(it.id) }
         val state = stateOf(top, vault, statuses, route)
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(10.dp)).background(inset).clickable { onGo(Page.HOME) }.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Dot(state.color)
-            Column {
-                Text(state.short, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                val more = vault.proxies.size
-                Note(top?.displayName ?: if (more > 0) "$more ${if (more == 1) "proxy" else "proxies"} running" else "The VPN is off", lines = 1)
-            }
+        val more = vault.proxies.size
+        val wall = wallState(vault, host)
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(10.dp)).background(inset)) {
+            Doing(state.color, state.short, top?.displayName ?: if (more > 0) "$more ${if (more == 1) "proxy" else "proxies"} running" else "The VPN is off") { onGo(Page.HOME) }
+            Line()
+            Doing(wall.color, "Firewall", wall.short) { onGo(Page.FIREWALL) }
         }
+    }
+}
+
+/** In the sidebar's corner, on every page: how the VPN and the firewall are doing. */
+@Composable
+private fun Doing(color: Color, title: String, text: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    Dot(color)
+    Column {
+        Text(title, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Note(text, lines = 1)
     }
 }
 

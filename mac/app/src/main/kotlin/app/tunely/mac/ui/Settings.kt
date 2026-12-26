@@ -14,7 +14,6 @@ import app.tunely.data.Store
 import app.tunely.mac.LoginItem
 import app.tunely.mac.MacHost
 import app.tunely.mac.Updates
-import app.tunely.ui.TnIcons
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 
@@ -25,10 +24,6 @@ fun SettingsPage(host: MacHost, actions: Actions, updates: Updates?, login: Logi
     val whole by host.wholeMac.collectAsState()
     var atLogin by remember { mutableStateOf(login?.on == true) }
     PageFrame("Settings") {
-        Rows(
-            { Lead(TnIcons.Globe, "DNS server", dnsSummary(vault.dns)) { actions.open(Over.Dns) } },
-            { Lead(TnIcons.Logs, "Logs", "What each connection did, and why it failed") { actions.open(Over.Log) } },
-        )
         Caption("General")
         Rows(
             *listOfNotNull<@Composable () -> Unit>(
@@ -51,7 +46,7 @@ fun SettingsPage(host: MacHost, actions: Actions, updates: Updates?, login: Logi
                     if (whole) "All traffic of this Mac. macOS asks for an administrator's password the first time after Tunely opens."
                     else "Only programs that follow the Mac's proxy settings, such as Safari and Chrome. It needs no password.",
                 ) {
-                    Choice(listOf(true to "Every program", false to "Browsers"), whole) { if (vault.running.isEmpty()) host.setWholeMac(it) else actions.say("Stop the connections first") }
+                    Choice(listOf(true to "Every program", false to "Browsers"), whole) { if (vault.running.isEmpty()) { host.setWholeMac(it); actions.tunnels.guard() } else actions.say("Stop the connections first") }
                 }
             },
             { Toggle("Local network goes direct", "Printers, routers and other devices near you", vault.bypassLan) { on -> actions.save { Store.setBypassLan(on) } } },

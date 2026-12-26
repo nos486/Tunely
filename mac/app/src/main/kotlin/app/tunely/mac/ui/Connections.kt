@@ -58,8 +58,10 @@ fun ConnectionsPage(host: MacHost, actions: Actions) {
     val testable = vault.profiles.filter { Tunnels.supported(it) && !it.isKeyhan }
     val count = vault.profiles.size
     PageFrame(
-        "Connections", if (count == 0) "" else "$count saved" + if (vault.running.isEmpty()) "" else ", ${vault.running.size} running",
+        "VPN", if (count == 0) "" else "$count saved" + if (vault.running.isEmpty()) "" else ", ${vault.running.size} running",
         actions = {
+            val on = vault.vpnEntry != null
+            val plan = focus(vault, host, actions.chosen)?.let { orderOf(vault, host, it) }
             if (vault.running.isNotEmpty()) Action("Stop all", color = Status.Bad) { actions.tunnels.stopAll() }
             else if (vault.hasLast) Action("Connect again") { actions.tunnels.resume() }
             if (testable.isNotEmpty()) MenuOf({
@@ -69,6 +71,7 @@ fun ConnectionsPage(host: MacHost, actions: Actions) {
                 )
             }) { open -> Action("Test", icon = TnIcons.Pulse, onClick = open) }
             AddMenu(host, actions, strong = true) { adding = true }
+            if (on || plan != null) Switch(on) { if (it) actions.run(plan.orEmpty()) else actions.tunnels.disconnect() }
         },
         scroll = false,
     ) {

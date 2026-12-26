@@ -5,10 +5,11 @@
 # Anyone could write to the pipe, so it only takes words it knows, IPv4 addresses and the paths or
 # names of programs. The program it runs is its own copy, checked first, and the config is made here.
 #
-#   up <number> <names|servers> <routes 1-3> [address that stays outside | app=<1-99>:<program>]...
+#   up <number> <names|servers> <routes 1-3> [address that stays outside | app=<1-999>:<program> | card=<name>]...
 #
 # A program with app= comes to the proxy with that number as its login. A path that ends with / is all
 # in that folder. Spaces are %20 and percent signs %25.
+# With card=, all other programs go straight out over that network card, and only their DNS comes to the proxy.
 #   down <number>
 #   quit
 #
@@ -37,35 +38,56 @@ if [ "$(shasum -a 256 "$dir/xray" | cut -d' ' -f1)" != "$sum" ]; then
 fi
 chmod 755 "$dir/xray"
 
-pid= name= mode= range= outside=() apps=() router= number=0 wanted= starts=0 since=0
+pid= name= mode= range= card= outside=() apps=() router= number=0 wanted= starts=0 since=0
 
 config() {
-    local sniff= more= rules= extra= app n last= end=']}'
-    # They come in the order of their numbers: a proxy and a rule for each number.
+    local sniff= more= rules= extra= app n last= table= dns=front rest=front
     for app in ${apps[@]+"${apps[@]}"}; do
         n=${app%%:*}
-        if [ "$n" = "$last" ]; then
-            rules="$rules,\"${app#*:}\""
-        else
-            more="$more,{\"tag\":\"app$n\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$port,\"users\":[{\"user\":\"$n\",\"pass\":\"-\"}]}]}}"
-            rules="$rules${last:+$end},{\"inboundTag\":[\"tun\"],\"outboundTag\":\"app$n\",\"process\":[\"${app#*:}\""
-            last=$n
-        fi
+        # They come in the order of their numbers.
+        [ "$n" = "$last" ] || more="$more,{\"tag\":\"app$n\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$port,\"users\":[{\"user\":\"$n\",\"pass\":\"-\"}]}]}}"
+        last=$n
+        table="$table  [\"${app#*:}\"] = \"app$n\","$'\n'
     done
-    rules="$rules${last:+$end}"
+    if [ -n "$card" ]; then
+        rest=rest
+        more="$more,{\"tag\":\"rest\",\"protocol\":\"freedom\",\"settings\":{\"finalRules\":[{\"action\":\"allow\"}]},\"streamSettings\":{\"sockopt\":{\"interface\":\"$card\"}}}"
+    fi
     if [ "$mode" = names ]; then
         # Names get a stand-in address here, and the connection gets the name. So they are looked up at the other end.
         sniff=',"sniffing":{"enabled":true,"destOverride":["fakedns"],"metadataOnly":true}'
         more="$more"',{"tag":"dns","protocol":"dns","settings":{"rules":[{"action":"hijack","qType":"1,28"},{"action":"return","rCode":0}]}}'
         extra=',"fakedns":[{"ipPool":"100.64.0.0/10","poolSize":10000}],"dns":{"servers":["fakedns"],"queryStrategy":"UseIPv4"}'
-        rules='{"inboundTag":["tun"],"port":53,"outboundTag":"dns"}'"$rules"
+        dns=dns
+    fi
+    rules="\"rules\":[{\"inboundTag\":[\"tun\"],\"port\":53,\"outboundTag\":\"$dns\"},{\"inboundTag\":[\"tun\"],\"outboundTag\":\"$rest\"}]"
+    if [ -n "$table" ]; then
+        # A rule for each app would look through all processes each time. This looks once for each connection: for
+        # the program's name, its path, and then each folder that it is in, the innermost first.
+        cat > "$dir/route.lua" <<END
+local xray = require("xray.router")
+local apps = {
+$table}
+function HandleRoute(context, inbound, source, port)
+  if port == 53 then return "$dns" end
+  local _, name, path = xray.FindProcess(context)
+  if not path or path == "" then return "$rest" end
+  local to = apps[name] or apps[path]
+  while not to and path ~= "" do
+    path = string.match(path, "^(.*/)[^/]+/?\$") or ""
+    to = apps[path]
+  end
+  return to or "$rest"
+end
+END
+        rules="\"script\":\"$dir/route.lua\""
     fi
     cat <<END
 {"log":{"loglevel":"warning"},
  "inbounds":[{"tag":"tun","protocol":"tun","port":0,"settings":{"name":"$name","mtu":4064,"gateway":["198.18.0.5/29"],
   "autoSystemRoutingTable":[${routes[$range]}]}$sniff}],
  "outbounds":[{"tag":"front","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":$port}]}}$more]$extra,
- "routing":{"rules":[${rules#,}]}}
+ "routing":{$rules}}
 END
 }
 
@@ -164,11 +186,13 @@ while kill -0 "$app" 2>/dev/null; do
             case "${words[2]}" in names|servers) ;; *) continue ;; esac
             case "${words[3]}" in [1-3]) ;; *) continue ;; esac
             stop
-            number=${words[1]} mode=${words[2]} range=$((words[3] - 1)) outside=() apps=() starts=0 wanted=yes
+            number=${words[1]} mode=${words[2]} range=$((words[3] - 1)) card= outside=() apps=() starts=0 wanted=yes
             for word in "${words[@]:4}"; do
                 if [[ $word =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
                     outside+=("$word")
-                elif [[ $word =~ ^app=[1-9][0-9]?:([A-Za-z0-9._-]+|/.*)$ ]]; then
+                elif [[ $word =~ ^card=[a-z]+[0-9]+$ ]]; then
+                    card=${word#card=}
+                elif [[ $word =~ ^app=[1-9][0-9]{0,2}:([A-Za-z0-9._-]+|/.*)$ ]]; then
                     word=${word#app=} word=${word//\%20/ } word=${word//\%25/%}
                     # Nothing that could end a string in the config.
                     case "$word" in *[\"\\]* | *[[:cntrl:]]*) ;; *) apps+=("$word") ;; esac

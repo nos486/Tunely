@@ -289,7 +289,7 @@ data class Vault(
     val routeProfile: String = RouteProfile.FIRST,
     /** Keyhan's section is in use (Settings). Off: it is hidden and never runs. See [withKeyhan]. */
     val keyhanOn: Boolean = false,
-    /** Android: whether Tunely is on, as last chosen. Null until it was; read [on] instead. */
+    /** Whether Tunely is on, or on a Mac its firewall, as last chosen. Null until it was; read [on] instead. */
     val power: Boolean? = null,
     /**
      * Android: its VPN stays up for as long as Tunely is on, whether or not a connection has it. Without one,
@@ -298,13 +298,13 @@ data class Vault(
     val keepVpn: Boolean = false,
     /** Android: the ad blocker, see [app.tunely.geo.AdBlock]. */
     val ads: AdSettings = AdSettings(),
-    /** Android: apps whose requests the user looks at. They are in the VPN for that, the direct ones too. */
+    /** Apps whose requests the user looks at. They are in the VPN for that, the direct ones too. */
     val watched: Set<String> = emptySet(),
-    /** Android: the requests of all apps are recorded. Those that go direct stay out, unless they are [watched]. */
+    /** The requests of all apps are recorded. Those that go direct stay out, unless they are [watched]. */
     val watchAll: Boolean = false,
     /** Android: with [watchAll], those that go direct are in the VPN too, and only pass through it. */
     val watchDirect: Boolean = false,
-    /** Android: about apps that are installed while Tunely is on. */
+    /** About apps that are installed while Tunely is on. */
     val onNewApp: OnNewApp = OnNewApp.ASK,
 ) {
     /**
@@ -757,7 +757,7 @@ data class AppRoutes(
     /** Package name → the one kind of network it may use, whichever way it goes. Read [pinned] instead. */
     val nets: Map<String, NetPin> = emptyMap(),
     /**
-     * Android: apps that go through a VPN connection or nowhere, also while the VPN is off for all others.
+     * Apps that go through a VPN connection or nowhere, also while the VPN is off for all others.
      * Which one is in [apps], as for any other; see [settled].
      */
     val vpnOnly: Set<String> = emptySet(),
@@ -958,7 +958,7 @@ data class DnsSettings(
     /** Keep answers for their TTL, so a name is asked once. */
     val cache: Boolean = true,
     /**
-     * Android, and only in the global settings: [servers] are asked while no connection has the VPN too, then
+     * Only in the global settings: [servers] are asked while no connection has the VPN too, then
      * directly. Otherwise names are looked up as if Tunely weren't there, by the DNS server of the network.
      */
     val alone: Boolean = false,

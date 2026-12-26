@@ -69,6 +69,13 @@ class Outside(private val program: File, private val network: () -> MacNetwork? 
         }
     }
 
+    /** The network card that the Mac uses now, or null while there is none. */
+    fun card(): String? = network()?.card
+
+    /** The DNS servers of the network that this leads out to. */
+    @Synchronized
+    fun dns(): List<String> = (on?.first ?: network())?.dns ?: throw IOException("This Mac has no network")
+
     /** Opens it again if it ended by itself. */
     @Synchronized
     fun check() {

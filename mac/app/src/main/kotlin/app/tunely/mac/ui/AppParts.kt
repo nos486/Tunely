@@ -113,6 +113,7 @@ internal fun rememberApps(also: Set<String> = emptySet()): List<String>? {
 @Composable
 fun WayTag(app: String, vault: Vault) {
     val way = vault.wayOfApp(app)
+    if (app in vault.appRoutes.vpnOnly && way != AppRoutes.BLOCK) return Tag("VPN only", accent)
     when (way) {
         AppRoutes.DIRECT -> Tag("Direct", Status.Good)
         AppRoutes.BLOCK -> Tag("Blocked", Status.Bad)
@@ -173,10 +174,21 @@ internal fun AppSheetContent(app: String, host: MacHost, actions: Actions) {
         }
         DayBars(daily.map { it.total }, picked, accent, 48.dp, describe = { "${date(it)}: ${formatBytes(daily[it].total)}" }) { picked = if (picked == it) null else it }
     }
-    if (isNoApp(app)) {
-        Note(if (app == AppMeter.SYSTEM) "Parts of macOS itself. They go with all other apps, and nothing else can be chosen for them." else "Tunely doesn't know where this program is, so nothing can be chosen for it.")
+    if (vault.records(app) || app == MacApps.OTHERS) Rows({
+        Lead(TnIcons.Pulse, "Requests", "Where it connects to, and what of that is blocked") {
+            actions.app = null
+            actions.open(Over.Requests(app))
+        }
+    })
+    if (app == MacApps.OTHERS) {
+        Note("Programs that Tunely doesn't know yet, or that had ended before it could look which ones they were. They go with all other apps.")
         return
     }
+    if (!app.startsWith("/")) {
+        Note("Tunely doesn't know where this program is, so nothing can be chosen for it.")
+        return
+    }
+    if (app == AppMeter.SYSTEM) Note("Parts of macOS itself, such as updates, iCloud and notifications.")
     if (!whole) {
         AppsNeedVpn(actions)
         return
@@ -189,11 +201,25 @@ internal fun AppSheetContent(app: String, host: MacHost, actions: Actions) {
     fun choose(way: String?) {
         if (way != own) actions.save { Store.setApp(app, way) }
     }
-    Caption("While the VPN is on, it goes")
+    Caption("This app goes")
     Option("Like all other apps", if (without == AppRoutes.DIRECT) "Direct now" else if (without == AppRoutes.BLOCK) "Blocked now" else vpn, own == null, { WayIcon(TnIcons.Apps, muted) }) { choose(null) }
     if (without != SiteRules.VPN || own == SiteRules.VPN) Option("VPN", vpn, own == SiteRules.VPN, { WayIcon(TnIcons.Lock, accent) }) { choose(SiteRules.VPN) }
     Option("Direct", "Around the VPN, over this Mac's own internet", own == AppRoutes.DIRECT, { WayIcon(TnIcons.Globe, Status.Good) }) { choose(AppRoutes.DIRECT) }
-    Option("Blocked", "No internet for this app", own == AppRoutes.BLOCK, { WayIcon(TnIcons.Close, Status.Bad) }) { choose(AppRoutes.BLOCK) }
+    Option("Blocked", "No internet for this app, with the VPN and without it", own == AppRoutes.BLOCK, { WayIcon(TnIcons.Close, Status.Bad) }) { choose(AppRoutes.BLOCK) }
+    val way = vault.wayOfApp(app)
+    if (way != AppRoutes.DIRECT && way != AppRoutes.BLOCK || app in vault.appRoutes.vpnOnly) Rows({
+        Toggle("Only through the VPN", "No internet for it while no connection is up", app in vault.appRoutes.vpnOnly) { on ->
+            actions.save { Store.setVpnOnly(if (on) vault.appRoutes.vpnOnly + app else vault.appRoutes.vpnOnly - app) }
+        }
+    })
+    if (!vault.on && (own == AppRoutes.BLOCK || app in vault.appRoutes.vpnOnly)) WallHint(vault, actions)
+    if (!vault.records(app)) Rows({
+        Lead(TnIcons.Pulse, "See its requests", "Where it connects to, to block single sites or addresses") {
+            actions.app = null
+            actions.save { Store.setWatched(app, true) }
+            actions.open(Over.Requests(app))
+        }
+    })
     if (MacApps.name(app) == "Safari") Note("macOS loads Safari's pages together with those that other apps show, so this holds for some of them too.")
 
     val others = targets(vault, own = true)
@@ -226,7 +252,8 @@ internal fun PickAppsSheet(target: String, actions: Actions, onClose: () -> Unit
     val everyone = vpn && vault.allUseVpn
     val known = remember(target) { routes.apps.keys + Usage.history.value.last.keys }
     val all = rememberApps(known)
-    val before = remember(target, all) { if (vpn) vault.vpnApps((known + all.orEmpty()).filterNot(::isNoApp)) else routes.appsOf(target).toSet() }
+    val only = target == AppRoutes.VPN_ONLY
+    val before = remember(target, all) { if (only) routes.vpnOnly else if (vpn) vault.vpnApps((known + all.orEmpty()).filterNot(::isNoApp)) else routes.appsOf(target).toSet() }
     /** Null as long as nothing was changed. */
     var ticks by remember(target) { mutableStateOf<Set<String>?>(null) }
     val picked = ticks ?: before
@@ -236,17 +263,19 @@ internal fun PickAppsSheet(target: String, actions: Actions, onClose: () -> Unit
     val sites = vault.ownRulesTo(target).map { it.displayName } + vault.rulesTo(target).map { SiteRules.name(it).substringBefore(':') }
     fun save() {
         if (picked == before) return
-        actions.save { if (vpn) Store.setVpnApps(picked - before, before - picked) else Store.setApps(target, picked) }
+        actions.save { if (only) Store.setVpnOnly(picked) else if (vpn) Store.setVpnApps(picked - before, before - picked) else Store.setApps(target, picked) }
     }
     val title = when (target) {
         AppRoutes.DIRECT -> "Direct, without VPN"
         AppRoutes.BLOCK -> "Blocked apps"
+        AppRoutes.VPN_ONLY -> "VPN only"
         SiteRules.VPN -> if (routes.othersBlocked) "Apps with internet" else "Apps that use the VPN"
         else -> "Apps for ${name.orEmpty()}"
     }
     val what = when (target) {
         AppRoutes.DIRECT -> "They go around the VPN, over this Mac's own internet."
-        AppRoutes.BLOCK -> "They have no internet while the VPN is on."
+        AppRoutes.BLOCK -> "They have no internet, with the VPN and without it, while the firewall is on."
+        AppRoutes.VPN_ONLY -> "They never go out but through a VPN connection. While the VPN is off for all others, one runs only for them."
         SiteRules.VPN -> if (routes.othersBlocked) "They use the VPN. All others are blocked." else if (everyone) "They use the VPN, and so do new ones. One that isn't ticked goes around it." else "They use the VPN's connection, whatever all other apps do."
         else -> "They always use this connection while the VPN is on."
     }
@@ -266,7 +295,7 @@ internal fun PickAppsSheet(target: String, actions: Actions, onClose: () -> Unit
         }
         if (sites.isNotEmpty()) Lead(TnIcons.Route, "Sites that go this way too", sites.joinToString(", ")) {
             save()
-            actions.go(Page.RULES)
+            actions.firewall(FirewallPart.RULES)
         }
         PickApps(what, picked, first = before) { ticks = it }
     }

@@ -55,29 +55,41 @@ internal fun targets(vault: Vault, own: Boolean): List<Profile> = vault.shownPro
 private fun targetChoices(vault: Vault, own: Boolean, chosen: String?, onChoose: (String) -> Unit): List<MenuChoice?> = listOf(
     MenuChoice("Direct", "Not through the VPN", chosen = chosen == AppRoutes.DIRECT) { onChoose(AppRoutes.DIRECT) },
     MenuChoice("Through the VPN", "The connection with this Mac's traffic", chosen = chosen == SiteRules.VPN) { onChoose(SiteRules.VPN) },
-    MenuChoice("Blocked", "Goes nowhere while the VPN is on", chosen = chosen == AppRoutes.BLOCK) { onChoose(AppRoutes.BLOCK) },
+    MenuChoice("Blocked", "Goes nowhere, with the VPN and without it", chosen = chosen == AppRoutes.BLOCK) { onChoose(AppRoutes.BLOCK) },
     null,
 ) + targets(vault, own).map { p -> MenuChoice(p.displayName, "Runs next to the VPN for this", chosen = chosen == p.id) { onChoose(p.id) } }
 
-/** Where addresses, sites, countries and services go while a connection has this Mac's traffic. */
+/** The button of the page of rules. */
 @Composable
-fun RulesPage(actions: Actions) {
+internal fun AddRule(actions: Actions) {
+    val vault by Store.vault.collectAsState()
+    var adding by remember { mutableStateOf(false) }
+    var filtering by remember { mutableStateOf(false) }
+    MenuOf({
+        listOf(
+            MenuChoice("A filter", "One site, address or port, for one app or for all", TnIcons.Shield) { filtering = true },
+            MenuChoice("IP addresses or sites", "Ranges and names that you type in", TnIcons.Edit) { actions.open(Over.OwnList(null)) },
+            MenuChoice("A service or a country", "Such as YouTube, or sites in Iran", TnIcons.Globe) { adding = true },
+            MenuChoice("An app", "Such as Telegram, under Apps", TnIcons.Apps) { actions.firewall(FirewallPart.APPS) },
+        )
+    }) { open -> Action("Add a rule", strong = true, icon = TnIcons.Plus, onClick = open) }
+    if (adding) AddSheet(vault, { adding = false }) { key, target ->
+        adding = false
+        actions.save { Store.setRule(key, target) }
+    }
+    if (filtering) FilterSheet(AppRoutes.EVERY, null, "", actions) { filtering = false }
+}
+
+/** Where addresses, sites, countries and services go. */
+@Composable
+internal fun RulesPart(actions: Actions) {
     val vault by Store.vault.collectAsState()
     val status by GeoRules.status.collectAsState()
     val scope = rememberCoroutineScope()
-    var adding by remember { mutableStateOf(false) }
     LaunchedEffect(vault.rules.keys) { GeoRules.sync(onlyMissing = true) }
     val busy = vault.rules.keys.any { status[it]?.updating == true }
 
-    PageFrame("Rules", "Where sites and addresses go", actions = {
-        MenuOf({
-            listOf(
-                MenuChoice("IP addresses or sites", "Ranges and names that you type in", TnIcons.Edit) { actions.open(Over.OwnList(null)) },
-                MenuChoice("A service or a country", "Such as YouTube, or sites in Iran", TnIcons.Globe) { adding = true },
-                MenuChoice("An app", "Such as Telegram, on the Apps page", TnIcons.Apps) { actions.go(Page.APPS) },
-            )
-        }) { open -> Action("Add a rule", strong = true, icon = TnIcons.Plus, onClick = open) }
-    }) {
+    Scrolling {
         Panel {
             Setting("Everything without a rule", if (vault.restDirect) "Only what a rule sends into the VPN uses it" else "All traffic uses the VPN, except what a rule sends elsewhere") {
                 Choice(listOf(false to "Uses the VPN", true to "Goes direct"), vault.restDirect) { actions.save { Store.setRestDirect(it) } }
@@ -116,6 +128,9 @@ fun RulesPage(actions: Actions) {
             }
         }.toTypedArray())
 
+        Caption("Filters, for one app or for all")
+        FilterList(null, actions)
+
         val listed = vault.rules - SiteRules.IRAN
         Caption("Services and countries")
         if (listed.isEmpty()) Note("None")
@@ -137,13 +152,9 @@ fun RulesPage(actions: Actions) {
             Action(if (busy) "Updating…" else "Update lists", enabled = !busy) { scope.launch(Dispatchers.IO) { runCatching { GeoRules.updateAll() } } }
         }
         if (vault.effectiveDns.route == DnsRoute.REMOTE && vault.rules.keys.any { SiteRules.isCountry(it) && it != SiteRules.IRAN }) {
-            Note("With DNS at the other end, sites of a country under names like .com are missed. Choose DNS servers of your own in Settings to catch them.")
+            Note("With DNS at the other end, sites of a country under names like .com are missed. Choose DNS servers of your own in the firewall's overview to catch them.")
         }
-        Note("If two rules match, your own lists win, then the app's, then services, then countries. An app that goes direct or is blocked is so for everything. Of two lists, the narrower range or the longer name wins. A connection chosen for a rule runs next to the VPN, and if it is down, its traffic is blocked rather than sent another way.")
-    }
-    if (adding) AddSheet(vault, { adding = false }) { key, target ->
-        adding = false
-        actions.save { Store.setRule(key, target) }
+        Note("If two match, filters win, then your own lists, then the app's way, then services, then countries. An app that goes direct or is blocked is so for everything. Of two lists, the narrower range or the longer name wins. A connection chosen for a rule runs next to the VPN, and if it is down, its traffic is blocked rather than sent another way.")
     }
 }
 
@@ -229,7 +240,7 @@ fun OwnListPage(id: String?, actions: Actions) {
         Panel {
             Option("Through the VPN", "The connection with this Mac's traffic", target == SiteRules.VPN) { target = SiteRules.VPN }
             Option("Direct", "Around the VPN, over this Mac's own network", target == AppRoutes.DIRECT) { target = AppRoutes.DIRECT }
-            Option("Blocked", "Nobody gets there while the VPN is on", target == AppRoutes.BLOCK) { target = AppRoutes.BLOCK }
+            Option("Blocked", "Nobody gets there, with the VPN and without it", target == AppRoutes.BLOCK) { target = AppRoutes.BLOCK }
             targets(vault, own = true).forEach { p -> Option("Through ${p.displayName}", "${p.address}. Runs next to the VPN for this", target == p.id) { target = p.id } }
         }
     }

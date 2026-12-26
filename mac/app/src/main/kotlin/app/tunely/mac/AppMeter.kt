@@ -163,10 +163,10 @@ class AppMeter(
         private const val OWN = ""
         private const val WATCHED_SEC = 1
         private const val ALONE_SEC = 10
-        private val SYSTEM_FOLDERS = listOf("/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/")
+        val SYSTEM_FOLDERS = listOf("/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/")
 
         /** The name of an app in [Usage]. */
-        fun name(app: String): String = if (app == SYSTEM) "macOS" else MacApps.name(app)
+        fun name(app: String): String = if (app == SYSTEM) "macOS" else if (app == MacApps.OTHERS) "Other programs" else MacApps.name(app)
 
         /**
          * nettop looks for keys on its input even here, and never rests when that has ended: with
