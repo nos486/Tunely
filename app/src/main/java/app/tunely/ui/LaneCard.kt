@@ -31,11 +31,12 @@ import app.tunely.ssh.formatBytes
 /** One way in the graph on the home screen, and who takes it. */
 @Composable
 fun LaneCard(lane: Lane, look: LaneLook, st: TunnelStatus?, exit: ExitIp?, modifier: Modifier, onClick: () -> Unit) {
+    val (fill, edge) = look.strength
     val shape = RoundedCornerShape(Ds.radiusM)
-    val speed = if (look.flows) Traffic.of(lane.profile?.id).lastOrNull() else null
+    val speed = if (!look.flows) null else if (lane.kind == LaneKind.DIRECT) look.rate.takeIf { look.busy } else Traffic.of(lane.profile?.id).lastOrNull()?.let { it.up + it.down }
     Column(
-        modifier.fillMaxWidth().clip(shape).background(look.color.copy(alpha = if (look.flows || look.closed) 0.08f else 0.03f))
-            .border(1.dp, look.color.copy(alpha = if (look.flows || look.closed) 0.35f else 0.15f), shape)
+        modifier.fillMaxWidth().clip(shape).background(look.color.copy(alpha = fill))
+            .border(1.dp, look.color.copy(alpha = edge), shape)
             .clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 11.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) {
@@ -67,7 +68,7 @@ fun LaneCard(lane: Lane, look: LaneLook, st: TunnelStatus?, exit: ExitIp?, modif
                     color = if (trouble) StatusColors.Bad else MaterialTheme.colorScheme.onSurfaceVariant, lines = 1,
                 )
             }
-            if (speed != null) Text(formatBytes(speed.up + speed.down) + "/s", fontFamily = Mono, fontSize = Ds.textMono, color = look.color, maxLines = 1)
+            if (speed != null) Text(formatBytes(speed) + "/s", fontFamily = Mono, fontSize = Ds.textMono, color = look.color, maxLines = 1)
         }
         if (lane.apps.isNotEmpty()) AppIconStack(lane.apps, max = 6, size = 22.dp)
         if (lane.sites.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

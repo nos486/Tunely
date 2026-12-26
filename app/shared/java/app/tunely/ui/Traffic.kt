@@ -27,6 +27,32 @@ object Traffic {
     /** The newest last. */
     fun of(id: String?): List<Speed> = speeds[id].orEmpty()
 
+    /** That of the last seconds at its fastest, so that one quiet second doesn't look like the end. */
+    fun lately(id: String?): Long = of(id).takeLast(LATELY).maxOfOrNull { it.up + it.down } ?: 0
+
+    /** Everything that the device sends and receives, for [around]. Goes with each [sample]. */
+    fun sampleAll(s: Speed) {
+        speeds[ALL] = (of(ALL) + s).takeLast(SECONDS)
+    }
+
+    /**
+     * What goes around all connections: the rest of everything after what [outer] carry, the
+     * connections that reach the internet by themselves. The two are not counted at the same moment, so
+     * theirs is taken from a second more at each end, and with something for what encryption adds. So
+     * little next to much isn't seen, but nothing is seen where there is none.
+     */
+    fun around(outer: Collection<String>): Long {
+        val all = of(ALL).dropLast(1).takeLast(WINDOW)
+        if (all.isEmpty()) return 0
+        val sum = all.sumOf { it.up + it.down }
+        val theirs = outer.sumOf { id -> of(id).takeLast(WINDOW + 2).sumOf { it.up + it.down } }
+        return ((sum - theirs * 115 / 100) / all.size).coerceAtLeast(0)
+    }
+
+    private const val ALL = " all"
+    private const val LATELY = 3
+    private const val WINDOW = 6
+
     private var from = 0L
 
     /** After a time without samples. The bytes are not counted then either, so those from before [now] would make a peak. */

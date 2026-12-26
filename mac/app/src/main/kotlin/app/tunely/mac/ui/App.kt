@@ -43,6 +43,7 @@ import app.tunely.data.ChainEntry
 import app.tunely.data.Profile
 import app.tunely.data.RouteProfile
 import app.tunely.data.Store
+import app.tunely.data.Usage
 import app.tunely.mac.LoginItem
 import app.tunely.mac.MacHost
 import app.tunely.mac.Tunnels
@@ -50,6 +51,7 @@ import app.tunely.mac.Updates
 import app.tunely.service.TunnelHub
 import app.tunely.ui.KeepFlags
 import app.tunely.ui.TnIcons
+import app.tunely.ui.Speed
 import app.tunely.ui.Traffic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -203,6 +205,8 @@ fun App(host: MacHost, tunnels: Tunnels, problem: String? = null, first: Page = 
             if (seen) Traffic.restart()
             while (seen) {
                 Traffic.sample(TunnelHub.status.value)
+                val all = Usage.speeds.value.map { it.second }
+                Traffic.sampleAll(Speed(all.sumOf { it.up }, all.sumOf { it.down }))
                 delay(1_000)
             }
         }

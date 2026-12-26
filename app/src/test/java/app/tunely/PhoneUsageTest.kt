@@ -2,11 +2,15 @@ package app.tunely
 
 import app.tunely.data.UsageHistory
 import app.tunely.data.Used
+import app.tunely.service.TunnelStatus
+import app.tunely.ui.Speed
+import app.tunely.ui.Traffic
 import app.tunely.vpn.PhoneUsage
 import app.tunely.vpn.aroundVpn
 import app.tunely.vpn.since
 import app.tunely.vpn.speedsOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneUsageTest {
@@ -34,5 +38,27 @@ class PhoneUsageTest {
         // Only half as much goes around the VPN now.
         assertEquals(listOf("a" to Used(0, 500), "d" to Used(0, 150), "b" to Used(0, 150)), speedsOf(vpn, around, 800))
         assertEquals(vpn, speedsOf(vpn, emptyMap(), 800))
+    }
+
+    @Test fun onlyWhatTheConnectionsDontCarryGoesAroundThem() {
+        // Counted a second later than the phone's, in bursts.
+        val bursts = listOf(0L, 0L, 5_000_000L, 0L, 0L, 0L, 3_000_000L, 0L, 0L, 0L, 0L, 0L)
+        fun run(direct: Long): Long {
+            Traffic.restart(0)
+            var sent = 0L
+            Traffic.sample(mapOf("a" to TunnelStatus(proxyPort = 1)), now = 0)
+            bursts.forEachIndexed { i, b ->
+                Traffic.sampleAll(Speed(0, bursts.getOrElse(i + 1) { 0 } * 104 / 100 + direct))
+                sent += b
+                Traffic.sample(mapOf("a" to TunnelStatus(received = sent, proxyPort = 1)), now = (i + 1) * 1000L)
+                if (direct == 0L) assertEquals(0L, Traffic.around(setOf("a")))
+            }
+            return Traffic.around(setOf("a"))
+        }
+        assertEquals(0L, run(0))
+        assertTrue(run(2_000_000) > 1_000_000)
+        assertEquals(2_520_000L, Traffic.around(emptyList()))
+        assertEquals(0L, Traffic.lately("a"))
+        Traffic.restart()
     }
 }

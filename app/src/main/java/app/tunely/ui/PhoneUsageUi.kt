@@ -55,6 +55,13 @@ fun usageSpeeds(): List<Pair<String, Used>> {
     return remember(vpn, phone, now) { speedsOf(vpn, phone.around, now.speed.total) }
 }
 
+/** Bytes a second that apps send and receive around the VPN, as far as Android tells. */
+@Composable
+fun speedAround(): Long {
+    val vpn by Usage.speeds.collectAsState()
+    return (usageSpeeds().sumOf { it.second.total } - vpn.sumOf { it.second.total }).coerceAtLeast(0)
+}
+
 /** Opens Android's page where Tunely gets "Usage access". */
 fun askUsageAccess(ctx: Context) {
     // Some phones only have the list of all apps.

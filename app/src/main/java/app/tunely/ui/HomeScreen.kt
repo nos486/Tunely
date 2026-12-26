@@ -64,6 +64,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.tunely.Attention
 import app.tunely.R
 import app.tunely.data.AppRoutes
 import app.tunely.data.Profile
@@ -163,6 +164,8 @@ fun HomeScreen(
             }
             if (top == null) return@LazyColumn
             item(key = "graph") {
+                val seen by Attention.watched.collectAsState()
+                val around = speedAround()
                 val today = LocalDate.now().toEpochDay()
                 val used = remember(history, today) { history.apps(RECENT_DAYS, today).map { it.first }.filterNot(::isNoApp) }
                 val lanes = remember(vault, used, last, opened) { lanesOf(vault, used, last, opened, split = AppRouter.supported) }
@@ -178,6 +181,9 @@ fun HomeScreen(
                             },
                         )
                     }
+                    // The connections that reach the internet by themselves, not through another one.
+                    val outer = statuses.filterValues { it.proxyPort != 0 }.keys - vault.chain.drop(1).map { it.id }.toSet()
+                    fun rate(lane: Lane): Long = if (lane.kind == LaneKind.DIRECT) maxOf(around, Traffic.around(outer)) else Traffic.lately(lane.profile?.id)
                     fun open(lane: Lane) {
                         val others = if (AppRouter.supported) vault.appRoutes.others else SiteRules.VPN
                         when (lane.kind) {
@@ -189,7 +195,7 @@ fun HomeScreen(
                             LaneKind.PROXY -> onDetails(lane.profile!!.id)
                         }
                     }
-                    RouteGraph(lanes, statuses, on = on && vpn.up, TnIcons.Phone, "This phone") { lane, look, place ->
+                    RouteGraph(lanes, statuses, on = on && vpn.up, TnIcons.Phone, "This phone", rate = ::rate, moves = seen) { lane, look, place ->
                         LaneCard(lane, look, statuses[lane.profile?.id], vault.exitIps[lane.profile?.id], place) { open(lane) }
                     }
                 }

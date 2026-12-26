@@ -139,6 +139,7 @@ fun AppRoot(start: Tab = Tab.HOME) {
             if (seen) Traffic.restart()
             while (seen) {
                 Traffic.sample(TunnelHub.status.value)
+                SpeedMeter.reading.value.speed.let { Traffic.sampleAll(Speed(it.up, it.down)) }
                 delay(1000)
             }
         }
