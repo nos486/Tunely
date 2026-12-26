@@ -375,10 +375,14 @@ data class Vault(
             app in AppRoutes.ALWAYS_OUTSIDE -> AppRoutes.DIRECT
             own != null -> own
             appRoutes.othersBlocked -> AppRoutes.BLOCK
-            appRoutes.onlyListed || restDirect || (bypassLan && app in LocalWifiApps.packages) -> AppRoutes.DIRECT
+            appRoutes.onlyListed || restDirect || isNearbyApp(app) -> AppRoutes.DIRECT
             else -> SiteRules.VPN
         }
     }
+
+    /** All other apps use the VPN, but without a choice of its own [app] stays off it, to reach devices nearby. */
+    fun isNearbyApp(app: String): Boolean = bypassLan && app in LocalWifiApps.packages &&
+        !appRoutes.othersBlocked && !appRoutes.onlyListed && !restDirect
 
     /** Every connection that the user started, each after the one it goes through. */
     val running: List<String> get() = chain.map { it.id } + proxies.map { it.id }

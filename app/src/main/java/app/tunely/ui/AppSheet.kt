@@ -184,7 +184,10 @@ private fun Ways(app: String, vault: Vault) {
     }
 
     Caption("While the VPN is on, it goes", Modifier.padding(start = 2.dp, top = 6.dp))
-    Option(
+    if (vault.isNearbyApp(app)) Option(
+        "Automatic", "Direct, unlike other apps: it reaches TVs, printers or phones nearby over Wi-Fi",
+        on = own == null, icon = { WayIcon(TnIcons.Globe, MaterialTheme.colorScheme.onSurfaceVariant) },
+    ) { choose(null) } else Option(
         "Like all other apps", if (without == AppRoutes.DIRECT) "Direct now" else if (without == AppRoutes.BLOCK) "Blocked now" else "Through the VPN" + (top?.let { ": ${it.displayName}" } ?: ""),
         on = own == null, icon = { WayIcon(TnIcons.Apps, MaterialTheme.colorScheme.onSurfaceVariant) },
     ) { choose(null) }

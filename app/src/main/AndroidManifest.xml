@@ -31,7 +31,6 @@
         <package android:name="com.google.android.projection.gearhead" />
         <!-- The same for wireless display, casting and file sharing: LocalWifiApps.kt -->
         <package android:name="com.google.android.apps.chromecast.app" />
-        <package android:name="com.google.android.apps.nbu.files" />
         <package android:name="com.android.bips" />
         <package android:name="com.qualcomm.wfd.service" />
         <package android:name="com.samsung.android.smartmirroring" />

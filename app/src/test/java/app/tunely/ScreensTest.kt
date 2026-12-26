@@ -296,6 +296,23 @@ class ScreensTest {
         shoot("edit-ikev2")
     }
 
+    @Test fun anAppForDevicesNearbySaysWhyItIsDirect() {
+        fill()
+        val home = "com.google.android.apps.chromecast.app"
+        install(home, "Google Home", 0xFF4285F4)
+        connect()
+        Usage.started(null)
+        Usage.report(mapOf(home to Used(1_000, 1_000)), now = System.currentTimeMillis() - 1_000)
+        Usage.report(mapOf(home to Used(9_000_000, 90_000_000)), now = System.currentTimeMillis())
+        open()
+        tap("Apps")
+        tap("Today")
+        tap("Google Home")
+        settle()
+        compose.onAllNodesWithText("Automatic").onFirst().assertExists()
+        compose.onAllNodesWithText("Like all other apps").assertCountEquals(0)
+    }
+
     @Test fun anAppCanBeBlockedFromItsUsage() {
         fill()
         connect()
