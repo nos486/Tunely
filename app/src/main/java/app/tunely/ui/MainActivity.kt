@@ -167,6 +167,7 @@ fun AppRoot(start: Tab = Tab.HOME) {
             go(Screen.Subscription(sub.id))
         },
     )
+    KeepBlockedHost()
     HostKeyAlertHost()
     KeyhanPromptHost()
 }

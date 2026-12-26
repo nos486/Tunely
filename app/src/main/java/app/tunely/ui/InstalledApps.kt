@@ -35,12 +35,16 @@ object InstalledApps {
     private const val ICON_PX = 108
     private val icons = LruCache<String, ImageBitmap>(200)
 
-    /** Every app that can be opened, by name, without Tunely itself and [AppRoutes.ALWAYS_OUTSIDE]. Slow: not on the main thread. */
-    fun list(ctx: Context): List<AppInfo> {
+    /**
+     * Every app that can be opened, by name, and those of [also], which may have no icon among the phone's
+     * apps (weather, for example). Without Tunely itself and [AppRoutes.ALWAYS_OUTSIDE]. Slow: not on the main thread.
+     */
+    fun list(ctx: Context, also: Collection<String> = emptyList()): List<AppInfo> {
         val pm = ctx.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return pm.queryIntentActivities(launcher, 0)
             .map { it.activityInfo.applicationInfo }
+            .plus(also.mapNotNull { runCatching { pm.getApplicationInfo(it, 0) }.getOrNull() })
             .distinctBy { it.packageName }
             .filter { it.packageName != ctx.packageName && it.packageName !in AppRoutes.ALWAYS_OUTSIDE }
             .map { AppInfo(it.packageName, it.loadLabel(pm).toString()) }

@@ -82,7 +82,8 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
     var way by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var clearing by remember { mutableStateOf(false) }
-    val installed by produceState<List<AppInfo>?>(null) { value = withContext(Dispatchers.IO) { InstalledApps.list(ctx) } }
+    // Every app with a choice is in it, so that it can be found and changed here.
+    val installed by produceState<List<AppInfo>?>(null, vault.appRoutes.apps.keys) { value = withContext(Dispatchers.IO) { InstalledApps.list(ctx, vault.appRoutes.apps.keys) } }
     val labels = remember(installed) { installed.orEmpty().associate { it.pkg to it.label } }
 
     // Only while this is on the screen, so it costs nothing the rest of the time.
@@ -249,7 +250,8 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val apps by produceState<List<AppInfo>?>(null) {
         // The ones already chosen come first, and stay there while ticks change.
-        value = withContext(Dispatchers.IO) { InstalledApps.list(ctx).sortedBy { it.pkg !in before } }
+        val known = routes.apps.keys + Usage.history.value.last.keys.filterNot(::isNoApp)
+        value = withContext(Dispatchers.IO) { InstalledApps.list(ctx, known).sortedBy { it.pkg !in before } }
     }
     val shown = apps.orEmpty().filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
 
@@ -275,9 +277,11 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
             ) {
                 if (!direct && !AppRouter.supported) Note((if (block) "Blocking an app" else "Choosing a connection for an app") + " needs Android 10 or newer.")
                 SearchField(query, "Search apps") { query = it }
+                if (block && AppRouter.supported) Panel { KeepBlocked() }
+                val count = apps.orEmpty().count { it.pkg in chosen }
                 Caption(
-                    if (chosen.isEmpty()) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet while the VPN is on" else "use this connection")
-                    else "${chosen.size} chosen",
+                    if (count == 0) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet" else "use this connection")
+                    else "$count chosen",
                     Modifier.padding(start = 4.dp),
                 )
             }

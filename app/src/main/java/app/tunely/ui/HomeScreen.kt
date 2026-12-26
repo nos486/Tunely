@@ -153,6 +153,7 @@ fun HomeScreen(
                             when {
                                 vault.plan.lastOrNull()?.vpn != true -> "Without a VPN, apps go direct"
                                 on -> "Tap a way to change who takes it"
+                                vpn.walled -> "Blocked apps stay blocked, the rest goes direct. Once connected:"
                                 else -> "Now everything goes direct. Once connected:"
                             },
                         )
