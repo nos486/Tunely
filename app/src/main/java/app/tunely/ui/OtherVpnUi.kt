@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 
 /** Says so when another app's VPN is on. The button turns that one off, then connects what the big button would. */
 @Composable
-fun OtherVpnNote() {
+fun OtherVpnNote(onChange: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var other by remember { mutableStateOf<OtherVpn?>(null) }
@@ -43,6 +43,7 @@ fun OtherVpnNote() {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             OtherVpn.watch(ctx).collect {
                 other = it
+                onChange(it != null)
                 if (it == null) refused = false
             }
         }

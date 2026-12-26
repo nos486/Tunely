@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 
 /** Says so when another program's VPN has this Mac's traffic. As on Android, but macOS often tells whose it is. */
 @Composable
-fun OtherVpnNote(connect: () -> Unit) {
+fun OtherVpnNote(onChange: (Boolean) -> Unit, connect: () -> Unit) {
     val seen by Attention.watched.collectAsState()
     var other by remember { mutableStateOf<OtherVpn?>(null) }
     if (seen) LaunchedEffect(Unit) {
@@ -35,6 +35,7 @@ fun OtherVpnNote(connect: () -> Unit) {
             }
         }
     }
+    LaunchedEffect(other == null) { onChange(other != null) }
     other?.let { OtherVpnBanner(it, connect) { other = null } }
 }
 
