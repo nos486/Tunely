@@ -592,7 +592,7 @@ class ScreensTest {
         Requests.clear()
         Store.setPower(true)
         open()
-        tap("Firewall")
+        tap("Firewall rules")
         tap("Requests")
         shoot("requests-none")
         tap("Check one app")
