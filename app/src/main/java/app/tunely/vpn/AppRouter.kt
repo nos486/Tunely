@@ -47,6 +47,7 @@ data class AppFlow(val protocol: Int, val app: InetSocketAddress, val target: In
  *
  * An app may also be kept to Wi-Fi or mobile data ([AppRoutes.pinned]), whichever way it goes. One that may only
  * use the VPN ([AppRoutes.vpnOnly]) goes through its connection without a VPN for the others too, and no rule sends it direct.
+ * One whose requests the user looks at ([Vault.looked]) is named, for [Requests], and goes its usual way.
  */
 class AppRouter(ctx: Context) {
     private val app = ctx.applicationContext
@@ -55,7 +56,7 @@ class AppRouter(ctx: Context) {
     /** What was chosen for the app [pkg]: a way, a network, or both. */
     private data class Choice(val pkg: String, val target: String?, val net: NetPin)
 
-    private class Uids(val routes: AppRoutes, val madeAt: Long, val targets: Map<Int, Choice>)
+    private class Uids(val routes: AppRoutes, val looked: Set<String>, val madeAt: Long, val targets: Map<Int, Choice>)
 
     @Volatile private var uids: Uids? = null
     /** Apps already mentioned in the log since the VPN started. */
@@ -64,17 +65,32 @@ class AppRouter(ctx: Context) {
     /** The way of the SOCKS connection that came from [clientPort]. Its port is 0 if there is none, or what [DnsFront] has for other cases. */
     @RequiresApi(29)
     fun routeFor(clientPort: Int, default: Int): DnsFront.Route {
-        val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return DnsFront.Route(unknown(default))
+        val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return DnsFront.Route(unknown(default), pkg = nameOf(-1))
         val uid = runCatching { cm.getConnectionOwnerUid(flow.protocol, flow.app, flow.target) }.getOrDefault(-1)
-        val (pkg, target, net) = uids().targets[uid] ?: return DnsFront.Route(
+        val choice = uids().targets[uid]
+        return wayOf(choice, uid, default).copy(pkg = choice?.pkg ?: nameOf(uid))
+    }
+
+    /** Whose traffic it is, when that of all apps is looked at. */
+    private fun nameOf(uid: Int): String? = if (Store.vault.value.looksAtAll) AppNames.of(app, uid) else null
+
+    private fun wayOf(choice: Choice?, uid: Int, default: Int): DnsFront.Route {
+        val (pkg, target, net) = choice ?: return DnsFront.Route(
             when {
                 !othersBlocked || uid >= 0 && uid % PER_USER < FIRST_APP -> default
                 uid < 0 -> DnsFront.ONLY_DNS
                 else -> DnsFront.BLOCKED
             },
         )
-        return if (net == NetPin.ANY) DnsFront.Route(portFor(pkg, target ?: return DnsFront.Route(default), default), only = pkg in Store.vault.value.appRoutes.vpnOnly)
-        else pinned(pkg, target, net, default)
+        if (net != NetPin.ANY) return pinned(pkg, target, net, default)
+        if (target != null && target != AppRoutes.DIRECT) return DnsFront.Route(portFor(pkg, target, default), only = pkg in Store.vault.value.appRoutes.vpnOnly)
+        // Only here to be looked at. What nothing was chosen for goes the way of all others, which the rules may change.
+        val vault = Store.vault.value
+        return when (vault.wayOfApp(pkg)) {
+            AppRoutes.BLOCK -> DnsFront.Route(DnsFront.BLOCKED)
+            AppRoutes.DIRECT -> if (target == null && vault.restDirect && !vault.appRoutes.onlyListed) DnsFront.Route(default) else DnsFront.Route(default, app = AppRoutes.DIRECT)
+            else -> DnsFront.Route(default)
+        }
     }
 
     /**
@@ -86,15 +102,16 @@ class AppRouter(ctx: Context) {
     fun guardedRoute(clientPort: Int, all: Boolean): DnsFront.Route {
         val usual = DnsFront.Route(0, app = AppRoutes.DIRECT)
         val other = if (all && !othersBlocked) usual else DnsFront.Route(DnsFront.BLOCKED)
-        val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return other
+        val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return other.copy(pkg = nameOf(-1))
         val uid = runCatching { cm.getConnectionOwnerUid(flow.protocol, flow.app, flow.target) }.getOrDefault(-1)
-        if (uid >= 0 && uid % PER_USER < FIRST_APP) return usual
-        val (pkg, target) = uids().targets[uid] ?: return other
-        if (target == AppRoutes.BLOCK) return DnsFront.Route(DnsFront.BLOCKED)
-        if (pkg in Store.vault.value.appRoutes.vpnOnly) return alone(pkg, target)
-        val net = Store.vault.value.appRoutes.kept[pkg] ?: return if (all && target != null) usual else other
+        if (uid >= 0 && uid % PER_USER < FIRST_APP) return usual.copy(pkg = nameOf(uid))
+        val (pkg, target) = uids().targets[uid] ?: return other.copy(pkg = nameOf(uid))
+        if (target == AppRoutes.BLOCK || target == null && othersBlocked) return DnsFront.Route(DnsFront.BLOCKED, pkg = pkg)
+        val vault = Store.vault.value
+        if (pkg in vault.appRoutes.vpnOnly) return alone(pkg, target).copy(pkg = pkg)
+        val net = vault.appRoutes.kept[pkg] ?: return (if (all && target != null || pkg in vault.looked) usual else other).copy(pkg = pkg)
         if (logged.add("$pkg>$net")) LogBus.i(null, "$pkg goes direct, over ${PinnedNetworks.label(net)} only")
-        return DnsFront.Route(0, net, AppRoutes.DIRECT)
+        return DnsFront.Route(0, net, AppRoutes.DIRECT, pkg)
     }
 
     /** The way of an app that may only use the VPN, while there is none for the others. */
@@ -154,14 +171,15 @@ class AppRouter(ctx: Context) {
     @RequiresApi(29)
     private fun uids(): Uids {
         val routes = Store.vault.value.appRoutes
+        val looked = Store.vault.value.looked
         val now = System.currentTimeMillis()
-        uids?.let { if (it.routes === routes && now - it.madeAt in 0..60_000) return it }
+        uids?.let { if (it.routes === routes && it.looked == looked && now - it.madeAt in 0..60_000) return it }
         val map = HashMap<Int, Choice>()
         val pinned = routes.pinned
-        (routes.apps.filterValues { it != AppRoutes.DIRECT }.keys + pinned.keys).forEach { pkg ->
+        (routes.apps.filterValues { it != AppRoutes.DIRECT }.keys + pinned.keys + looked).forEach { pkg ->
             runCatching { app.packageManager.getPackageUid(pkg, 0) }.onSuccess { map[it] = Choice(pkg, routes.apps[pkg], pinned[pkg] ?: NetPin.ANY) }
         }
-        return Uids(routes, now, map).also { uids = it }
+        return Uids(routes, looked, now, map).also { uids = it }
     }
 
     companion object {

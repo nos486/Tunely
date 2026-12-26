@@ -32,6 +32,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
+import app.tunely.data.Denial
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.NetPin
@@ -56,6 +57,7 @@ import app.tunely.ui.MainActivity
 import app.tunely.ui.netProblem
 import app.tunely.ui.Traffic
 import app.tunely.vpn.AppMeter
+import app.tunely.vpn.Requests
 import app.tunely.vpn.VpnBridge
 import app.tunely.vpn.VpnState
 import java.io.File
@@ -598,6 +600,47 @@ class ScreensTest {
         Store.setPower(true)
         look()
         assertEquals(0, shown.size())
+    }
+
+    @Test fun showsWhereAnAppConnectsToAndBlocksSomeOfIt() {
+        ShadowVpnService.setPrepareResult(null)
+        fill()
+        Requests.clear()
+        Store.setPower(true)
+        open()
+        tap("Firewall rules")
+        tap("Requests")
+        shoot("requests-none")
+        tap("Check one app")
+        tap("Chat")
+        assertEquals(setOf("com.chat"), Store.vault.value.watched)
+        assertEquals(true, Store.vault.value.stays)
+        fun ask(host: String, port: Int, tcp: Boolean, up: Int, down: Int, ip: String? = null) = Requests.begin("com.chat", tcp, host, port)!!.also { r ->
+            ip?.let(r::at)
+            if (up > 0) r.sent(ByteArray(up), up)
+            r.got(ByteArray(down), down)
+        }
+        repeat(3) { ask("api.chat.example.com", 443, true, 2_100, 48_000, "203.0.113.20").end() }
+        ask("media.chat.example.com", 443, true, 900, 2_300_000, "203.0.113.21")
+        ask("198.51.100.7", 5222, true, 640, 1_200)
+        ask("stun.example.org", 3478, false, 120, 180, "192.0.2.44").end()
+        repeat(2) { ask("track.ads.example.net", 443, true, 0, 0).refuse(Requests.Why.AD) }
+        val http = "GET /config?v=7 HTTP/1.1\r\nHost: old.example.com\r\n\r\n".toByteArray()
+        Requests.begin("com.chat", true, "203.0.113.80", 80)!!.run { sent(http, http.size); end() }
+        settle(1_500)
+        await("api.chat.example.com")
+        shoot("requests-places")
+        tap("Requests")
+        await("GET /config?v=7")
+        shoot("requests-list")
+        tap("198.51.100.7")
+        shoot("requests-sheet")
+        tap("198.51.100.7", sheet = true)
+        assertEquals(listOf(Denial("198.51.100.7")), Store.vault.value.appRoutes.denied["com.chat"])
+        tap("For all apps", sheet = true)
+        tap("Port 5222", sheet = true)
+        assertEquals(listOf(Denial(port = 5222)), Store.vault.value.appRoutes.denied[AppRoutes.EVERY])
+        assertEquals(9L to 2L, Requests.count(1, "com.chat").let { it.all to it.blocked })
     }
 
     @Test fun choosesAnotherConnectionWhileOff() {
