@@ -106,7 +106,7 @@ class DnsFront(
             val end = System.nanoTime() + BIND_MS * 1_000_000
             while (true) {
                 try {
-                    return ServerSocket(port, 128, loopback)
+                    return ServerSocket(port, 128, Socks5Client.LOCALHOST)
                 } catch (e: BindException) {
                     if (port == 0 || System.nanoTime() > end) throw e
                     Thread.sleep(20)
