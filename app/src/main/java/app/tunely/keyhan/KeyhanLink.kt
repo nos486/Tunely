@@ -146,10 +146,20 @@ class KeyhanLink(
     }
 
     private fun signIn(servers: List<Pair<KeyhanServer, String>>) {
+        // The non-secret inputs we hand the library, so a failed sign-in can be compared with the
+        // official app's settings. None of these is a password; the device and user ids are the same
+        // ones shown in Advanced settings.
+        LogBus.i(
+            profile,
+            "Keyhan inputs: client v${login.clientVersion}, client port ${login.clientPort}, " +
+                "device ${"%016x".format(login.machineId)}, user ${login.userId}, " +
+                "in-tunnel ${login.localIp.ifBlank { "auto" }}",
+        )
         var problem = "No answer from the Keyhan server"
         for ((server, ip) in servers) {
             events.clear()
-            LogBus.i(profile, "Signing in to ${server.name.ifBlank { "the Keyhan server" }}")
+            LogBus.i(profile, "Signing in to ${server.name.ifBlank { "the Keyhan server" }} ($ip, id ${server.id})")
+            val start = System.nanoTime()
             val sent = call { c ->
                 signInStarted = true
                 c.kipsChangeServer(ip) == 0 && c.authenticationStart(ip, server.id, login.userId) == 0
@@ -158,11 +168,14 @@ class KeyhanLink(
                 problem = "Keyhan could not reach its server"
                 continue
             }
+            val name = server.name.ifBlank { "the server" }
             when (val e = nextEvent()) {
                 is Event.SignedIn -> return afterSignIn(e.userId, server)
                 is Event.Failed -> {
                     if (e.code == CODE_CHANGE_PASSWORD) throw KeyhanException("The Keyhan server wants a new password. Change it in the Keyhan app, then choose the licence file here again")
-                    problem = "The Keyhan server refused the sign-in (code ${e.code})"
+                    // Code -1 isn't a documented reason; with a long, even wait it usually means the
+                    // server never answered rather than that it turned the sign-in down.
+                    problem = "No sign-in from $name after ${elapsed(start)} (code ${e.code})"
                 }
                 is Event.Lost -> {
                     problem = "The Keyhan server closed the connection"
@@ -170,12 +183,14 @@ class KeyhanLink(
                 }
                 Event.Cancelled -> throw KeyhanException("Keyhan sign-in was cancelled")
                 Event.Closed -> throw IOException("Closed")
-                null -> {}
+                null -> problem = "No answer from $name after ${elapsed(start)}"
             }
             LogBus.w(profile, problem)
         }
         throw IOException(problem)
     }
+
+    private fun elapsed(startNanos: Long): String = "${(System.nanoTime() - startNanos) / 1_000_000_000}s"
 
     /** The next event, or null when the server stays silent. Waits longer while the user has a question to answer. */
     private fun nextEvent(): Event? {
