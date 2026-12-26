@@ -79,6 +79,8 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
+          # TEMPORARY, removed before the merge: says where a test hangs
+          (sleep 420; pid=$(pgrep -f 'Gradle Test Executor' | head -1); [ -n "$pid" ] && jstack $pid > stack.txt && kill $pid) &
           ./gradlew assembleDebug testDebugUnitTest :core:test --stacktrace 2>&1 | tee build.log
           # Keyhan's libraries are in the APK, and so is the network host in front of them.
           unzip -l app/build/outputs/apk/debug/app-debug.apk > apk.txt
@@ -107,6 +109,7 @@ jobs:
                       print(c.get('classname'), c.get('name'), (x.text or '')[:2500])
           PY
           if [ -s failed.txt ]; then echo "::error title=Tests::$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' failed.txt | head -c 12000)"; fi
+          if [ -s stack.txt ]; then echo "::error title=Hangs::$(grep -A60 -E '^"(Test worker|SDK)' stack.txt | grep -v 'java.base' | head -90 | sed ':a;N;$!ba;s/\n/%0A/g')"; fi
           [ -d app/build/screens ] || exit 0
           tar cf screens.tar -C app/build/screens .
           jq -Rs '{content: ., encoding: "base64"}' <(base64 -w0 screens.tar) > blob.json
