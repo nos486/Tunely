@@ -323,11 +323,14 @@ class DnsFront(
 
     /** Sends a connection where the rules say. */
     private fun follow(client: Socket, req: Request, out: OutputStream, up: Int, keyhan: TunnelStatus?, app: String?) {
-        val decided = app == AppRoutes.DIRECT || app == AppRoutes.BLOCK || keyhan != null
-        if (!decided && req.port == tlsPort && Socks5Client.isIpLiteral(req.host) && Store.vault.value.hasRules) return byName(client, req, out, up, app)
         val way = wayOf(req.host, up, keyhan, app)
+        val port = if (way.target == AppRoutes.DIRECT) 0 else portOf(way.target, up)
+        // What is refused by its address is refused at once.
+        val open = port != 0 || way.target == AppRoutes.DIRECT
+        val decided = app == AppRoutes.DIRECT || app == AppRoutes.BLOCK || keyhan != null
+        if (open && !decided && req.port == tlsPort && Socks5Client.isIpLiteral(req.host) && Store.vault.value.hasRules) return byName(client, req, out, up, app)
         if (way.target == AppRoutes.DIRECT) direct(client, req, way.address ?: req.host, out)
-        else passThrough(client, req, portOf(way.target, up))
+        else passThrough(client, req, port)
     }
 
     /**
