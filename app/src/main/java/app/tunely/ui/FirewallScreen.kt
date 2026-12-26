@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import app.tunely.data.AppRoutes
 import app.tunely.data.Net
 import app.tunely.data.NetPin
+import app.tunely.data.OnNewApp
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Vault
@@ -160,6 +161,17 @@ fun FirewallScreen(onBack: () -> Unit, onPickApps: (String) -> Unit, onRequests:
                     }
                 })
                 if (vault.looked.isNotEmpty()) AppIconStack(vault.looked.toList(), max = 8, size = 28.dp)
+            }
+            Panel {
+                ListRow(
+                    "Newly installed apps",
+                    when (vault.onNewApp) {
+                        OnNewApp.NOTHING -> "May use the internet like all others."
+                        OnNewApp.ASK -> "May use the internet, and a notification asks whether to block them. It can take up to 15 minutes to come while the firewall has nothing else to do."
+                        OnNewApp.BLOCK -> "Blocked at once, and a notification asks whether to allow them."
+                    },
+                )
+                Segmented(listOf("Allow", "Ask me", "Block"), vault.onNewApp.ordinal, { Store.setOnNewApp(OnNewApp.entries[it]) })
             }
             Panel {
                 ListRow(

@@ -49,6 +49,12 @@ class TunelyApp : Application() {
             }
         )
 
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_NEW_APPS, "New apps", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Asks whether an app you just installed may use the internet"
+            }
+        )
+
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "tunely-watchdog",
             ExistingPeriodicWorkPolicy.KEEP,
@@ -59,5 +65,6 @@ class TunelyApp : Application() {
     companion object {
         const val CHANNEL_TUNNELS = "tunnels"
         const val CHANNEL_ALERTS = "alerts"
+        const val CHANNEL_NEW_APPS = "new-apps"
     }
 }

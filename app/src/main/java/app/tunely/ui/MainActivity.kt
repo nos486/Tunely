@@ -1,5 +1,6 @@
 package app.tunely.ui
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -51,6 +52,7 @@ import app.tunely.data.Kind
 import app.tunely.data.RouteProfile
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
+import app.tunely.service.NewApps
 import app.tunely.service.SpeedMeter
 import app.tunely.service.SubscriptionUpdater
 import app.tunely.service.TunnelHub
@@ -62,10 +64,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) NewApps.opened.value = intent.getStringExtra(NewApps.EXTRA_APP)
         setContent {
             val theme by Store.theme.collectAsState()
             TunelyTheme(theme) { AppRoot() }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(NewApps.EXTRA_APP)?.let { NewApps.opened.value = it }
     }
 
     override fun onStart() {
@@ -131,6 +139,13 @@ fun AppRoot(start: Tab = Tab.HOME) {
     /** The app whose connection is being chosen. */
     var app by rememberSaveable { mutableStateOf<String?>(null) }
     var addingSub by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        NewApps.opened.collect {
+            if (it == null) return@collect
+            app = it
+            NewApps.opened.value = null
+        }
+    }
     val go: (Screen) -> Unit = { stack.add(it) }
     val back: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     val show: (Tab) -> Unit = {
