@@ -28,6 +28,7 @@ class BootReceiver : BroadcastReceiver() {
         val count = Store.chain.size
         if (count == 0) {
             keepBlocked(context)
+            SpeedMeter.keepUp(context)
             return
         }
         LogBus.i(null, (if (isUpdate) "App updated" else "Phone started") + ", starting $count tunnel(s)")
@@ -41,7 +42,9 @@ class BootReceiver : BroadcastReceiver() {
 
 /** Without a connection to start, blocked apps may have to stay without internet all the same. Another VPN app is left alone. */
 fun keepBlocked(ctx: Context) {
-    if (TunnelService.running || !AppRouter.supported || Store.vault.value.appRoutes.walled.isEmpty() || VpnBridge.othersVpn(ctx)) return
+    // The service may run only to show the internet speed.
+    if (TunnelService.running && (Store.chain.isNotEmpty() || VpnBridge.state.value.walled)) return
+    if (!AppRouter.supported || Store.vault.value.appRoutes.walled.isEmpty() || VpnBridge.othersVpn(ctx)) return
     try {
         TunnelService.syncWall(ctx, asked = false)
     } catch (e: Exception) {
@@ -59,7 +62,10 @@ class WatchdogWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
             } catch (e: Exception) {
                 LogBus.e(null, "Watchdog could not restart the service: ${e.message}")
             }
-        } else keepBlocked(applicationContext)
+        } else {
+            keepBlocked(applicationContext)
+            SpeedMeter.keepUp(applicationContext)
+        }
         return Result.success()
     }
 }

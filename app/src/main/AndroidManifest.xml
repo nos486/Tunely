@@ -95,7 +95,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps user-configured SSH tunnels and port forwards connected" />
+                android:value="Keeps user-configured SSH tunnels and port forwards connected, and shows the internet speed" />
         </service>
 
         <service

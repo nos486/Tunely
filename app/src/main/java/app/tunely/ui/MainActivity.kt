@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import app.tunely.Attention
 import app.tunely.data.Kind
 import app.tunely.data.Store
+import app.tunely.service.SpeedMeter
 import app.tunely.service.SubscriptionUpdater
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
@@ -68,6 +69,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Attention.watch(true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Also right after notifications were allowed.
+        SpeedMeter.keepUp(this)
     }
 
     override fun onStop() {
