@@ -31,7 +31,7 @@ Stack them, give each app its own, and let Tunely reconnect when the network dro
 
 **Android**
 
-<img src="docs/screens/android-home.png" width="32%" alt="Tunely's home screen on Android: a V2Ray connection running through an SSH server, and a WireGuard connection that only YouTube and Chrome use."> <img src="docs/screens/android-apps.png" width="32%" alt="Connection per app on Android: YouTube and Chrome use Amsterdam, Maps goes direct."> <img src="docs/screens/android-light.png" width="32%" alt="The same home screen in the light theme.">
+<img src="docs/screens/android-home.png" width="32%" alt="Tunely's home tab on Android: connected to Frankfurt through an SSH server, and a graph of the ways traffic takes: the VPN, a connection that one app has for itself, a server for some sites, and direct."> <img src="docs/screens/android-apps.png" width="32%" alt="The Apps tab: what each app uses right now, and whether it goes through the VPN, through Amsterdam or is blocked."> <img src="docs/screens/android-app.png" width="32%" alt="What opens with a tap on an app: its last 7 days, and a choice of the VPN, direct, blocked or one connection.">
 
 **Mac**
 
