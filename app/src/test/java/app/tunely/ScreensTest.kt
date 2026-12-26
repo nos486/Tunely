@@ -515,9 +515,11 @@ class ScreensTest {
         tap("Save")
         assertEquals(mapOf("com.maps" to NetPin.MOBILE, "com.video" to NetPin.WIFI), Store.vault.value.appRoutes.pinned)
         tap("VPN only")
-        tap("Weather")
+        // It went direct, which ends with this.
+        tap("Bank")
         tap("Save")
-        assertEquals(setOf("com.weather"), Store.vault.value.appRoutes.vpnOnly)
+        assertEquals(setOf("com.bank"), Store.vault.value.appRoutes.vpnOnly)
+        assertEquals(SiteRules.VPN, Store.vault.value.wayOfApp("com.bank"))
         assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data, 1 app only through the VPN", Store.vault.value.appRoutes.firewallSummary)
         tap("Block")
         assertEquals(OnNewApp.BLOCK, Store.vault.value.onNewApp)
