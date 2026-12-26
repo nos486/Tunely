@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -122,7 +123,7 @@ fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) ->
                         Tag(
                             if (r.on) targetName(r.target, vault) else "Off",
                             if (!r.on) Tone.Neutral else if (r.target == AppRoutes.DIRECT) Tone.Good else Tone.Accent,
-                            modifier = Modifier.padding(horizontal = 8.dp).weight(0.6f, fill = false),
+                            modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 130.dp),
                         )
                         Toggle(r.on, { Store.putOwnRule(r.copy(on = it)) })
                     }
@@ -138,7 +139,7 @@ fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) ->
                             Text(ruleTitle(key), fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(listSummary(st), fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Tag(targetName(target, vault), if (target == AppRoutes.DIRECT) Tone.Good else Tone.Accent, modifier = Modifier.padding(start = 8.dp).weight(0.6f, fill = false))
+                        Tag(targetName(target, vault), if (target == AppRoutes.DIRECT) Tone.Good else Tone.Accent, modifier = Modifier.padding(start = 8.dp).widthIn(max = 130.dp))
                         Icon(
                             TnIcons.ChevronDown, null,
                             modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(-90f),
@@ -212,7 +213,7 @@ fun AddRuleScreen(onBack: () -> Unit, onPick: (String) -> Unit, onOwn: () -> Uni
                     Panel(onClick = { onPick(key) }, color = if (target != null) Fill.active else Fill.panel) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(ruleTitle(key), fontSize = Ds.textName, modifier = Modifier.weight(1f))
-                            if (target != null) Tag(targetName(target, vault), Tone.Accent, modifier = Modifier.weight(0.6f, fill = false))
+                            if (target != null) Tag(targetName(target, vault), Tone.Accent, modifier = Modifier.widthIn(max = 130.dp))
                         }
                     }
                 }

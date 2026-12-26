@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -107,7 +108,7 @@ fun AppRow(app: String, used: Used, vault: Vault, modifier: Modifier = Modifier,
             val text = note ?: if (used.total > 0 || per.isNotEmpty()) "↓ ${formatBytes(used.down)}$per  ↑ ${formatBytes(used.up)}$per" else ""
             if (text.isNotEmpty()) Muted(text, lines = 1)
         }
-        Column(Modifier.weight(0.55f, fill = false), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.widthIn(max = 130.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (note == null && (used.total > 0 || per.isNotEmpty())) Text(formatBytes(used.total) + per, fontFamily = Mono, fontSize = Ds.textMeta, maxLines = 1)
             WayTag(app, vault)
         }

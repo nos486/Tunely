@@ -133,20 +133,15 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = Ds.screen, end = Ds.screen, top = pad.calculateTopPadding() + 2.dp, bottom = pad.calculateBottomPadding() + 20.dp),
             verticalArrangement = Arrangement.spacedBy(Ds.gapXl),
         ) {
-            item(key = "health") { HealthNote(onSettings) }
             item(key = "hero") {
-                Hero(top, vault, statuses, state, now, onChoose = { choosing = true }, onAdd = onConnections) {
-                    if (on) TunnelService.send(ctx, TunnelService.ACTION_STOP_ALL) else run(vault.plan)
+                Column(verticalArrangement = Arrangement.spacedBy(Ds.gapXl)) {
+                    HealthNote(onSettings)
+                    Hero(top, vault, statuses, state, now, onChoose = { choosing = true }, onAdd = onConnections) {
+                        if (on) TunnelService.send(ctx, TunnelService.ACTION_STOP_ALL) else run(vault.plan)
+                    }
                 }
             }
             if (top == null) return@LazyColumn
-            item(key = "speed") {
-                val speeds = if (on) Traffic.of(top.id) else emptyList()
-                Row(horizontalArrangement = Arrangement.spacedBy(Ds.gapXl)) {
-                    SpeedCard("Download", TnIcons.ArrowDown, speeds.map { it.down }, status?.received ?: 0, on, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-                    SpeedCard("Upload", TnIcons.ArrowUp, speeds.map { it.up }, status?.sent ?: 0, on, Palette.Upload, Modifier.weight(1f))
-                }
-            }
             item(key = "graph") {
                 val today = LocalDate.now().toEpochDay()
                 val used = remember(history, today) { history.apps(RECENT_DAYS, today).map { it.first }.filterNot(::isNoApp) }
@@ -170,6 +165,13 @@ fun HomeScreen(
                             LaneKind.VPN, LaneKind.PROXY -> onDetails(lane.profile!!.id)
                         }
                     }
+                }
+            }
+            item(key = "speed") {
+                val speeds = if (on) Traffic.of(top.id) else emptyList()
+                Row(horizontalArrangement = Arrangement.spacedBy(Ds.gapXl)) {
+                    SpeedCard("Download", TnIcons.ArrowDown, speeds.map { it.down }, status?.received ?: 0, on, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                    SpeedCard("Upload", TnIcons.ArrowUp, speeds.map { it.up }, status?.sent ?: 0, on, Palette.Upload, Modifier.weight(1f))
                 }
             }
             item(key = "apps") { TopApps(onApp, onApps) }
@@ -223,9 +225,9 @@ private fun Hero(
     val on = vault.chain.isNotEmpty()
     Column(
         Modifier.fillMaxWidth().clip(shape).background(cs.surface).background(Brush.radialGradient(listOf(glow, Color.Transparent), radius = 900f))
-            .border(1.dp, hairline, shape).padding(horizontal = 16.dp, vertical = 20.dp),
+            .border(1.dp, hairline, shape).padding(horizontal = 14.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (p == null) {
             Icon(TnIcons.Servers, null, Modifier.padding(top = 18.dp).size(44.dp), tint = cs.primary)
@@ -262,7 +264,7 @@ private fun PowerButton(mood: Mood, color: Color, what: String, onClick: () -> U
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val face = MaterialTheme.colorScheme.surfaceContainerHigh
     Box(
-        Modifier.size(136.dp).clip(CircleShape).semantics { contentDescription = what }.clickable(role = Role.Button, onClick = onClick),
+        Modifier.size(116.dp).clip(CircleShape).semantics { contentDescription = what }.clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -279,7 +281,7 @@ private fun PowerButton(mood: Mood, color: Color, what: String, onClick: () -> U
                 else -> drawArc(ink, 0f, 360f, false, at, box, style = Stroke(w))
             }
         }
-        Icon(TnIcons.Power, null, Modifier.size(46.dp), tint = ink)
+        Icon(TnIcons.Power, null, Modifier.size(40.dp), tint = ink)
     }
 }
 

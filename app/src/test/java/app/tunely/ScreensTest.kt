@@ -97,6 +97,7 @@ class ScreensTest {
 
     @After fun clear() {
         vpnState().value = VpnState()
+        Usage.stopped()
         all.forEach { p -> TunnelHub.update(p.id) { it.copy(phase = Phase.OFF, proxyPort = 0) } }
         Attention.watch(false)
     }
@@ -161,13 +162,26 @@ class ScreensTest {
     private fun open() {
         ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }
         settle(1_000)
+    }
+
+    /** A minute of traffic, up to now. */
+    private fun traffic() {
         val now = System.currentTimeMillis()
+        Traffic.restart(now)
         for (i in 0..59) Traffic.sample(
             TunnelHub.status.value.mapValues { (_, s) -> s.copy(sent = s.sent + i * i * 900L, received = s.received + i * 80_000L + (i % 9) * (i % 7) * 60_000L) },
-            now = now - (60 - i) * 1000,
+            now = now - (59 - i) * 1000,
         )
-        settle(300)
+        if (vpnState().value.up) {
+            Usage.started(null)
+            Usage.report(sums, now - 1_000)
+            sums = listOf("com.chat" to 2_300_000L, "com.video" to 640_000L, "com.browser" to 120_000L)
+                .associate { (app, more) -> app to (sums[app] ?: Used()) + Used(more / 30, more) }
+            Usage.report(sums, now)
+        }
     }
+
+    private var sums = emptyMap<String, Used>()
 
     /** Lets [ms] pass on the page, and what it loads in the background arrive. */
     private fun settle(ms: Long = 700) = repeat(3) {
@@ -178,6 +192,9 @@ class ScreensTest {
 
     private fun shoot(name: String) {
         settle()
+        compose.runOnIdle { traffic() }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(100)
         compose.runOnIdle {
             val page = activity.window.decorView
             val picture = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)

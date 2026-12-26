@@ -334,24 +334,24 @@ private fun ConnectionRow(p: Profile, vault: Vault, st: TunnelStatus?, now: Long
 @Composable
 private fun SubscriptionRow(sub: Subscription, picked: Int, updating: Boolean, now: Long, onClick: () -> Unit) {
     val failed = !updating && sub.error.isNotBlank()
-    Panel(onClick = onClick, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-        ListRow(
-            sub.displayName,
-            leading = { Icon(TnIcons.Stack, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
-            trailing = {
-                if (updating) Spinner()
-                else Icon(TnIcons.ChevronDown, null, Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            },
-        )
-        Muted(
-            when {
-                updating -> "Updating…"
-                failed -> sub.error
-                sub.nodes.isEmpty() -> "Not updated yet"
-                else -> "${sub.nodes.size} servers, $picked picked · updated ${formatAgo(sub.updatedAt, now)}"
-            },
-            color = if (failed) StatusColors.Bad else MaterialTheme.colorScheme.onSurfaceVariant, lines = 1,
-        )
+    Panel(onClick = onClick, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(TnIcons.Stack, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(sub.displayName, fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Muted(
+                    when {
+                        updating -> "Updating…"
+                        failed -> sub.error
+                        sub.nodes.isEmpty() -> "Not updated yet"
+                        else -> "${sub.nodes.size} servers, $picked picked · updated ${formatAgo(sub.updatedAt, now)}"
+                    },
+                    color = if (failed) StatusColors.Bad else MaterialTheme.colorScheme.onSurfaceVariant, lines = 1,
+                )
+            }
+            if (updating) Spinner()
+            else Icon(TnIcons.ChevronDown, null, Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (sub.total > 0) UsageBar(sub, now, compact = true)
     }
 }
