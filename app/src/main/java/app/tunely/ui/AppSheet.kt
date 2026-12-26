@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -122,15 +123,15 @@ fun AppRow(app: String, used: Used, vault: Vault, modifier: Modifier = Modifier,
 
 /** What an app used, and which way it goes. */
 @Composable
-fun AppSheet(app: String, onDismiss: () -> Unit) {
+fun AppSheet(app: String, onRequests: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
-        AppSheetContent(app)
+        AppSheetContent(app, onRequests)
     }
 }
 
 /** A tap on a way is saved at once; a running VPN picks it up by itself. */
 @Composable
-fun AppSheetContent(app: String) {
+fun AppSheetContent(app: String, onRequests: () -> Unit) {
     val vault by Store.vault.collectAsState()
     val history = usageHistory()
     val ctx = LocalContext.current
@@ -170,14 +171,14 @@ fun AppSheetContent(app: String) {
             Note("Android Auto can't reach the car from inside a VPN, so it always goes direct.", Tone.Neutral)
             return@Column
         }
-        if (AppRouter.supported) Firewall(app, vault)
+        if (AppRouter.supported) Firewall(app, vault, onRequests)
         Ways(app, vault)
     }
 }
 
 /** What holds for [app] with the VPN and without it. */
 @Composable
-private fun Firewall(app: String, vault: Vault) {
+private fun Firewall(app: String, vault: Vault, onRequests: () -> Unit) {
     val own = vault.appRoutes.apps[app]
     val way = vault.wayOfApp(app)
     Caption("Firewall", Modifier.padding(start = 2.dp, top = 6.dp))
@@ -186,6 +187,14 @@ private fun Firewall(app: String, vault: Vault) {
     }
     if (way != AppRoutes.BLOCK) AppNetwork(app, vault)
     if (way == AppRoutes.BLOCK || app in vault.appRoutes.pinned) FirewallHint(vault)
+    val denied = vault.appRoutes.denied[app].orEmpty().size
+    Panel(onClick = onRequests) {
+        ListRow(
+            "Requests",
+            if (denied > 0) "Blocked for it: " + (if (denied == 1) "1 destination" else "$denied destinations") else "See where it connects to, and block some of it",
+            trailing = { Icon(TnIcons.ChevronDown, null, Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        )
+    }
 }
 
 @Composable

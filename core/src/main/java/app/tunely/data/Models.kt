@@ -291,6 +291,10 @@ data class Vault(
      * Tunely sends everything on directly, and on the way to one, nothing goes out.
      */
     val keepVpn: Boolean = false,
+    /** Android: apps whose requests the user looks at. They are in the VPN for that, the direct ones too. */
+    val watched: Set<String> = emptySet(),
+    /** Android: the requests of all apps are recorded. Those that go direct stay out, unless they are [watched]. */
+    val watchAll: Boolean = false,
 ) {
     /**
      * Tunely is on: its firewall holds ([AppRoutes.blocked] and [AppRoutes.kept]), whether or not a
@@ -302,10 +306,21 @@ data class Vault(
     val guards: Boolean get() = on && appRoutes.guards
 
     /** Something has to be there while Tunely is on, without a connection too. */
-    val stays: Boolean get() = guards || on && keepVpn
+    val stays: Boolean get() = guards || on && (keepVpn || looks)
 
     /** See [AppRoutes.wall]. */
-    fun wall(current: NetPin): Wall? = if (on) appRoutes.wall(current) else null
+    fun wall(current: NetPin): Wall? = if (on) appRoutes.wall(current, looked) else null
+
+    /** The apps whose traffic has to pass through Tunely one by one: to show it, or to keep it from some places. */
+    val looked: Set<String> get() = watched + appRoutes.denied.keys.filter { it != AppRoutes.EVERY && (appRoutes.apps[it] ?: appRoutes.others) != AppRoutes.BLOCK } - AppRoutes.ALWAYS_OUTSIDE
+
+    /** The same for all apps that don't go direct. */
+    val looksAtAll: Boolean get() = watchAll || AppRoutes.EVERY in appRoutes.denied
+
+    val looks: Boolean get() = looksAtAll || looked.isNotEmpty()
+
+    /** Whether the requests of [app] are noted. */
+    fun records(app: String): Boolean = looksAtAll || app in looked
 
     /** The rules that hold: the user's, or Iran direct (unless it was turned off before there were rules). */
     val rules: Map<String, String> get() = siteRules ?: if (bypassIran) SiteRules.DEFAULT else emptyMap()
@@ -573,8 +588,14 @@ data class NetCopy(val path: List<String>, val net: NetPin) {
     }
 }
 
-/** Who has no internet: [apps], or with [allBut] everybody else. Of those, [mobile] get it after all, over mobile data only. */
-data class Wall(val apps: Set<String>, val allBut: Boolean, val mobile: Set<String> = emptySet())
+/**
+ * Who has no internet: [apps], or with [allBut] everybody else. Of those, [mobile] get it after all, over
+ * mobile data only, and the [looked] ones as usual, unless they are blocked: they are here to be looked at.
+ */
+data class Wall(val apps: Set<String>, val allBut: Boolean, val mobile: Set<String> = emptySet(), val looked: Set<String> = emptySet()) {
+    /** Somebody has to carry what they send. */
+    val carries: Boolean get() = mobile.isNotEmpty() || looked.isNotEmpty()
+}
 
 /**
  * A named set of answers to "what goes where": the ways of apps, the rules for sites and addresses, and
@@ -652,11 +673,19 @@ data class AppRoutes(
     val othersBlocked: Boolean = false,
     /** Package name → the one kind of network it may use, whichever way it goes. Read [pinned] instead. */
     val nets: Map<String, NetPin> = emptyMap(),
+    /** Package name, or [EVERY] → where it may not go, whichever way it takes. No list in it is empty. */
+    val denied: Map<String, List<Denial>> = emptyMap(),
 ) {
     /** The apps that may only use one kind of network. They have to be in the VPN for that, the direct ones too. */
     val pinned: Map<String, NetPin> get() = if (nets.isEmpty()) nets else nets.filter { (app, net) -> net != NetPin.ANY && app !in ALWAYS_OUTSIDE }
 
     fun withNet(app: String, net: NetPin): AppRoutes = copy(nets = if (net == NetPin.ANY) nets - app else nets + (app to net))
+
+    /** With [denial] for [app], or with [on] false, without it. */
+    fun withDenial(app: String, denial: Denial, on: Boolean): AppRoutes {
+        val list = denied[app].orEmpty() - denial + if (on) listOf(denial) else emptyList()
+        return copy(denied = if (list.isEmpty()) denied - app else denied + (app to list))
+    }
 
     /** Where apps not listed go: [DIRECT], [BLOCK] or [SiteRules.VPN]. */
     val others: String get() = if (othersBlocked) BLOCK else if (othersDirect) DIRECT else SiteRules.VPN
@@ -678,22 +707,24 @@ data class AppRoutes(
             return listOfNotNull(
                 if (othersBlocked) "Only apps you chose have internet" else "${apps(blocked.size)} blocked".takeIf { blocked.isNotEmpty() },
                 "${apps(wifi)} only on Wi-Fi".takeIf { wifi > 0 }, "${apps(mobile)} only on mobile data".takeIf { mobile > 0 },
+                denied.values.sumOf { it.size }.let { n -> (if (n == 1) "1 destination blocked" else "$n destinations blocked").takeIf { n > 0 } },
             ).joinToString(", ")
         }
 
     /** There is something here that holds without a VPN connection too. */
-    val guards: Boolean get() = othersBlocked || blocked.isNotEmpty() || kept.isNotEmpty()
+    val guards: Boolean get() = othersBlocked || blocked.isNotEmpty() || kept.isNotEmpty() || denied.isNotEmpty()
 
     /**
      * What the firewall has to do by itself while no connection has the VPN and the phone uses the network
      * [current]. Null for nothing. An app that is on its own network anyway is left alone, which costs nothing.
+     * The [looked] ones are taken in on every network, the blocked ones among them too, to see what they try.
      */
-    fun wall(current: NetPin): Wall? {
+    fun wall(current: NetPin, looked: Set<String> = emptySet()): Wall? {
         val away = kept.filterValues { it != current }
         // Wi-Fi that the phone itself doesn't use is not there, or has no internet. Mobile data can be asked for.
         val mobile = away.filterValues { it == NetPin.MOBILE }.keys
-        if (othersBlocked) return Wall(apps.filterValues { it != BLOCK }.keys - away.keys + ALWAYS_OUTSIDE, allBut = true, mobile)
-        return (blocked + away.keys).takeIf { it.isNotEmpty() }?.let { Wall(it, allBut = false, mobile) }
+        if (othersBlocked) return Wall(apps.filterValues { it != BLOCK }.keys - away.keys - looked + ALWAYS_OUTSIDE, allBut = true, mobile, looked)
+        return (blocked + away.keys + looked).takeIf { it.isNotEmpty() }?.let { Wall(it, allBut = false, mobile, looked) }
     }
 
     /** The connections chosen for at least one app. */
@@ -728,6 +759,9 @@ data class AppRoutes(
 
         /** In [apps]: has no internet while Tunely is on, with a VPN connection and without. Also a rule's target. */
         const val BLOCK = "block"
+
+        /** In [denied]: every app. */
+        const val EVERY = "*"
 
         const val ANDROID_AUTO = "com.google.android.projection.gearhead"
 

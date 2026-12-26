@@ -63,12 +63,14 @@ object Socks5 {
         out.flush()
     }
 
-    fun pump(from: InputStream, to: OutputStream) {
+    /** Copies until the end. [tap] is shown what passes: a buffer, and how much of it counts. */
+    fun pump(from: InputStream, to: OutputStream, tap: ((ByteArray, Int) -> Unit)? = null) {
         val buf = ByteArray(16 * 1024)
         try {
             while (true) {
                 val n = from.read(buf)
                 if (n < 0) break
+                tap?.invoke(buf, n)
                 to.write(buf, 0, n)
                 to.flush()
             }

@@ -395,6 +395,25 @@ object Store {
         save(v.copy(appRoutes = v.appRoutes.copy(nets = v.appRoutes.nets.filterValues { it != net } + pkgs.associateWith { net })))
     }
 
+    /** Whether the requests of [app] are shown. */
+    @Synchronized
+    fun setWatched(app: String, on: Boolean) {
+        val v = _vault.value
+        save(v.copy(watched = if (on) v.watched + app else v.watched - app))
+    }
+
+    @Synchronized
+    fun setWatchAll(on: Boolean) {
+        save(_vault.value.copy(watchAll = on))
+    }
+
+    /** Keeps [app], or with [AppRoutes.EVERY] every app, from where [denial] says; or no longer. */
+    @Synchronized
+    fun setDenial(app: String, denial: Denial, on: Boolean) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.withDenial(app, denial, on)))
+    }
+
     /** What apps without a choice do: [SiteRules.VPN], [AppRoutes.DIRECT] or [AppRoutes.BLOCK]. */
     @Synchronized
     fun setOthers(way: String) {
