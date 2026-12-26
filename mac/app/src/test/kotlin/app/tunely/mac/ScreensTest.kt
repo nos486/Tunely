@@ -43,6 +43,7 @@ import app.tunely.mac.ui.OtherVpnBanner
 import app.tunely.mac.ui.Over
 import app.tunely.mac.ui.Page
 import app.tunely.mac.ui.PickApps
+import app.tunely.mac.ui.PickAppsSheet
 import app.tunely.mac.ui.SheetCard
 import app.tunely.mac.ui.Span
 import app.tunely.mac.ui.Status
@@ -142,6 +143,7 @@ class ScreensTest {
         for (width in listOf(820, 1240, 1800)) draw(File(out, "home-many-$width.png"), 1000, width) { App(host, tunnels) }
         draw(File(out, "app-sheet.png"), 900) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("Telegram", {}) { AppSheetContent("/Applications/Telegram.app", host, Actions(tunnels)) } } } }
         draw(File(out, "pick-apps.png")) { Look(2) { Box(Modifier.fillMaxSize(), Alignment.Center) { SheetCard("Direct, without VPN", {}) { PickApps("They go around the VPN.", setOf("/Applications/Steam.app")) {} } } } }
+        for ((name, way) in listOf("pick-vpn" to SiteRules.VPN, "pick-own" to list[0].id)) draw(File(out, "$name.png")) { Look(2) { PickAppsSheet(way, Actions(tunnels)) {} } }
         Store.setTheme(1)
         for (span in Span.entries) draw(File(out, "apps-${span.name.lowercase()}.png")) { App(host, tunnels, first = Page.APPS, span = span) }
         Store.setTheme(2)

@@ -202,6 +202,32 @@ fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) ->
     }
 }
 
+/** The rules that send sites to [target]: a connection's id, or what [AppRoutes] and [SiteRules] have for it. [onApps] opens the apps that go there. */
+@Composable
+fun SitesScreen(target: String, onBack: () -> Unit, onOpen: (String) -> Unit, onOwn: (String) -> Unit, onAdd: () -> Unit, onApps: (() -> Unit)?) {
+    val vault by Store.vault.collectAsState()
+    val own = vault.ownRulesTo(target)
+    val listed = vault.rulesTo(target)
+    val title = when (target) {
+        AppRoutes.DIRECT -> "Sites that go direct"
+        AppRoutes.BLOCK -> "Blocked sites"
+        SiteRules.VPN -> "Sites that use the VPN"
+        else -> "Sites for ${targetName(target, vault)}"
+    }
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackTopBar(title, onBack) }) { pad ->
+        LazyColumn(
+            contentPadding = PaddingValues(start = Ds.screen, end = Ds.screen, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(Ds.gapM),
+        ) {
+            item { Muted(if (own.isEmpty() && listed.isEmpty()) "No rule sends sites here." else "Tap one to change where its sites go. This holds while the VPN is on.") }
+            items(own, key = { "own-${it.id}" }) { r -> LinkRow(r.displayName, ownSummary(r)) { onOwn(r.id) } }
+            items(listed, key = { it }) { key -> LinkRow(ruleTitle(key), if (SiteRules.isCountry(key)) "Country" else "Service") { onOpen(key) } }
+            item { TonalButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("Add a rule") } }
+            if (onApps != null) item { LinkRow("Apps", "Choose apps that go this way as well", onApps) }
+        }
+    }
+}
+
 /** Pick the service or country of a new rule, or go on to type addresses in. */
 @Composable
 fun AddRuleScreen(onBack: () -> Unit, onPick: (String) -> Unit, onOwn: () -> Unit) {
