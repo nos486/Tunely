@@ -31,6 +31,10 @@ class TunelyApp : Application() {
         app.tunely.geo.GeoRules.init()
         Usage.init()
 
+        // If the last run went down with a crash (often Keyhan's native library), surface what
+        // Android kept about it so it shows on the Logs screen and can be shared.
+        app.tunely.keyhan.KeyhanCrashReport.collect(this)
+
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_TUNNELS, "Connection and internet speed", NotificationManager.IMPORTANCE_LOW).apply {

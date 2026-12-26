@@ -103,6 +103,7 @@ fun HomeScreen(
     onConnections: () -> Unit,
     onApps: () -> Unit,
     onSettings: () -> Unit,
+    onLogs: () -> Unit,
     onProfile: (String?) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -146,7 +147,10 @@ fun HomeScreen(
         topBar = {
             DsTopBar("Tunely", leading = {
                 Icon(painterResource(R.drawable.ic_stat_tunnel), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(22.dp))
-            }) { ProfileButton(onProfile) }
+            }) {
+                IconAction(TnIcons.Logs, "Logs", onLogs)
+                ProfileButton(onProfile)
+            }
         },
     ) { pad ->
         LazyColumn(
