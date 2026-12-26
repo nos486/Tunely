@@ -94,12 +94,6 @@ jobs:
             grep -F "$lib" apk.txt || { echo "::error title=Missing library::$lib is not in the APK"; exit 1; }
           done
 
-      # TEMPORARY, removed before the merge
-      - name: Pictures
-        if: always() && github.event_name == 'pull_request'
-        run: |
-          cd app/build/screens && tar cf /tmp/s.tar firewall-walled.png home-firewall.png
-          echo "PIC"; base64 -w 4000 /tmp/s.tar; echo END
       - name: Report compile errors
         if: failure()
         run: |
