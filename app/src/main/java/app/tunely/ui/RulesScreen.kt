@@ -78,9 +78,9 @@ private fun listSummary(st: GeoStatus?): String = when {
     ).joinToString(" · ").ifEmpty { "No list yet" }
 }
 
-/** Every rule: the user's own lists, then countries and services, and where each goes. */
+/** Every rule: the user's own lists, then countries and services, and where each goes. A part of the Firewall tab. */
 @Composable
-fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit, onProfile: (String?) -> Unit) {
+fun RulesList(padding: PaddingValues, onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit) {
     val vault by Store.vault.collectAsState()
     val status by GeoRules.status.collectAsState()
     val scope = rememberCoroutineScope()
@@ -88,116 +88,99 @@ fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) ->
     val busy = rules.keys.any { status[it]?.updating == true }
     LaunchedEffect(Unit) { GeoRules.sync(onlyMissing = true) }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TabTopBar("Rules", "Where sites and addresses go") {
-                ProfileButton(onProfile)
-                IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true)
-            }
-        },
-    ) { pad ->
-        LazyColumn(
-            contentPadding = PaddingValues(
-                start = Ds.screen, end = Ds.screen,
-                top = pad.calculateTopPadding() + 4.dp,
-                bottom = pad.calculateBottomPadding() + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(Ds.gapM),
-        ) {
-            item {
-                Muted(
-                    "While the VPN is on, addresses you list and sites of a country or a service can go direct, be blocked, or go through a " +
-                        "connection of their own. Rules hold for every app in the VPN. Of these, only your own lists hold for apps that use Keyhan.",
+    LazyColumn(contentPadding = padding, verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
+        item {
+            Muted(
+                "While the VPN is on, addresses you list and sites of a country or a service can go direct, be blocked, or go through a " +
+                    "connection of their own. Rules hold for every app in the VPN. Of these, only your own lists hold for apps that use Keyhan.",
+            )
+        }
+        item {
+            Panel {
+                Text("Everything without a rule", fontWeight = FontWeight.Medium, fontSize = Ds.textName)
+                Segmented(listOf("Uses the VPN", "Goes direct"), if (vault.restDirect) 1 else 0, { Store.setRestDirect(it == 1) })
+                if (vault.restDirect) Text(
+                    "Only what a rule below sends into the VPN uses it.",
+                    fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            item {
-                Panel {
-                    Text("Everything without a rule", fontWeight = FontWeight.Medium, fontSize = Ds.textName)
-                    Segmented(listOf("Uses the VPN", "Goes direct"), if (vault.restDirect) 1 else 0, { Store.setRestDirect(it == 1) })
-                    if (vault.restDirect) Text(
-                        "Only what a rule below sends into the VPN uses it.",
-                        fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        }
+        item(key = "iran") {
+            val target = rules[SiteRules.IRAN]
+            val st = status[SiteRules.IRAN]
+            Panel(onClick = { onOpen(SiteRules.IRAN) }, spacing = 1.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(ruleTitle(SiteRules.IRAN) + ": every .ir site", fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (target == null) "Off: they go like all other sites" else "And other Iranian sites: " + listSummary(st),
+                            fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (target != null) Tag(targetName(target, vault), targetTone(target), modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 130.dp))
+                    Toggle(target != null, {
+                        Store.setRule(SiteRules.IRAN, if (it) AppRoutes.DIRECT else null)
+                        GeoRules.sync(onlyMissing = true)
+                    })
+                }
+                if (st?.error != null && !st.updating) Text("Download failed: ${st.error}", fontSize = Ds.textMeta, color = StatusColors.Bad)
+            }
+        }
+        if (vault.ownRules.isNotEmpty()) item { Caption("IP addresses and sites of your own", Modifier.padding(start = 4.dp, top = 6.dp)) }
+        items(vault.ownRules, key = { "own-${it.id}" }) { r ->
+            Panel(onClick = { onOwn(r.id) }, spacing = 1.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.displayName, fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(ownSummary(r), fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Tag(
+                        if (r.on) targetName(r.target, vault) else "Off",
+                        if (r.on) targetTone(r.target) else Tone.Neutral,
+                        modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 130.dp),
+                    )
+                    Toggle(r.on, { Store.putOwnRule(r.copy(on = it)) })
+                }
+            }
+        }
+        val listed = rules.keys - SiteRules.IRAN
+        if (listed.isNotEmpty()) item { Caption("Countries and services", Modifier.padding(start = 4.dp, top = 6.dp)) }
+        items(listed.toList(), key = { it }) { key ->
+            val target = rules.getValue(key)
+            val st = status[key]
+            Panel(onClick = { onOpen(key) }, spacing = 1.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(ruleTitle(key), fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listSummary(st), fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Tag(targetName(target, vault), targetTone(target), modifier = Modifier.padding(start = 8.dp).widthIn(max = 130.dp))
+                    Icon(
+                        TnIcons.ChevronDown, null,
+                        modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(-90f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (st?.error != null && !st.updating) Text("Download failed: ${st.error}", fontSize = Ds.textMeta, color = StatusColors.Bad)
             }
-            item(key = "iran") {
-                val target = rules[SiteRules.IRAN]
-                val st = status[SiteRules.IRAN]
-                Panel(onClick = { onOpen(SiteRules.IRAN) }, spacing = 1.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(ruleTitle(SiteRules.IRAN) + ": every .ir site", fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                if (target == null) "Off: they go like all other sites" else "And other Iranian sites: " + listSummary(st),
-                                fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (target != null) Tag(targetName(target, vault), targetTone(target), modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 130.dp))
-                        Toggle(target != null, {
-                            Store.setRule(SiteRules.IRAN, if (it) AppRoutes.DIRECT else null)
-                            GeoRules.sync(onlyMissing = true)
-                        })
-                    }
-                    if (st?.error != null && !st.updating) Text("Download failed: ${st.error}", fontSize = Ds.textMeta, color = StatusColors.Bad)
-                }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Ds.gapM)) {
+                TonalButton(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Add a rule") }
+                TonalButton(
+                    onClick = { scope.launch(Dispatchers.IO) { runCatching { GeoRules.updateAll() } } },
+                    enabled = !busy && rules.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (busy) "Updating…" else "Update lists") }
             }
-            if (vault.ownRules.isNotEmpty()) item { Caption("IP addresses and sites of your own", Modifier.padding(start = 4.dp, top = 6.dp)) }
-            items(vault.ownRules, key = { "own-${it.id}" }) { r ->
-                Panel(onClick = { onOwn(r.id) }, spacing = 1.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(r.displayName, fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(ownSummary(r), fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Tag(
-                            if (r.on) targetName(r.target, vault) else "Off",
-                            if (r.on) targetTone(r.target) else Tone.Neutral,
-                            modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 130.dp),
-                        )
-                        Toggle(r.on, { Store.putOwnRule(r.copy(on = it)) })
-                    }
-                }
-            }
-            val listed = rules.keys - SiteRules.IRAN
-            if (listed.isNotEmpty()) item { Caption("Countries and services", Modifier.padding(start = 4.dp, top = 6.dp)) }
-            items(listed.toList(), key = { it }) { key ->
-                val target = rules.getValue(key)
-                val st = status[key]
-                Panel(onClick = { onOpen(key) }, spacing = 1.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(ruleTitle(key), fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listSummary(st), fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Tag(targetName(target, vault), targetTone(target), modifier = Modifier.padding(start = 8.dp).widthIn(max = 130.dp))
-                        Icon(
-                            TnIcons.ChevronDown, null,
-                            modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(-90f),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (st?.error != null && !st.updating) Text("Download failed: ${st.error}", fontSize = Ds.textMeta, color = StatusColors.Bad)
-                }
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Ds.gapM)) {
-                    TonalButton(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Add a rule") }
-                    TonalButton(
-                        onClick = { scope.launch(Dispatchers.IO) { runCatching { GeoRules.updateAll() } } },
-                        enabled = !busy && rules.isNotEmpty(),
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (busy) "Updating…" else "Update lists") }
-                }
-            }
-            item {
-                Muted(
-                    "If two rules match, your own lists win, then services, then countries. Of two lists of your own, the narrower range or the " +
-                        "longer name wins, and of two services the narrower one (YouTube over Google). " +
-                        "Lists on GitHub: bootmortis/iran-hosted-domains, v2fly/domain-list-community and Loyalsoldier/geoip. " +
-                        "Updated weekly by themselves, through the running chain if there is one.",
-                )
-            }
+        }
+        item {
+            Muted(
+                "If two rules match, your own lists win, then services, then countries. Of two lists of your own, the narrower range or the " +
+                    "longer name wins, and of two services the narrower one (YouTube over Google). " +
+                    "Lists on GitHub: bootmortis/iran-hosted-domains, v2fly/domain-list-community and Loyalsoldier/geoip. " +
+                    "Updated weekly by themselves, through the running chain if there is one.",
+            )
         }
     }
 }
