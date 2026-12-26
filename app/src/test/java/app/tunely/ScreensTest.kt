@@ -228,6 +228,16 @@ class ScreensTest {
         settle()
     }
 
+    /** Waits for [text], which is found out in the background and so may take a while on a busy computer. */
+    private fun await(text: String) {
+        repeat(50) {
+            if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) return
+            Thread.sleep(60)
+            settle()
+        }
+        error("\"$text\" did not appear")
+    }
+
     /** Scrolls down until [text] is on the page. Compose's own way to do this waits for a clock that stands still here. */
     private fun scrollTo(text: String) {
         repeat(20) {
@@ -306,6 +316,7 @@ class ScreensTest {
         connect()
         open()
         tap("Apps")
+        await("2 Iranian apps use the VPN")
         compose.onAllNodesWithText("2 Iranian apps use the VPN").onFirst().assertIsDisplayed()
         shoot("apps-iranian")
         tap("Choose")
@@ -422,7 +433,7 @@ class ScreensTest {
         shadowOf(cm).addNetwork(vpn, null)
         shadowOf(cm).setNetworkCapabilities(vpn, caps)
         open()
-        repeat(20) { if (compose.onAllNodesWithText("Turn it off and connect").fetchSemanticsNodes().isEmpty()) { Thread.sleep(100); settle() } }
+        await("Turn it off and connect")
         compose.onAllNodes(hasText("probably Other VPN", substring = true)).onFirst().assertExists()
         shoot("home-other-vpn")
         // Android ends it as soon as Tunely may have the VPN.
