@@ -212,6 +212,7 @@ class KeyhanLink(
      * server on a Wi-Fi with no internet is reachable only over that Wi-Fi, so this tells apart "the
      * socket went out the wrong network" from "a VPN swallowed it".
      */
+    @Suppress("DEPRECATION")
     private fun networkState(): String {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return "unknown"
         val active = cm.activeNetwork
