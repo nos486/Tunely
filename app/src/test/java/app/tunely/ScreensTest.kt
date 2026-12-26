@@ -535,6 +535,7 @@ class ScreensTest {
         assertTrue(runs.isNotEmpty())
         compose.onAllNodes(hasText("The VPN is off. Connecting for the 1 app", substring = true)).onFirst().assertExists()
         runs.forEach { id -> TunnelHub.update(id) { it.copy(phase = Phase.CONNECTED) } }
+        settle()
         compose.onAllNodes(hasText("The VPN is off, but 1 app still goes through it.")).onFirst().assertExists()
         shoot("home-vpn-only")
         runs.forEach { id -> TunnelHub.update(id) { TunnelStatus() } }
