@@ -2,6 +2,7 @@ package app.tunely.keyhan
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import app.tunely.data.KeyhanLogin
 import app.tunely.data.KeyhanServer
 import app.tunely.data.LogBus
@@ -157,6 +158,7 @@ class KeyhanLink(
                 "device ${"%016x".format(login.machineId)}, user ${login.userId}, " +
                 "in-tunnel ${login.localIp.ifBlank { "auto" }}",
         )
+        LogBus.i(profile, "Network: ${networkState()}")
         var problem = "No answer from the Keyhan server"
         for ((server, ip) in servers) {
             events.clear()
@@ -203,6 +205,33 @@ class KeyhanLink(
     }
 
     private fun elapsed(startNanos: Long): String = "${(System.nanoTime() - startNanos) / 1_000_000_000}s"
+
+    /**
+     * What the phone's networks look like as Keyhan signs in: the kind of each (wifi/cell/vpn), with
+     * "+net" when it reports real internet and "*" on the active one, plus whether a VPN is up. A
+     * server on a Wi-Fi with no internet is reachable only over that Wi-Fi, so this tells apart "the
+     * socket went out the wrong network" from "a VPN swallowed it".
+     */
+    private fun networkState(): String {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return "unknown"
+        val active = cm.activeNetwork
+        val nets = runCatching {
+            cm.allNetworks.joinToString(", ") { n ->
+                val c = cm.getNetworkCapabilities(n)
+                val kind = when {
+                    c == null -> "?"
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "eth"
+                    else -> "other"
+                }
+                val net = if (c?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) "+net" else "-net"
+                kind + net + if (n == active) "*" else ""
+            }
+        }.getOrDefault("?")
+        return "[$nets]; Tunely VPN up: ${VpnBridge.hasVpn}"
+    }
 
     /** The next event, or null when the server stays silent. Waits longer while the user has a question to answer. */
     private fun nextEvent(): Event? {
