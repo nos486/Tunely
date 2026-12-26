@@ -67,6 +67,10 @@ data class Forward(
 @Serializable
 enum class NetPin { ANY, WIFI, MOBILE }
 
+/** What the firewall does about an app that was just installed. */
+@Serializable
+enum class OnNewApp { NOTHING, ASK, BLOCK }
+
 /** How often an SSH connection says that it is there, unless the user chose something else. */
 const val KEEP_ALIVE_SEC = 15
 
@@ -291,6 +295,8 @@ data class Vault(
      * Tunely sends everything on directly, and on the way to one, nothing goes out.
      */
     val keepVpn: Boolean = false,
+    /** Android: about apps that are installed while Tunely is on. */
+    val onNewApp: OnNewApp = OnNewApp.ASK,
 ) {
     /**
      * Tunely is on: its firewall holds ([AppRoutes.blocked] and [AppRoutes.kept]), whether or not a
@@ -302,7 +308,7 @@ data class Vault(
     val guards: Boolean get() = on && appRoutes.guards
 
     /** Something has to be there while Tunely is on, without a connection too. */
-    val stays: Boolean get() = guards || on && keepVpn
+    val stays: Boolean get() = guards || on && (keepVpn || onNewApp == OnNewApp.BLOCK)
 
     /** See [AppRoutes.wall]. */
     fun wall(current: NetPin): Wall? = if (on) appRoutes.wall(current) else null
