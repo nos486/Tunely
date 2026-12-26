@@ -146,12 +146,14 @@ class AppRoutesTest {
         val portBlocked = blocked.localPort
         val portRefused = refused.localPort
         val front = DnsFront(a.localPort) { p ->
-            when (p) {
-                portB -> b.localPort
-                portRefused -> 0
-                portBlocked -> DnsFront.BLOCKED
-                else -> a.localPort
-            }
+            DnsFront.Route(
+                when (p) {
+                    portB -> b.localPort
+                    portRefused -> 0
+                    portBlocked -> DnsFront.BLOCKED
+                    else -> a.localPort
+                },
+            )
         }.start()
         val plain = DnsFront(a.localPort).start()
         try {

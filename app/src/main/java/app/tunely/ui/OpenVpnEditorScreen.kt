@@ -224,6 +224,8 @@ fun OpenVpnEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, 
 
             if (!isNew) ConnectionAppsSection(p.id) { onApps(p.id) }
 
+            NetworkSection(p.net) { p = p.copy(net = it) }
+
             ConnectionDnsSection(ownDns, { ownDns = it }, dnsDraft, onOpenDns)
 
             TonalButton(

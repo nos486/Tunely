@@ -1,6 +1,7 @@
 package app.tunely.data
 
 import app.tunely.vpn.Socks5Client
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -21,9 +22,22 @@ object Net {
      */
     @Volatile var outside = 0
 
-    /** A connection to [host] from the device itself, not through the VPN. */
-    fun connect(host: String, port: Int, timeoutMs: Int): Socket {
-        val via = outside
+    /** The SOCKS5 proxy on 127.0.0.1 that leads out over one kind of network only, or -1 where that can't be had. */
+    @Volatile var pinned: (NetPin) -> Int = { -1 }
+
+    /** The kind of network that the device uses by itself now, as last seen. [NetPin.ANY] if it is neither. */
+    @Volatile var current: NetPin = NetPin.ANY
+
+    /** [outside], over [net] only: 0 for Tunely's own sockets, and -1 for no way out. */
+    fun outside(net: NetPin): Int = if (net == NetPin.ANY) outside else pinned(net)
+
+    /** The proxy for [p] to connect through when nothing else is below it, or 0 for none. */
+    fun below(p: Profile): Int = if (p.net == NetPin.ANY) 0 else pinned(p.net).coerceAtLeast(0)
+
+    /** A connection to [host] from the device itself, not through the VPN, and over [net] only. */
+    fun connect(host: String, port: Int, timeoutMs: Int, net: NetPin = NetPin.ANY): Socket {
+        val via = outside(net)
+        if (via < 0) throw IOException("No way out over $net")
         val s = if (via > 0) {
             if (blocked(host)) throw UnknownHostException("$host is an IPv6 address, and IPv6 is off in Settings")
             Socks5Client.connect(via, host, port, timeoutMs).apply { soTimeout = 0 }

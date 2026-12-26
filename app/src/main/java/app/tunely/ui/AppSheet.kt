@@ -115,6 +115,7 @@ fun AppRow(app: String, used: Used, vault: Vault, modifier: Modifier = Modifier,
         Column(Modifier.widthIn(max = 130.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (note == null && (used.total > 0 || per.isNotEmpty())) Text(formatBytes(used.total) + per, fontFamily = Mono, fontSize = Ds.textMeta, maxLines = 1)
             WayTag(app, vault)
+            if (AppRouter.supported) vault.appRoutes.pinned[app]?.let { NetTag(it) }
         }
     }
 }
@@ -169,6 +170,7 @@ fun AppSheetContent(app: String) {
             Note("Android Auto can't reach the car from inside a VPN, so it always goes direct.", Tone.Neutral)
             return@Column
         }
+        if (AppRouter.supported && vault.wayOfApp(app) != AppRoutes.BLOCK) AppNetwork(app, vault)
         Ways(app, vault)
     }
 }
@@ -195,7 +197,7 @@ private fun Ways(app: String, vault: Vault) {
         "VPN", "Through the VPN's connection" + (top?.let { ": ${it.displayName}" } ?: ""), own == SiteRules.VPN, icon = { WayIcon(TnIcons.Lock, MaterialTheme.colorScheme.primary) },
     ) { choose(SiteRules.VPN) }
     Option("Direct", "Around the VPN, over the phone's own internet", own == AppRoutes.DIRECT, icon = { WayIcon(TnIcons.Globe, StatusColors.Good) }) { choose(AppRoutes.DIRECT) }
-    if (without == AppRoutes.DIRECT && own == null || own == AppRoutes.DIRECT) Lockdown()
+    if ((without == AppRoutes.DIRECT && own == null || own == AppRoutes.DIRECT) && app !in vault.appRoutes.pinned) Lockdown()
     if (!AppRouter.supported) {
         Muted("Blocking an app, or giving it a connection of its own, needs Android 10 or newer.", Modifier.padding(horizontal = 2.dp))
         return

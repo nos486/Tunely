@@ -96,7 +96,8 @@ fun statusView(st: TunnelStatus?, active: Boolean, now: Long): StatusView {
         }
         Phase.RECONNECTING -> {
             val secs = ((st.nextRetryAt - now) / 1000).coerceAtLeast(0)
-            StatusView("Reconnecting in $secs s", StatusColors.Warn)
+            // Without a time, it waits for something: its network.
+            StatusView(st.message.ifEmpty { "Reconnecting in $secs s" }, StatusColors.Warn)
         }
         Phase.ERROR -> StatusView(st.message.ifBlank { "Error" }, StatusColors.Bad)
         else -> StatusView(if (active) "Starting…" else "Off", if (active) StatusColors.Warn else StatusColors.Off)

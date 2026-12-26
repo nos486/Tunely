@@ -25,6 +25,7 @@ fun stateOf(vault: Vault, statuses: Map<String, TunnelStatus>, vpn: VpnState, no
     val problem = vpn.problems[top.id]
     return when {
         waiting != null && s?.phase == Phase.ERROR -> StateView(Mood.BAD, "Failed", "${name(waiting.id)}: ${s.message}", StatusColors.Bad)
+        waiting != null && s?.phase == Phase.RECONNECTING && s.message.isNotEmpty() -> StateView(Mood.BUSY, s.message, "${name(waiting.id)} may not use another network", StatusColors.Warn)
         waiting != null && s?.phase == Phase.RECONNECTING -> StateView(
             Mood.BUSY, "Reconnecting", "${name(waiting.id)}: again in ${((s.nextRetryAt - now) / 1000).coerceAtLeast(0)} s. ${s.lastError}".trim(), StatusColors.Warn,
         )

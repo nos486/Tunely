@@ -230,6 +230,8 @@ fun VpnServerEditorScreen(id: String?, newKind: Kind, onBack: () -> Unit, onDele
 
             if (!isNew) ConnectionAppsSection(p.id) { onApps(p.id) }
 
+            NetworkSection(p.net) { p = p.copy(net = it) }
+
             ConnectionDnsSection(ownDns, { ownDns = it }, dnsDraft, onOpenDns)
 
             TonalButton(onClick = { test() }, enabled = !testing, modifier = Modifier.fillMaxWidth()) {

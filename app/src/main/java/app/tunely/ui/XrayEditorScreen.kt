@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tunely.data.Kind
+import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.TunnelHub
@@ -175,6 +176,8 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
 
             if (!isNew) ConnectionAppsSection(p.id) { onApps(p.id) }
 
+            NetworkSection(p.net) { p = p.copy(net = it) }
+
             ConnectionDnsSection(ownDns, { ownDns = it }, dnsDraft, onOpenDns)
 
             TonalButton(
@@ -229,7 +232,7 @@ fun XrayEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onD
  */
 private fun runXrayTest(p: Profile): String {
     val top = Store.chain.lastOrNull()?.takeIf { !it.vpn && it.id != p.id }
-    val viaPort = top?.let { TunnelHub.get(it.id)?.proxyPort } ?: 0
+    val viaPort = top?.let { TunnelHub.get(it.id)?.proxyPort } ?: Net.below(p)
     val link = XrayLink(p, freePort(), viaPort)
     return try {
         link.connect()

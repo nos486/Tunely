@@ -63,6 +63,10 @@ data class Forward(
     }
 }
 
+/** Which of the phone's networks may be used: whatever there is, or only one kind and nothing without it. Android only. */
+@Serializable
+enum class NetPin { ANY, WIFI, MOBILE }
+
 /** How often an SSH connection says that it is there, unless the user chose something else. */
 const val KEEP_ALIVE_SEC = 15
 
@@ -115,7 +119,12 @@ data class Profile(
     val psk: String = "",
     /** IKEV2: the name the server goes by (its ID), or empty to accept the one it gives. */
     val serverId: String = "",
+    /** The network this connects over. Only counts where it connects directly: on top of another connection, that one's does. */
+    val net: NetPin = NetPin.ANY,
 ) {
+    /** Whether it can run a second time without the server ending the first: see [Vault.copies]. */
+    val canRunTwice: Boolean get() = isSsh || isXray
+
     val isSsh: Boolean get() = kind == Kind.SSH
     val isXray: Boolean get() = kind == Kind.XRAY
     val isKeyhan: Boolean get() = kind == Kind.KEYHAN
@@ -384,6 +393,32 @@ data class Vault(
     fun isNearbyApp(app: String): Boolean = bypassLan && app in LocalWifiApps.packages &&
         !appRoutes.othersBlocked && !appRoutes.onlyListed && !restDirect
 
+    /** The network that the traffic of the connection [id] is kept to: that of the first one on its way. */
+    fun netOf(id: String): NetPin = (pathOf(id).firstOrNull() ?: id).let { first -> profiles.firstOrNull { it.id == first }?.net } ?: NetPin.ANY
+
+    /**
+     * The connections that have to run a second time over another network than [current], the phone's
+     * own: for apps that may only use that one, while the connection they go through follows the phone.
+     */
+    fun copies(current: NetPin): List<NetCopy> {
+        val top = chain.lastOrNull()?.takeIf { it.vpn }?.id ?: return emptyList()
+        if (current == NetPin.ANY) return emptyList()
+        val runs = (running + appConnections()).toSet()
+        val byRules = ruleConnections + (if (SiteRules.VPN in rules.values || ownRules.any { it.on && it.target == SiteRules.VPN }) listOf(top) else emptyList())
+        return appRoutes.pinned.filterValues { it != current }.flatMap { (app, net) ->
+            val own = appRoutes.apps[app]
+            val way = wayOfApp(app)
+            when {
+                way == AppRoutes.BLOCK -> emptyList()
+                // Rules hold for it, though nothing else goes into the VPN.
+                way == AppRoutes.DIRECT -> if (own == null && restDirect && !appRoutes.onlyListed) byRules else emptyList()
+                else -> byRules + (if (way == SiteRules.VPN) top else way)
+            }.map { it to net }
+        }.distinct().filter { (id, _) -> id in runs && netOf(id) == NetPin.ANY }
+            .map { (id, net) -> NetCopy(pathOf(id).ifEmpty { listOf(id) }, net) }
+            .filter { c -> c.path.all { id -> profiles.any { it.id == id && it.canRunTwice } } }
+    }
+
     /** Every connection that the user started, each after the one it goes through. */
     val running: List<String> get() = chain.map { it.id } + proxies.map { it.id }
 
@@ -508,6 +543,14 @@ data class Vault(
         }
 }
 
+/** The way to a connection, the direct one first, that also has to run over [net]. */
+data class NetCopy(val path: List<String>, val net: NetPin) {
+    companion object {
+        /** What a connection's second run is known by, next to the first with its [id]. */
+        fun key(id: String, net: NetPin) = "$id@$net"
+    }
+}
+
 /** Who has no internet: [apps], or with [allBut] everybody else. */
 data class Wall(val apps: Set<String>, val allBut: Boolean)
 
@@ -550,6 +593,7 @@ data class RouteProfile(
             val but = listOfNotNull(
                 "$vpn ${if (vpn == 1) "uses" else "use"} the VPN".takeIf { vpn > 0 && !rest.endsWith("VPN") },
                 "$own on ${if (own == 1) "its" else "their"} own connection".takeIf { own > 0 }, "$direct direct".takeIf { direct > 0 }, "$blocked blocked".takeIf { blocked > 0 },
+                appRoutes.pinned.size.let { n -> "$n only on Wi-Fi or mobile data".takeIf { n > 0 } },
             )
             return rest + (if (but.isEmpty()) "" else ", but " + but.joinToString(", ")) +
                 when (rules) {
@@ -584,7 +628,14 @@ data class AppRoutes(
     val keepBlocked: Boolean = false,
     /** Apps not listed have no internet, so only the listed ones do. Wins over [othersDirect]. */
     val othersBlocked: Boolean = false,
+    /** Package name → the one kind of network it may use, whichever way it goes. Read [pinned] instead. */
+    val nets: Map<String, NetPin> = emptyMap(),
 ) {
+    /** The apps that may only use one kind of network. They have to be in the VPN for that, the direct ones too. */
+    val pinned: Map<String, NetPin> get() = if (nets.isEmpty()) nets else nets.filter { (app, net) -> net != NetPin.ANY && app !in ALWAYS_OUTSIDE }
+
+    fun withNet(app: String, net: NetPin): AppRoutes = copy(nets = if (net == NetPin.ANY) nets - app else nets + (app to net))
+
     /** Where apps not listed go: [DIRECT], [BLOCK] or [SiteRules.VPN]. */
     val others: String get() = if (othersBlocked) BLOCK else if (othersDirect) DIRECT else SiteRules.VPN
 
@@ -605,20 +656,20 @@ data class AppRoutes(
     val connections: List<String> get() = apps.values.filter { it != DIRECT && it != BLOCK && it != SiteRules.VPN }.distinct()
 
     /** Some app goes another way than the VPN's own, so inside the VPN each one has to be told apart. */
-    val splits: Boolean get() = connections.isNotEmpty() || BLOCK in apps.values || othersBlocked
+    val splits: Boolean get() = connections.isNotEmpty() || BLOCK in apps.values || othersBlocked || pinned.isNotEmpty()
 
     /** True when only apps sent there use the VPN. With none, that would leave nothing in it. */
     val onlyListed: Boolean get() = othersDirect && !othersBlocked && (connections.isNotEmpty() || SiteRules.VPN in apps.values)
 
     /** The apps let into the VPN when it is [onlyListed]. Those without internet too: it is refused there. */
-    val inside: Set<String> get() = apps.filterValues { it != DIRECT }.keys - ALWAYS_OUTSIDE
+    val inside: Set<String> get() = apps.filterValues { it != DIRECT }.keys + pinned.keys - ALWAYS_OUTSIDE
 
     /**
      * The apps left out of the VPN otherwise, besides Tunely itself. With [localDirect] ("Local network
      * goes direct"), also those of [LocalWifiApps] without a connection of their own.
      */
     fun outside(localDirect: Boolean): Set<String> =
-        apps.filterValues { it == DIRECT }.keys + ALWAYS_OUTSIDE +
+        apps.filterValues { it == DIRECT }.keys - pinned.keys + ALWAYS_OUTSIDE +
             (if (localDirect && !othersBlocked) LocalWifiApps.packages - inside else emptySet())
 
     fun appsOf(target: String): List<String> = apps.filterValues { it == target }.keys.toList()

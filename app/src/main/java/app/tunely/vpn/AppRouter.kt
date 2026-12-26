@@ -6,9 +6,11 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import app.tunely.data.AppRoutes
 import app.tunely.data.LogBus
+import app.tunely.data.NetPin
 import app.tunely.data.SiteRules
 import app.tunely.data.Store
 import app.tunely.data.Vault
+import app.tunely.service.OnNet
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import java.net.InetAddress
@@ -41,28 +43,38 @@ data class AppFlow(val protocol: Int, val app: InetSocketAddress, val target: In
  * whose app can't be told, use the VPN's own connection. If an app's connection is down, its traffic
  * is refused; it never falls back to another one. So is all traffic of a blocked app. While all other
  * apps are blocked, an app that can't be told is too, and only Android itself goes on as usual.
+ *
+ * An app may also be kept to Wi-Fi or mobile data ([AppRoutes.pinned]), whichever way it goes.
  */
 class AppRouter(ctx: Context) {
     private val app = ctx.applicationContext
     private val cm = app.getSystemService(ConnectivityManager::class.java)
 
-    private class Uids(val routes: AppRoutes, val madeAt: Long, val targets: Map<Int, Pair<String, String>>)
+    /** What was chosen for the app [pkg]: a way, a network, or both. */
+    private data class Choice(val pkg: String, val target: String?, val net: NetPin)
+
+    private class Uids(val routes: AppRoutes, val madeAt: Long, val targets: Map<Int, Choice>)
 
     @Volatile private var uids: Uids? = null
     /** Apps already mentioned in the log since the VPN started. */
     private val logged = ConcurrentHashMap.newKeySet<String>()
 
-    /** The proxy port for the SOCKS connection that came from [clientPort]; 0 if there is none, or what [DnsFront] has for other cases. */
+    /** The way of the SOCKS connection that came from [clientPort]. Its port is 0 if there is none, or what [DnsFront] has for other cases. */
     @RequiresApi(29)
-    fun portFor(clientPort: Int, default: Int): Int {
-        val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return unknown(default)
+    fun routeFor(clientPort: Int, default: Int): DnsFront.Route {
+        val flow = Flows.take(clientPort)?.let { AppFlow.parse(it) } ?: return DnsFront.Route(unknown(default))
         val uid = runCatching { cm.getConnectionOwnerUid(flow.protocol, flow.app, flow.target) }.getOrDefault(-1)
-        val now = uids()
-        val (pkg, target) = now.targets[uid] ?: return when {
-            !othersBlocked || uid >= 0 && uid % PER_USER < FIRST_APP -> default
-            uid < 0 -> DnsFront.ONLY_DNS
-            else -> DnsFront.BLOCKED
-        }
+        val (pkg, target, net) = uids().targets[uid] ?: return DnsFront.Route(
+            when {
+                !othersBlocked || uid >= 0 && uid % PER_USER < FIRST_APP -> default
+                uid < 0 -> DnsFront.ONLY_DNS
+                else -> DnsFront.BLOCKED
+            },
+        )
+        return if (net == NetPin.ANY) DnsFront.Route(portFor(pkg, target ?: return DnsFront.Route(default), default)) else pinned(pkg, target, net, default)
+    }
+
+    private fun portFor(pkg: String, target: String, default: Int): Int {
         if (target == AppRoutes.BLOCK) {
             if (logged.add("$pkg>$target")) LogBus.i(null, "$pkg has no internet: you blocked it")
             return DnsFront.BLOCKED
@@ -78,6 +90,26 @@ class AppRouter(ctx: Context) {
         return if (port == default) DnsFront.CHOSEN else port
     }
 
+    /** The way of an app that may only use [net]. [target] is what was chosen for it, if anything. */
+    private fun pinned(pkg: String, target: String?, net: NetPin, default: Int): DnsFront.Route {
+        val vault = Store.vault.value
+        val way = vault.wayOfApp(pkg)
+        if (way == AppRoutes.BLOCK) return DnsFront.Route(DnsFront.BLOCKED)
+        // With [Vault.restDirect], an app without a choice goes direct too, but only after the rules.
+        val byRules = target == null && vault.restDirect && !vault.appRoutes.onlyListed
+        if (way == AppRoutes.DIRECT && !byRules) {
+            if (logged.add("$pkg>$way>$net")) LogBus.i(null, "$pkg goes direct, over ${PinnedNetworks.label(net)} only")
+            return DnsFront.Route(default, net, AppRoutes.DIRECT)
+        }
+        val id = way.takeIf { it != SiteRules.VPN && it != AppRoutes.DIRECT } ?: vault.chain.lastOrNull()?.id
+        val port = id?.let { OnNet.portOf(it, net) } ?: 0
+        if (!byRules && logged.add("$pkg>$id>$net>${port > 0}")) {
+            if (port > 0) LogBus.i(Store.profile(id), "$pkg goes through this connection, over ${PinnedNetworks.label(net)} only")
+            else LogBus.w(Store.profile(id), "$pkg has no internet: it may only use ${PinnedNetworks.label(net)}, and this connection doesn't run over that now")
+        }
+        return DnsFront.Route(port, net, target)
+    }
+
     private val othersBlocked: Boolean get() = Store.vault.value.appRoutes.othersBlocked
 
     private fun unknown(default: Int): Int = if (othersBlocked) DnsFront.ONLY_DNS else default
@@ -88,9 +120,10 @@ class AppRouter(ctx: Context) {
         val routes = Store.vault.value.appRoutes
         val now = System.currentTimeMillis()
         uids?.let { if (it.routes === routes && now - it.madeAt in 0..60_000) return it }
-        val map = HashMap<Int, Pair<String, String>>()
-        routes.apps.forEach { (pkg, target) ->
-            if (target != AppRoutes.DIRECT) runCatching { app.packageManager.getPackageUid(pkg, 0) }.onSuccess { map[it] = pkg to target }
+        val map = HashMap<Int, Choice>()
+        val pinned = routes.pinned
+        (routes.apps.filterValues { it != AppRoutes.DIRECT }.keys + pinned.keys).forEach { pkg ->
+            runCatching { app.packageManager.getPackageUid(pkg, 0) }.onSuccess { map[it] = Choice(pkg, routes.apps[pkg], pinned[pkg] ?: NetPin.ANY) }
         }
         return Uids(routes, now, map).also { uids = it }
     }

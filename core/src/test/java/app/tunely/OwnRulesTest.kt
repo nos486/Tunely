@@ -210,7 +210,7 @@ class OwnRulesTest {
         val main = server("main")
         setVault(Vault(siteRules = emptyMap(), restDirect = true))
         var way = main.localPort
-        val front = DnsFront(main.localPort) { way }.start()
+        val front = DnsFront(main.localPort) { DnsFront.Route(way) }.start()
         try {
             assertEquals("here", ask(front, "127.0.0.1", here.localPort))
             way = DnsFront.CHOSEN

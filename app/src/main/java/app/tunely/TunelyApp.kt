@@ -20,6 +20,7 @@ class TunelyApp : Application() {
         super.onCreate()
         JschSetup.init()
         Host.current = AndroidHost(this)
+        app.tunely.vpn.PinnedNetworks.init(this)
         LogBus.mirror = { level, text ->
             when (level) {
                 Level.ERROR -> Log.e("Tunely", text)

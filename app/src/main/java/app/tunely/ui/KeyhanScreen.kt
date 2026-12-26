@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tunely.data.KeyhanLogin
 import app.tunely.data.Kind
+import app.tunely.data.NetPin
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.keyhan.KeyhanException
@@ -102,6 +103,7 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
     // This device's address inside the tunnel; blank lets the server (or a random 10.2.0.x) set it.
     var addressText by remember(login?.localIp) { mutableStateOf(login?.localIp.orEmpty()) }
     var autoStart by remember(id) { mutableStateOf(saved?.autoStart ?: true) }
+    var net by remember(id) { mutableStateOf(saved?.net ?: NetPin.ANY) }
     var addingServer by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -156,6 +158,7 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
         val p = (Store.profile(id) ?: fresh).copy(
             password = password,
             autoStart = autoStart,
+            net = net,
             keyhan = current.copy(
                 clientPort = port,
                 dnsServers = dns,
@@ -294,6 +297,8 @@ fun KeyhanScreen(onBack: () -> Unit, onDetails: (String) -> Unit, onApps: (Strin
             }
 
             if (saved != null && AppRouter.supported) ConnectionAppsSection(id) { onApps(id) }
+
+            NetworkSection(net) { net = it }
 
             AdvancedSection(
                 summary = if (dnsText.isBlank()) "DNS from the server" else "DNS $dnsText",

@@ -12,6 +12,7 @@ import app.tunely.data.Store
 import app.tunely.service.ForwardStatus
 import app.tunely.service.Link
 import app.tunely.tunnel.Netstack
+import app.tunely.vpn.PinnedNetworks
 import app.tunely.vpn.VpnBridge
 import app.tunely.vpn.VpnUpstream
 import com.ppnetsec.corejni.CoreJniWrapper
@@ -175,6 +176,8 @@ class KeyhanLink(
                     if (VpnBridge.hasVpn && !VpnBridge.protect(c.kipsGetSocket())) {
                         LogBus.w(profile, "Could not keep the Keyhan socket out of the VPN")
                     }
+                    // Not on its only network means not at all.
+                    PinnedNetworks.bind(c.kipsGetSocket(), profile.net)
                     c.authenticationStart(ip, server.id, login.userId) == 0
                 }
             }
