@@ -11,8 +11,13 @@ object VpnConfig {
      * DNS works even though SSH carries only TCP.
      */
     const val DNS_V4 = "198.18.0.2"
-    const val MAPPED_NETWORK = "100.64.0.0"
-    const val MAPPED_NETMASK = "255.192.0.0"
+    /**
+     * Not 100.64.0.0/10: browsers take that for a local network (Chrome's "Local Network Access"), and a page
+     * they have kept from the internet may not ask for anything there. An installed web app then starts
+     * from its cache, but its login and data fail. Proxy apps commonly use this range for the same purpose.
+     */
+    const val MAPPED_NETWORK = "198.19.0.0"
+    const val MAPPED_NETMASK = "255.255.0.0"
 
     /** Local networks kept out of the VPN when "Local network direct" is on: private, link-local, and multicast plus reserved and broadcast (224/3). 127/8 never enters it anyway. */
     val PRIVATE_V4 = listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
