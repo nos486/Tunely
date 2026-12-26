@@ -5,7 +5,6 @@ import app.tunely.data.ChainEntry
 import app.tunely.data.Kind
 import app.tunely.data.NetCopy
 import app.tunely.data.NetPin
-import app.tunely.data.OnNewApp
 import app.tunely.data.OwnRule
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
@@ -97,11 +96,9 @@ class RoutesTest {
         assertTrue(Vault(appRoutes = r.copy(keepBlocked = true)).guards)
         assertFalse(Vault(appRoutes = r.copy(keepBlocked = true), power = false).guards)
         assertFalse(Vault(appRoutes = AppRoutes(mapOf("bank" to AppRoutes.DIRECT)), power = true).guards)
-        // The VPN can be there without anything to stop, but never while Tunely is off.
-        assertTrue(Vault(power = true, keepVpn = true).stays)
-        assertTrue(Vault(power = true, onNewApp = OnNewApp.BLOCK).stays)
-        assertFalse(Vault(power = true).stays)
-        assertFalse(Vault(power = false, keepVpn = true).stays)
+        // Before the user ever chose, a VPN means on, and a proxy doesn't.
+        assertTrue(Vault(chain = listOf(ChainEntry("a", vpn = true))).on)
+        assertFalse(Vault(chain = listOf(ChainEntry("a"))).on)
     }
 
     @Test

@@ -110,7 +110,8 @@ object Store {
             chain = chain,
             // The session to bring back with the start button: the chain as last built.
             lastChain = chain,
-            power = true,
+            // A proxy takes nobody's traffic by itself, so it leaves the firewall as it is.
+            power = if (vpn) true else v.power,
             profiles = v.profiles.map { if (it.id == id) it.copy(active = true, vpn = vpn) else it },
         ))
         return true
@@ -176,7 +177,7 @@ object Store {
             if (profile(id)?.active == true) setActive(id, false)
             return emptyList()
         }
-        save(v.without(id).copy(power = v.on, profiles = v.profiles.map { if (it.id in removed) it.copy(active = false) else it }))
+        save(v.without(id).copy(power = if (v.on) true else v.power, profiles = v.profiles.map { if (it.id in removed) it.copy(active = false) else it }))
         return removed
     }
 
@@ -193,12 +194,6 @@ object Store {
         save(_vault.value.copy(power = on))
     }
 
-    /** See [Vault.keepVpn]. */
-    @Synchronized
-    fun setKeepVpn(on: Boolean) {
-        save(_vault.value.copy(keepVpn = on))
-    }
-
     @Synchronized
     fun setOnNewApp(what: OnNewApp) {
         save(_vault.value.copy(onNewApp = what))
@@ -209,7 +204,7 @@ object Store {
     fun clearChain() {
         val v = _vault.value
         save(v.copy(
-            power = if (v.chain.isEmpty()) v.power else v.on,
+            power = if (v.on) true else v.power,
             chain = emptyList(),
             proxies = emptyList(),
             lastChain = if (v.running.isEmpty()) v.lastChain else v.chain,
@@ -232,7 +227,7 @@ object Store {
             if (e.vpn) break
         }
         val ids = ok.map { it.id }.toSet()
-        save(v.copy(chain = ok, power = if (ok.isEmpty()) v.power else true, profiles = v.profiles.map { it.copy(active = it.id in ids) }))
+        save(v.copy(chain = ok, power = if (ok.lastOrNull()?.vpn == true) true else v.power, profiles = v.profiles.map { it.copy(active = it.id in ids) }))
     }
 
     /** What "Connect" starts from now on; see [Vault.plan]. */
@@ -251,7 +246,7 @@ object Store {
     }
 
     /** After a reboot: the chain from the bottom, up to the first connection without "Start on boot". Nothing if Tunely was turned off. */
-    fun bootChain(): List<ChainEntry> = (if (_vault.value.power == false) emptyList() else chain.ifEmpty { _vault.value.lastChain })
+    fun bootChain(): List<ChainEntry> = chain.ifEmpty { if (_vault.value.power == false) emptyList() else _vault.value.lastChain }
         .takeWhile { e -> profile(e.id)?.autoStart == true }
 
     /** The chain to bring back from the tile: the last one used, or the first connection as proxy. */

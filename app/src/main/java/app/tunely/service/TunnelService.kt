@@ -139,7 +139,7 @@ class TunnelService : Service() {
             VpnBridge.state.map { it.takenAway }.distinctUntilChanged().drop(1).collect { main.post(::adapt) }
         }
         scope.launch {
-            Store.vault.map { Triple(it.on, it.keepVpn, it.onNewApp) }.distinctUntilChanged().drop(1).collect { main.post(::adapt) }
+            Store.vault.map { it.on }.distinctUntilChanged().drop(1).collect { main.post(::adapt) }
         }
         scope.launch {
             // Another connection is chosen while one runs for some apps only. With a chain, its own start and stop see to that.
@@ -484,17 +484,17 @@ class TunnelService : Service() {
         val active = Store.chain.mapNotNull { Store.profile(it.id) }
         val up = active.count { statuses[it.id]?.phase == Phase.CONNECTED }
 
-        val guard = Store.vault.value.takeIf { active.isEmpty() && AppRouter.supported && it.stays }?.appRoutes
+        val guard = Store.vault.value.takeIf { active.isEmpty() && AppRouter.supported && it.on }?.appRoutes
         val ads = AdBlock.on
 
         val title = when {
-            guard != null -> if (guard.guards) "Firewall is on" else if (ads) "Ad blocker is on" else "Tunely is on"
+            guard != null -> "Firewall is on"
             active.isEmpty() -> "Tunely"
             active.size == 1 -> active[0].displayName
             else -> "Chain: $up of ${active.size} up"
         }
         val text = when {
-            guard != null -> listOf(guard.firewallSummary, if (ads && guard.guards) "Ad blocker on" else "", forSome(statuses) ?: "No connection").filter { it.isNotEmpty() }.joinToString(" · ")
+            guard != null -> listOf(guard.firewallSummary, if (ads) "Ad blocker on" else "", forSome(statuses) ?: "No connection").filter { it.isNotEmpty() }.joinToString(" · ")
             active.isEmpty() -> "VPN not connected"
             active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
                 if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""
