@@ -28,6 +28,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -188,12 +190,12 @@ fun DnsEditor(draft: DnsDraft, global: Boolean = false) {
     }
 
     if (global && AppRouter.supported) SectionCard("Without a VPN connection") {
-        SwitchRow(
+        ListRow(
             "Use my DNS servers too",
             if (draft.alone) "Your DNS servers below are asked directly for as long as Tunely is on. If none of them can be reached, sites don't open."
             else "Off: names are looked up by the DNS server of the Wi-Fi or mobile network, as if Tunely weren't there.",
-            draft.alone,
-        ) { draft.alone = it }
+            trailing = { Toggle(draft.alone, { draft.alone = it }, Modifier.semantics { contentDescription = "Use my DNS servers too" }) },
+        )
         if (draft.alone) PrivateDnsNote()
     }
 
