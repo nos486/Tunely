@@ -156,6 +156,17 @@ object VpnBridge {
         return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
     }
 
+    /**
+     * Keeps the socket [fd] outside whatever VPN or wall Tunely has up, so a connection Tunely makes
+     * for itself (such as Keyhan signing in to its server) leaves over the real network instead of
+     * being swallowed by the tunnel. False when there is no VPN of ours to protect it from, which is
+     * harmless: then the socket already goes out directly.
+     */
+    fun protect(fd: Int): Boolean = fd > 0 && service?.protect(fd) == true
+
+    /** True while Tunely has a VPN or wall of its own up, so a self-made socket may need [protect]. */
+    val hasVpn: Boolean get() = service != null
+
     /** To be called before looking again whether the VPN can be had. */
     fun retryWall() = _state.update { it.copy(takenAway = false) }
 

@@ -2,6 +2,7 @@ package app.tunely.keyhan
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import app.tunely.data.KeyhanLogin
 import app.tunely.data.KeyhanServer
 import app.tunely.data.LogBus
@@ -11,6 +12,7 @@ import app.tunely.data.Store
 import app.tunely.service.ForwardStatus
 import app.tunely.service.Link
 import app.tunely.tunnel.Netstack
+import app.tunely.vpn.VpnBridge
 import app.tunely.vpn.VpnUpstream
 import com.ppnetsec.corejni.CoreJniWrapper
 import java.io.IOException
@@ -27,7 +29,8 @@ import kotlin.random.Random
  * server and carries IP packets. [Netstack] turns those into a SOCKS5 proxy on [socksPort], so
  * Keyhan runs like Tunely's other connections, next to a V2Ray one.
  *
- * The library's sockets need no protection from the VPN: Tunely itself is always outside it.
+ * The library's own socket to the server is kept outside any VPN or wall Tunely has up (see the
+ * sign-in loop), the way the official app does, so the sign-in is not swallowed by the tunnel.
  */
 class KeyhanLink(
     private val ctx: Context,
@@ -155,6 +158,7 @@ class KeyhanLink(
                 "device ${"%016x".format(login.machineId)}, user ${login.userId}, " +
                 "in-tunnel ${login.localIp.ifBlank { "auto" }}",
         )
+        LogBus.i(profile, "Network: ${networkState()}")
         var problem = "No answer from the Keyhan server"
         for ((server, ip) in servers) {
             events.clear()
@@ -162,7 +166,17 @@ class KeyhanLink(
             val start = System.nanoTime()
             val sent = call { c ->
                 signInStarted = true
-                c.kipsChangeServer(ip) == 0 && c.authenticationStart(ip, server.id, login.userId) == 0
+                if (c.kipsChangeServer(ip) != 0) {
+                    false
+                } else {
+                    // Keep the library's own socket to the server outside any VPN or wall Tunely has
+                    // up, the way the official Keyhan app does; otherwise the sign-in is swallowed by
+                    // the tunnel and the server never answers. A no-op when Tunely has no VPN up.
+                    if (VpnBridge.hasVpn && !VpnBridge.protect(c.kipsGetSocket())) {
+                        LogBus.w(profile, "Could not keep the Keyhan socket out of the VPN")
+                    }
+                    c.authenticationStart(ip, server.id, login.userId) == 0
+                }
             }
             if (!sent) {
                 problem = "Keyhan could not reach its server"
@@ -191,6 +205,34 @@ class KeyhanLink(
     }
 
     private fun elapsed(startNanos: Long): String = "${(System.nanoTime() - startNanos) / 1_000_000_000}s"
+
+    /**
+     * What the phone's networks look like as Keyhan signs in: the kind of each (wifi/cell/vpn), with
+     * "+net" when it reports real internet and "*" on the active one, plus whether a VPN is up. A
+     * server on a Wi-Fi with no internet is reachable only over that Wi-Fi, so this tells apart "the
+     * socket went out the wrong network" from "a VPN swallowed it".
+     */
+    @Suppress("DEPRECATION")
+    private fun networkState(): String {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return "unknown"
+        val active = cm.activeNetwork
+        val nets = runCatching {
+            cm.allNetworks.joinToString(", ") { n ->
+                val c = cm.getNetworkCapabilities(n)
+                val kind = when {
+                    c == null -> "?"
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "eth"
+                    else -> "other"
+                }
+                val net = if (c?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) "+net" else "-net"
+                kind + net + if (n == active) "*" else ""
+            }
+        }.getOrDefault("?")
+        return "[$nets]; Tunely VPN up: ${VpnBridge.hasVpn}"
+    }
 
     /** The next event, or null when the server stays silent. Waits longer while the user has a question to answer. */
     private fun nextEvent(): Event? {
