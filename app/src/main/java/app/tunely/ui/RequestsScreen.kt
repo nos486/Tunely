@@ -136,7 +136,7 @@ fun RequestsScreen(app: String?, onBack: () -> Unit, onApp: (String) -> Unit, on
                     rows(apps, { it.first }) { (a, all), shape -> AppRequests(a, all, shape) { onApp(a) } }
                 }
                 Part.PLACES -> {
-                    item(key = "search") { SearchField(query, "Search sites and addresses") { query = it } }
+                    item(key = "search") { Box(Modifier.padding(top = Ds.gapM)) { SearchField(query, "Search sites and addresses") { query = it } } }
                     val places = now.places.filter { d -> query.isBlank() || (d.ips + d.host).any { it.contains(query.trim(), ignoreCase = true) } }
                     if (places.isEmpty()) nothing(vault, app)
                     rows(places, { "${it.host} ${it.port}" }) { d, shape ->
@@ -145,7 +145,7 @@ fun RequestsScreen(app: String?, onBack: () -> Unit, onApp: (String) -> Unit, on
                 }
                 Part.LIST -> {
                     item(key = "search") {
-                        Column(verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
+                        Column(Modifier.padding(top = Ds.gapM), verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
                             SearchField(query, "Search sites and addresses") { query = it }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Pill("All", !onlyBlocked) { onlyBlocked = false }
@@ -350,7 +350,7 @@ internal fun RequestSheetContent(r: Request, ips: List<String>, app: String) {
         }
         Muted(
             if (everyone) "All traffic passes through Tunely while something is blocked for all apps, and that takes more battery. Apps that go direct are left out."
-            else "It holds with the VPN and without it. The app passes through Tunely meanwhile, which takes some battery.",
+            else "The app passes through Tunely while something is blocked for it, which takes some battery.",
             Modifier.padding(horizontal = 2.dp),
         )
         FirewallHint(vault)
