@@ -77,13 +77,13 @@ fun rememberFirewallStart(): () -> Unit {
     }
 }
 
-/** Starts the firewall once Tunely is on and there is something for it to do. The service that runs then sees to the rest. */
+/** Starts the firewall once Tunely is on. The service that runs then sees to the rest. */
 @Composable
 fun FirewallHost() {
     val ctx = LocalContext.current
     val start = rememberFirewallStart()
     LaunchedEffect(Unit) {
-        Store.vault.map { it.stays }.distinctUntilChanged().withIndex().collect { (i, on) ->
+        Store.vault.map { it.on }.distinctUntilChanged().withIndex().collect { (i, on) ->
             if (!on || !AppRouter.supported) return@collect
             // From before: nobody asked just now, so another VPN app keeps the VPN.
             if (i == 0) {

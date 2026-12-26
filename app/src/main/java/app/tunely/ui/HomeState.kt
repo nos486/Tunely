@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import app.tunely.data.Vault
 import app.tunely.service.Phase
 import app.tunely.service.TunnelStatus
+import app.tunely.vpn.AppRouter
 import app.tunely.vpn.VpnState
 
 enum class Mood { OFF, BUSY, ON, BAD }
@@ -23,13 +24,15 @@ fun stateOf(vault: Vault, statuses: Map<String, TunnelStatus>, vpn: VpnState, no
     val waiting = vault.chain.firstOrNull { statuses[it.id]?.phase != Phase.CONNECTED }
     val s = waiting?.let { statuses[it.id] }
     val problem = vpn.problems[top.id]
+    // Said because it looks as if the internet were broken.
+    val held = if (top.vpn && AppRouter.supported) " Until then, nothing goes out." else ""
     return when {
         waiting != null && s?.phase == Phase.ERROR -> StateView(Mood.BAD, "Failed", "${name(waiting.id)}: ${s.message}", StatusColors.Bad)
         waiting != null && s?.phase == Phase.RECONNECTING && s.message.isNotEmpty() -> StateView(Mood.BUSY, s.message, "${name(waiting.id)} may not use another network", StatusColors.Warn)
         waiting != null && s?.phase == Phase.RECONNECTING -> StateView(
-            Mood.BUSY, "Reconnecting", "${name(waiting.id)}: again in ${((s.nextRetryAt - now) / 1000).coerceAtLeast(0)} s. ${s.lastError}".trim(), StatusColors.Warn,
+            Mood.BUSY, "Reconnecting", "${name(waiting.id)}: again in ${((s.nextRetryAt - now) / 1000).coerceAtLeast(0)} s.$held ${s.lastError}".trim(), StatusColors.Warn,
         )
-        waiting != null -> StateView(Mood.BUSY, "Connecting", "To ${name(waiting.id)}…", StatusColors.Warn)
+        waiting != null -> StateView(Mood.BUSY, "Connecting", "To ${name(waiting.id)}…$held", StatusColors.Warn)
         !top.vpn -> StateView(Mood.ON, "Proxy is on", "Only for apps that you point at it", StatusColors.Good)
         problem != null -> StateView(Mood.BAD, "VPN problem", problem, StatusColors.Bad)
         vpn.ownerId != top.id || !vpn.up -> StateView(Mood.BUSY, "Starting the VPN", "Sending the phone's traffic through it…", StatusColors.Warn)

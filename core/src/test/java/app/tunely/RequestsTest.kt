@@ -142,10 +142,10 @@ class RequestsTest {
     @Test
     fun onlyWhatIsLookedAtGoesThroughTunely() {
         val none = Vault(power = true)
-        assertFalse(none.stays)
+        assertFalse(none.looks)
         assertFalse(none.records("chat"))
         val v = none.copy(watched = setOf("chat"))
-        assertTrue(v.stays)
+        assertTrue(v.looks)
         assertTrue(v.records("chat"))
         assertFalse(v.records("tube"))
         assertEquals(Wall(setOf("chat"), allBut = false, looked = setOf("chat")), v.wall(NetPin.WIFI))

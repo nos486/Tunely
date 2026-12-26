@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tunely.data.AppRoutes
-import app.tunely.data.Net
 import app.tunely.data.NetPin
 import app.tunely.data.OnNewApp
 import app.tunely.data.SiteRules
@@ -63,7 +62,7 @@ internal fun firewallProblem(vault: Vault): String? {
     val vpn by VpnBridge.state.collectAsState()
     var late by remember { mutableStateOf(false) }
     val carried = vault.chain.lastOrNull()?.vpn == true
-    val missing = AppRouter.supported && vault.stays && !vpn.up && !vpn.walled && !carried && (vpn.takenAway || vault.keepVpn || vault.namesHere || vault.looksAtAll || vault.wall(Net.current) != null)
+    val missing = AppRouter.supported && vault.on && !vpn.up && !vpn.walled && !carried
     LaunchedEffect(missing) {
         late = false
         // It takes a moment to start.
@@ -188,18 +187,10 @@ private fun FirewallOverview(vault: Vault, padding: PaddingValues, onPart: (Fire
         }
         LinkRow("DNS server", dnsSummary(vault.dns), links.onDns)
         if (AppRouter.supported) {
-            Panel {
-                ListRow(
-                    "Keep Android's VPN up",
-                    "It stays up for as long as Tunely is on, and connecting, switching or disconnecting doesn't touch it. " +
-                        "Nothing goes out while a connection is starting. Without one, apps use the phone's own internet through Tunely, which takes more battery.",
-                    trailing = { Toggle(vault.keepVpn, Store::setKeepVpn, Modifier.semantics { contentDescription = "Keep Android's VPN up" }) },
-                )
-            }
             Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Muted("Battery: blocking and \"Wi-Fi only\" cost practically nothing. On Wi-Fi, mobile data is switched on while a \"Mobile data only\" app uses the internet, and that takes some.")
+                Muted("Battery: the firewall alone, blocking and \"Wi-Fi only\" cost practically nothing. On Wi-Fi, mobile data is switched on while a \"Mobile data only\" app uses the internet, and that takes some.")
                 Muted("For \"VPN only\" apps, their connection stays on while the VPN is off, which takes about as much battery as the VPN does when only those apps use it.")
-                Muted("Android shows the VPN key while the firewall has something to stop, also without a VPN connection.")
+                Muted("While the firewall is on, Android's VPN stays up and Android shows its key. Turning a connection on or off or switching to another doesn't end it, and nothing goes out while one is starting.")
                 Muted("Rules for sites hold while the VPN is connected.")
             }
         }

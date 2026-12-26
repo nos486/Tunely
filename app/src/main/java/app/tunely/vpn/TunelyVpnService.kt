@@ -1,10 +1,14 @@
 package app.tunely.vpn
 
+import android.Manifest
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.system.OsConstants
 import androidx.annotation.RequiresApi
 import app.tunely.data.AppRoutes
@@ -103,10 +107,10 @@ class TunelyVpnService : VpnService() {
         if (port != 0) return Plan(wholeShape(), Carry.Tunnel(port), whole = true)
         if (!VpnBridge.guards() && !whole) return null
         val vault = Store.vault.value
-        val keeps = VpnBridge.keeps()
-        // On the way from one connection to the next, nothing goes out around them. Before the first one, only if the user wants that.
-        if (vault.chain.lastOrNull()?.vpn == true && !VpnBridge.state.value.takenAway && (keeps || whole && carry != Carry.Direct))
+        // On the way from one connection to the next, or to the first one, nothing goes out around them.
+        if (vault.chain.lastOrNull()?.vpn == true && !VpnBridge.state.value.takenAway && (VpnBridge.guards() || whole && carry != Carry.Direct))
             return Plan(wholeShape(), Carry.Nobody, whole = true)
+        if (!VpnBridge.guards()) return null
         if (VpnBridge.carriesAll()) return Plan(wholeShape(), Carry.Direct, whole = true)
         val wall = VpnBridge.walled()
         val apps = installed(wall?.apps.orEmpty())
@@ -116,9 +120,27 @@ class TunelyVpnService : VpnService() {
         // The same while Android blocks all that is not in the VPN.
         val lockdown = Build.VERSION.SDK_INT >= 29 && isLockdownEnabled
         if (VpnBridge.names()) return if (walls || lockdown) Plan(wholeShape(), Carry.Direct, whole = true) else Plan(namesShape(), Carry.Names, whole = false)
-        if (wall == null || !walls) return null
+        if (lockdown) return Plan(wholeShape(), Carry.Direct, whole = true)
+        if (wall == null || !walls) return idle()?.let { Plan(Shape(setOf(it), allBut = false), Carry.Nobody, whole = false) } ?: Plan(wholeShape(), Carry.Direct, whole = true)
         // Metered, so that apps on mobile data don't take it for Wi-Fi, and download what can wait.
         return Plan(Shape(if (wall.allBut) apps + packageName else apps, wall.allBut, metered = wall.mobile.isNotEmpty()), if (wall.carries) Carry.Direct else Carry.Nobody, whole = false)
+    }
+
+    private var idler: String? = null
+
+    /**
+     * An app for the VPN that has nothing to do: one that Android gives no internet anyway. With it alone in
+     * the VPN, that stays up, no other app sees or feels it, and nothing has to be carried, which would cost
+     * battery. Null if there is none, which no phone is known for.
+     */
+    private fun idle(): String? {
+        fun offline(app: String) = packageManager.checkPermission(Manifest.permission.INTERNET, app) != PackageManager.PERMISSION_GRANTED
+        idler?.takeIf { installed(setOf(it)).isNotEmpty() && offline(it) }?.let { return it }
+        return runCatching {
+            // Android's own parts, below that, may have more than their permissions say. Preinstalled apps first: they don't go away.
+            packageManager.getInstalledApplications(0).filter { it.uid % 100_000 >= Process.FIRST_APPLICATION_UID }
+                .sortedWith(compareBy({ it.flags and ApplicationInfo.FLAG_SYSTEM == 0 }, { it.packageName })).firstOrNull { offline(it.packageName) }?.packageName
+        }.getOrNull().also { idler = it }
     }
 
     private fun follow(again: Boolean = false) {
