@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import app.tunely.data.Store
 import app.tunely.data.Used
 import app.tunely.service.CounterState
 import app.tunely.service.PhoneCounter
@@ -36,7 +37,12 @@ class SpeedMeterTest {
     private val system = HashMap<String, Used>()
 
     @Before fun start() {
-        Host.current = AndroidHost(ctx)
+        Host.current = object : Host by AndroidHost(ctx) {
+            // There is no key store here.
+            override fun encrypt(plain: ByteArray) = plain
+            override fun decrypt(data: ByteArray) = data
+        }
+        Store.init()
         shadowOf(ctx as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
     }
 

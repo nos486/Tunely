@@ -19,3 +19,5 @@ sleep 4
 look "screen off (saved)"
 adb logcat -d | grep -iE "Tunely|hidden" | grep -iE "tunely|TrafficStats" | tail -30
 adb shell dumpsys activity services app.tunely | grep -E "ServiceRecord|isForeground"
+(which convert || sudo apt-get install -qqy imagemagick) > /dev/null 2>&1
+for n in bar shade; do convert shots/$n.png -gravity north -crop 100%x45%+0+0 +repage -resize 720x -quality 70 shots/$n.jpg; echo "PIC $n"; base64 -w 3000 shots/$n.jpg | sed 's/^/B64 /'; echo ENDPIC; done
