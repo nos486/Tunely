@@ -73,7 +73,7 @@ private val SPANS = listOf("Live" to DAYS_LIVE, "Today" to 1, "7 days" to 7, "30
 
 /** What every app uses, now and before, and which way it goes. A tap on one opens what can be chosen for it. */
 @Composable
-fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) -> Unit, onPickApps: (String) -> Unit, onNewProfile: () -> Unit) {
+fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) -> Unit, onPickApps: (String) -> Unit, onProfile: (String?) -> Unit) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
     val history by Usage.history.collectAsState()
@@ -118,7 +118,7 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TabTopBar("Apps", "Tap one to choose its way") {
-                ProfileButton(onNewProfile)
+                ProfileButton(onProfile)
                 if (history.days.isNotEmpty()) IconAction(TnIcons.Trash, "Clear history", { clearing = true })
             }
         },

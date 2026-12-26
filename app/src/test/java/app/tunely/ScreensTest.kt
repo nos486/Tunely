@@ -348,7 +348,7 @@ class ScreensTest {
         tap("Default")
         tap("Edit Profile 2", sheet = true)
         shoot("profile-edit")
-        tap("Delete this profile", sheet = true)
+        tap("Delete this profile")
         tap("Delete", sheet = true)
         assertEquals(listOf("Default"), Store.vault.value.routeProfiles.map { it.name })
     }

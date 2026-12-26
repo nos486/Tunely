@@ -53,9 +53,10 @@ fun switchProfile(change: () -> Unit) {
     GeoRules.sync(onlyMissing = true)
 }
 
-/** The routing profile in use, at the top of the pages that show or change what is in it. A tap leads to the others. */
+/** The routing profile in use, at the top of the pages that show or change what is in it. A tap leads to the others.
+ *  [onOpen] opens the page of one, or of a new one for null. */
 @Composable
-fun ProfileButton(onNew: () -> Unit) {
+fun ProfileButton(onOpen: (String?) -> Unit) {
     val vault by Store.vault.collectAsState()
     var open by rememberSaveable { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
@@ -70,15 +71,14 @@ fun ProfileButton(onNew: () -> Unit) {
     }
     if (open) ProfileSheet({ open = false }) {
         open = false
-        onNew()
+        onOpen(it)
     }
 }
 
 /** Every routing profile. A tap uses it at once, also while connected. */
 @Composable
-private fun ProfileSheet(onDismiss: () -> Unit, onNew: () -> Unit) {
+private fun ProfileSheet(onDismiss: () -> Unit, onOpen: (String?) -> Unit) {
     val vault by Store.vault.collectAsState()
-    var editing by remember { mutableStateOf<RouteProfile?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = Ds.screen, end = Ds.screen, bottom = 28.dp),
@@ -91,55 +91,61 @@ private fun ProfileSheet(onDismiss: () -> Unit, onNew: () -> Unit) {
             vault.routeProfiles.forEach { p ->
                 Option(
                     p.name, p.summary, p.id == vault.routeProfile,
-                    trailing = { IconAction(TnIcons.Edit, "Edit ${p.name}", { editing = p }, size = Ds.controlSmall) },
+                    trailing = { IconAction(TnIcons.Edit, "Edit ${p.name}", { onOpen(p.id) }, size = Ds.controlSmall) },
                 ) {
                     switchProfile { Store.useRoutes(p.id) }
                     onDismiss()
                 }
             }
-            TonalButton(onClick = onNew, modifier = Modifier.padding(top = 4.dp).fillMaxWidth()) {
+            TonalButton(onClick = { onOpen(null) }, modifier = Modifier.padding(top = 4.dp).fillMaxWidth()) {
                 Icon(TnIcons.Plus, null, Modifier.padding(end = 6.dp).size(16.dp))
                 Text("New profile")
             }
         }
     }
-    editing?.let { EditProfile(it, only = vault.routeProfiles.size == 1) { editing = null } }
 }
 
-/** Another name for [p], or its end. */
+/** Another name for the profile [id], or its end. */
 @Composable
-private fun EditProfile(p: RouteProfile, only: Boolean, onDone: () -> Unit) {
-    var name by remember { mutableStateOf(p.name) }
-    var deleting by remember { mutableStateOf(false) }
+fun EditProfileScreen(id: String, onBack: () -> Unit) {
+    val vault by Store.vault.collectAsState()
+    // Kept, so the page stays as it is while it closes after a delete.
+    val p = remember { vault.routeProfiles.find { it.id == id } } ?: return
+    var name by rememberSaveable { mutableStateOf(p.name) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            BackTopBar("Edit profile", onBack) {
+                PrimaryButton(enabled = name.isNotBlank(), onClick = {
+                    Store.renameRoutes(p.id, name)
+                    onBack()
+                }) { Text("Save") }
+            }
+        },
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(start = Ds.screen, end = Ds.screen, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(Ds.gapM),
+        ) {
+            Field(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Muted(p.summary, Modifier.padding(horizontal = 4.dp))
+            if (vault.routeProfiles.size > 1) DangerButton(onClick = { deleting = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete this profile") }
+        }
+    }
     if (deleting) AlertDialog(
-        onDismissRequest = onDone,
+        onDismissRequest = { deleting = false },
         properties = SafeDialog,
         title = { Text("Delete ${p.name}?") },
         text = { Text("Its choices for apps, sites and addresses are deleted. Your connections stay.") },
         confirmButton = {
             GhostButton(onClick = {
+                deleting = false
                 switchProfile { Store.deleteRoutes(p.id) }
-                onDone()
+                onBack()
             }) { Text("Delete", color = StatusColors.Bad) }
         },
-        dismissButton = { GhostButton(onClick = onDone) { Text("Cancel") } },
-    ) else AlertDialog(
-        onDismissRequest = onDone,
-        properties = SafeDialog,
-        title = { Text("Edit profile") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
-                Field(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (!only) DangerButton(onClick = { deleting = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete this profile") }
-            }
-        },
-        confirmButton = {
-            GhostButton(enabled = name.isNotBlank(), onClick = {
-                Store.renameRoutes(p.id, name)
-                onDone()
-            }) { Text("Save") }
-        },
-        dismissButton = { GhostButton(onClick = onDone) { Text("Cancel") } },
+        dismissButton = { GhostButton(onClick = { deleting = false }) { Text("Cancel") } },
     )
 }
 

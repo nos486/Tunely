@@ -80,7 +80,7 @@ private fun listSummary(st: GeoStatus?): String = when {
 
 /** Every rule: the user's own lists, then countries and services, and where each goes. */
 @Composable
-fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit, onNewProfile: () -> Unit) {
+fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit, onProfile: (String?) -> Unit) {
     val vault by Store.vault.collectAsState()
     val status by GeoRules.status.collectAsState()
     val scope = rememberCoroutineScope()
@@ -92,7 +92,7 @@ fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) ->
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TabTopBar("Rules", "Where sites and addresses go") {
-                ProfileButton(onNewProfile)
+                ProfileButton(onProfile)
                 IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true)
             }
         },

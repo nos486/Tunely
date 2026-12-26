@@ -102,7 +102,7 @@ fun HomeScreen(
     onConnections: () -> Unit,
     onApps: () -> Unit,
     onSettings: () -> Unit,
-    onNewProfile: () -> Unit,
+    onProfile: (String?) -> Unit,
 ) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
@@ -142,7 +142,7 @@ fun HomeScreen(
         topBar = {
             DsTopBar("Tunely", leading = {
                 Icon(painterResource(R.drawable.ic_stat_tunnel), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(22.dp))
-            }) { ProfileButton(onNewProfile) }
+            }) { ProfileButton(onProfile) }
         },
     ) { pad ->
         LazyColumn(
