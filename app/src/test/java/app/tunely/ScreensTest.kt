@@ -150,24 +150,24 @@ class ScreensTest {
 
     private fun open() {
         ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }
-        wait(1_000)
+        settle(1_000)
         val now = System.currentTimeMillis()
         for (i in 0..59) Traffic.sample(
             TunnelHub.status.value.mapValues { (_, s) -> s.copy(sent = s.sent + i * i * 900L, received = s.received + i * 80_000L + (i % 9) * (i % 7) * 60_000L) },
             now = now - (60 - i) * 1000,
         )
-        wait(300)
+        settle(300)
     }
 
     /** Lets [ms] pass on the page, and what it loads in the background arrive. */
-    private fun wait(ms: Long = 700) = repeat(3) {
+    private fun settle(ms: Long = 700) = repeat(3) {
         compose.mainClock.advanceTimeBy(ms / 3)
         Thread.sleep(40)
         compose.waitForIdle()
     }
 
     private fun shoot(name: String) {
-        wait()
+        settle()
         compose.runOnIdle {
             val page = activity.window.decorView
             val picture = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
@@ -184,12 +184,12 @@ class ScreensTest {
     private fun tap(text: String) {
         val node = compose.onAllNodes((hasText(text) or hasContentDescription(text)) and hasClickAction()).onFirst()
         node.performSemanticsAction(SemanticsActions.OnClick)
-        wait()
+        settle()
     }
 
     private fun scrollTo(text: String) {
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
-        wait()
+        settle()
     }
 
     @Test fun drawsEveryTab() {
