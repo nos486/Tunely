@@ -116,6 +116,7 @@ class TunnelService : Service() {
         goForeground()
         registerNetwork()
         watchScreen()
+        watchInstalls()
         scope.launch {
             // Only for what it shows. Each time costs work here and in the system, and bytes change all the time.
             TunnelHub.status.map { all -> all.mapValues { (_, s) -> s.copy(sent = 0, received = 0, countedAt = 0, latencyMs = -1) } }
@@ -137,7 +138,7 @@ class TunnelService : Service() {
             VpnBridge.state.map { it.takenAway }.distinctUntilChanged().drop(1).collect { main.post { stopIfIdle() } }
         }
         scope.launch {
-            Store.vault.map { it.on to it.keepVpn }.distinctUntilChanged().drop(1).collect { main.post { if (running && !stopIfIdle()) updateNotification() } }
+            Store.vault.map { Triple(it.on, it.keepVpn, it.onNewApp) }.distinctUntilChanged().drop(1).collect { main.post { if (running && !stopIfIdle()) updateNotification() } }
         }
         scope.launch {
             Store.vault.map { it.ads.on to it.dns.alone }.distinctUntilChanged().drop(1).collect {
@@ -239,6 +240,7 @@ class TunnelService : Service() {
         running = false
         netCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
         runCatching { unregisterReceiver(screen) }
+        runCatching { unregisterReceiver(installs) }
         Attention.screenOn = true
         runners.values.forEach { it.stop() }
         runners.clear()
@@ -410,6 +412,20 @@ class TunnelService : Service() {
         ContextCompat.registerReceiver(this, screen, both, ContextCompat.RECEIVER_NOT_EXPORTED)
         Attention.screenOn = getSystemService(PowerManager::class.java).isInteractive
         screenOn.value = Attention.screenOn
+    }
+
+    private val installs = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) scope.launch(Dispatchers.IO) { NewApps.check(applicationContext) }
+        }
+    }
+
+    private fun watchInstalls() {
+        ContextCompat.registerReceiver(
+            this, installs, IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }, ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        // And what came while nobody was there to notice.
+        scope.launch(Dispatchers.IO) { NewApps.check(applicationContext) }
     }
 
     private fun goForeground() {

@@ -193,6 +193,11 @@ object Store {
         save(_vault.value.copy(keepVpn = on))
     }
 
+    @Synchronized
+    fun setOnNewApp(what: OnNewApp) {
+        save(_vault.value.copy(onNewApp = what))
+    }
+
     /** Stops every connection; remembers the chain for the Quick Settings tile. The firewall stays on. */
     @Synchronized
     fun clearChain() {
@@ -370,6 +375,10 @@ object Store {
         val v = _vault.value
         save(v.copy(appRoutes = v.appRoutes.assign(target, pkgs)))
     }
+
+    /** Puts the apps [on] into the VPN and takes [off] out of it; see [Vault.withVpnApps]. */
+    @Synchronized
+    fun setVpnApps(on: Collection<String>, off: Collection<String>) = save(_vault.value.withVpnApps(on, off))
 
     /** The answer to "send these apps direct?". They aren't suggested again. */
     @Synchronized

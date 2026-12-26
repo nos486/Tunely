@@ -2,6 +2,7 @@ package app.tunely
 
 import android.Manifest
 import android.app.Application
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -35,6 +36,7 @@ import app.tunely.data.ChainEntry
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.NetPin
+import app.tunely.data.OnNewApp
 import app.tunely.data.OwnRule
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
@@ -47,6 +49,7 @@ import app.tunely.geo.AdBlock
 import app.tunely.geo.GeoRules
 import app.tunely.geo.NameSet
 import app.tunely.service.DayUse
+import app.tunely.service.NewApps
 import app.tunely.service.Phase
 import app.tunely.service.SpeedMeter
 import app.tunely.service.TunnelHub
@@ -444,6 +447,33 @@ class ScreensTest {
         assertEquals(listOf("Default"), Store.vault.value.routeProfiles.map { it.name })
     }
 
+    @Test fun theAppsOfTheVpnAreChosenLikeThoseOfAnyOtherWay() {
+        fill()
+        connect()
+        open()
+        // The connection on the way of the VPN; the first one with this name is in the big card.
+        compose.onAllNodes(hasText("All other apps", substring = true) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        compose.onAllNodesWithText("Apps that use the VPN").onFirst().assertExists()
+        await("Video")
+        shoot("vpn-apps")
+        tap("Video")
+        compose.onAllNodesWithText("Goes direct once you save").assertCountEquals(1)
+        shoot("vpn-apps-unticked")
+        // A look at the connection, which has its own row, doesn't lose the ticks.
+        tap("Frankfurt")
+        compose.onAllNodesWithText("Uptime").onFirst().assertExists()
+        tap("Back")
+        await("Goes direct once you save")
+        scrollTo("Game")
+        tap("Game")
+        assertNull(Store.vault.value.appRoutes.apps["com.video"])
+        tap("Save")
+        assertEquals(mapOf("com.bank" to AppRoutes.DIRECT, "com.work" to wireGuard.id, "com.video" to AppRoutes.DIRECT), Store.vault.value.appRoutes.apps)
+        compose.onAllNodesWithText("Where traffic goes").onFirst().assertExists()
+        shoot("home-vpn-apps")
+    }
+
     /** Samsung's weather app, for one, has no icon among the apps. */
     @Test fun aBlockedAppWithoutALauncherIconCanBeFoundAndKeptBlocked() {
         // Android was told before that Tunely may have the VPN.
@@ -471,14 +501,14 @@ class ScreensTest {
         ShadowVpnService.setPrepareResult(null)
         fill()
         open()
-        compose.onAllNodesWithText("Tunely is off").onFirst().assertExists()
-        tap("Tunely on or off")
+        compose.onAllNodes(hasText("Tunely is off", substring = true)).onFirst().assertExists()
+        tap("Turn the firewall on")
         assertEquals(true, Store.vault.value.on)
         assertEquals(emptyList<ChainEntry>(), Store.chain)
-        compose.onAllNodesWithText("Tunely is on").onFirst().assertExists()
+        compose.onAllNodesWithText("The firewall works without the VPN too.").onFirst().assertExists()
         vpnState().value = VpnState(walled = true)
         shoot("home-firewall")
-        tap("Firewall")
+        tap("Firewall rules")
         tap("Mobile data only")
         tap("Maps")
         tap("Save")
@@ -487,6 +517,8 @@ class ScreensTest {
         tap("Save")
         assertEquals(mapOf("com.maps" to NetPin.MOBILE, "com.video" to NetPin.WIFI), Store.vault.value.appRoutes.pinned)
         assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data", Store.vault.value.appRoutes.firewallSummary)
+        tap("Block")
+        assertEquals(OnNewApp.BLOCK, Store.vault.value.onNewApp)
         tap("Keep Android's VPN up")
         assertEquals(true, Store.vault.value.keepVpn)
         shoot("firewall")
@@ -495,7 +527,7 @@ class ScreensTest {
         tap("Block all other apps")
         assertEquals(SiteRules.VPN, Store.vault.value.appRoutes.others)
         tap("Back")
-        tap("Tunely on or off")
+        tap("Turn the firewall off")
         assertEquals(false, Store.vault.value.on)
         assertEquals(emptyList<ChainEntry>(), Store.bootChain())
         assertEquals(false, Store.vault.value.stays)
@@ -532,6 +564,59 @@ class ScreensTest {
         shoot("dns")
         tap("Save")
         assertEquals(true, Store.vault.value.dns.alone)
+    }
+
+    @Test fun theFirewallEndsTheVpnOnlyWhenTheUserSaysSo() {
+        fill()
+        connect()
+        open()
+        tap("Turn the firewall off")
+        shoot("home-end-both")
+        assertEquals(true, Store.vault.value.on)
+        tap("Cancel", sheet = true)
+        assertEquals(2, Store.chain.size)
+        tap("Turn the firewall off")
+        tap("Turn off both", sheet = true)
+        assertEquals(false, Store.vault.value.on)
+        assertEquals(emptyList<ChainEntry>(), Store.chain)
+    }
+
+    @Test fun aNewAppIsAskedAboutAndCanBeBlockedFromTheNotification() {
+        val shown = shadowOf(ctx.getSystemService(NotificationManager::class.java))
+        ctx.getSharedPreferences("new-apps", Context.MODE_PRIVATE).edit().putLong("since", 1_000).commit()
+        fun come(pkg: String, at: Long) = shadowOf(ctx.packageManager).installPackage(PackageInfo().apply {
+            packageName = pkg
+            firstInstallTime = at
+            requestedPermissions = arrayOf(Manifest.permission.INTERNET)
+            requestedPermissionsFlags = intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED)
+            applicationInfo = ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = pkg.substringAfter('.') }
+        })
+        fun look() {
+            // Android's list of changes is always empty here.
+            NewApps.javaClass.getDeclaredField("changes").apply { isAccessible = true }.setInt(NewApps, -1)
+            NewApps.check(ctx)
+        }
+        Store.setPower(true)
+        come("com.old", 500)
+        come("com.fresh", 2_000)
+        look()
+        assertNull(shown.getNotification("com.old", NewApps.NOTIFICATION))
+        assertEquals(listOf("Block", "Allow"), shown.getNotification("com.fresh", NewApps.NOTIFICATION).actions.map { it.title.toString() })
+        assertNull(Store.vault.value.appRoutes.apps["com.fresh"])
+        // Blocked at once, if the user wants that.
+        Store.setOnNewApp(OnNewApp.BLOCK)
+        come("com.next", 3_000)
+        look()
+        assertEquals(AppRoutes.BLOCK, Store.vault.value.appRoutes.apps["com.next"])
+        assertEquals("next is blocked", shadowOf(shown.getNotification("com.next", NewApps.NOTIFICATION)).contentTitle)
+        // Nobody is told twice, or about what came while Tunely was off.
+        ctx.getSystemService(NotificationManager::class.java).cancelAll()
+        Store.setPower(false)
+        come("com.off", 4_000)
+        look()
+        Store.setPower(true)
+        look()
+        assertEquals(0, shown.size())
     }
 
     @Test fun choosesAnotherConnectionWhileOff() {
