@@ -83,7 +83,7 @@ fun FirewallHost() {
     val ctx = LocalContext.current
     val start = rememberFirewallStart()
     LaunchedEffect(Unit) {
-        Store.vault.map { it.guards }.distinctUntilChanged().withIndex().collect { (i, on) ->
+        Store.vault.map { it.stays }.distinctUntilChanged().withIndex().collect { (i, on) ->
             if (!on || !AppRouter.supported) return@collect
             // From before: nobody asked just now, so another VPN app keeps the VPN.
             if (i == 0) {

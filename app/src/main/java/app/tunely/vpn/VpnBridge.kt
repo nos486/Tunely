@@ -28,7 +28,7 @@ data class VpnState(
     val up: Boolean = false,
     /** Why the VPN is not up for a profile that asked for it, by profile id. */
     val problems: Map<String, String> = emptyMap(),
-    /** No connection has the VPN, but it is up for the firewall: see [app.tunely.data.AppRoutes.wall]. */
+    /** No connection has the VPN, but it is up: for the firewall, to stay up, or on the way to the next connection. */
     val walled: Boolean = false,
     /** Android or another VPN app took the VPN away, so that one is left alone until the user turns something on here. */
     val takenAway: Boolean = false,
@@ -114,9 +114,7 @@ object VpnBridge {
         try {
             ctx.startService(
                 Intent(ctx, TunelyVpnService::class.java)
-                    .setAction(TunelyVpnService.ACTION_UP)
-                    .putExtra(TunelyVpnService.EXTRA_PORT, port)
-                    .putExtra(TunelyVpnService.EXTRA_NAME, profile.displayName),
+                    .setAction(TunelyVpnService.ACTION_SYNC),
             )
         } catch (e: Exception) {
             dropOwner()
@@ -127,17 +125,22 @@ object VpnBridge {
     /** What the firewall has to do by itself now, while no connection has the VPN. */
     fun walled(): Wall? = if (guards()) Store.vault.value.wall(Net.current) else null
 
-    /** The firewall has something to do, now or on another network. */
-    private fun guards(): Boolean = AppRouter.supported && !_state.value.takenAway && Store.vault.value.guards
+    /** The VPN has something to do without a connection too, now or on another network. */
+    fun guards(): Boolean = AppRouter.supported && !_state.value.takenAway && Store.vault.value.stays
+
+    /** Android's VPN is to stay up, connection or not; see [app.tunely.data.Vault.keepVpn]. */
+    fun keeps(): Boolean = guards() && Store.vault.value.keepVpn
+
+    private fun needed(): Boolean = keeps() || walled() != null
 
     /**
-     * Raises, changes or drops the VPN that is only for the firewall. True while there is something for
+     * Raises, changes or drops the VPN that is there without a connection. True while there is something for
      * it to do, if not on this network then on another one, so somebody has to stay and notice.
      * [asked] is the user's own wish, for which another VPN app has to go.
      */
     fun syncWall(ctx: Context, asked: Boolean = false): Boolean {
         if (asked) _state.update { it.copy(takenAway = false) }
-        if (!ours && walled() != null) {
+        if (!ours && needed()) {
             // To prepare is to take the VPN from the app that has it, if the user ever allowed Tunely to.
             if (!asked && othersVpn(ctx)) _state.update { it.copy(takenAway = true) }
             else if (VpnService.prepare(ctx) != null) {
@@ -145,10 +148,9 @@ object VpnBridge {
                 return false
             } else ours = true
         }
-        if (walled() == null) {
-            if (_state.value.walled) service?.syncWall()
-        } else try {
-            ctx.startService(Intent(ctx, TunelyVpnService::class.java).setAction(TunelyVpnService.ACTION_WALL))
+        if (!needed()) service?.sync()
+        else try {
+            ctx.startService(Intent(ctx, TunelyVpnService::class.java).setAction(TunelyVpnService.ACTION_SYNC))
         } catch (e: Exception) {
             LogBus.w(null, "The firewall could not start: ${e.message}")
             return false
@@ -186,7 +188,7 @@ object VpnBridge {
 
     fun onWall(up: Boolean) {
         val before = _state.getAndUpdate { it.copy(walled = up) }.walled
-        if (up && !before) LogBus.i(null, "The firewall holds without a VPN connection")
+        if (up && !before) LogBus.i(null, "The VPN is up without a connection")
     }
 
     /** The tunnel of [profileId] lost its session; keep the VPN up and wait for the next one. */
@@ -203,17 +205,17 @@ object VpnBridge {
         if (owner != profileId) return
         dropOwner()
         LogBus.i(Store.profile(profileId), "VPN stopped")
-        main.post { service?.shutdown() }
+        main.post { service?.sync() }
     }
 
     /** DNS, app or rule settings changed in a way the running VPN can't pick up: rebuild it. */
     fun reloadDns() {
-        main.post { service?.reload() }
+        main.post { service?.sync(again = true) }
     }
 
-    /** Is [port] still the SOCKS port of the current owner? Stale start requests are ignored. */
+    /** The SOCKS port of the connection that has the VPN, or 0 if none has. */
     @Synchronized
-    fun wants(port: Int): Boolean = owner != null && socksPort == port
+    fun port(): Int = if (owner != null) socksPort else 0
 
     @Synchronized
     fun onUp(lockdown: Boolean) {

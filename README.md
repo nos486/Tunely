@@ -193,6 +193,8 @@ The **Firewall** page, under the switch, has what holds with the VPN and without
 - It only takes in the apps it has to stop at that moment, and nothing runs for them, so it costs practically no battery. Only for **Mobile data only** apps on Wi-Fi does Tunely carry traffic, with mobile data switched on while they use the internet.
 - Rules for sites, and connections for single apps, need the VPN.
 
+While you switch from one connection to another, Android's VPN stays up and nothing goes out until the next one is there. **Keep Android's VPN up**, on the same page, goes further: it stays up for as long as Tunely is on. Nothing goes out while the first connection starts either, and without a connection, apps use the phone's own internet through Tunely. That takes more battery, so it is off by default.
+
 </details>
 
 <details>
