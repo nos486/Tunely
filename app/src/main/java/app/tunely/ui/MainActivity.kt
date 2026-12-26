@@ -147,7 +147,7 @@ fun AppRoot(start: Tab = Tab.HOME) {
                         onDetails = { go(Screen.Detail(it)) }, onAdd = { go(Screen.Edit(null, it)) },
                         onSubscription = { go(Screen.Subscription(it)) }, onAddSubscription = { addingSub = true }, onKeyhan = { go(Screen.Keyhan) },
                     )
-                    Tab.APPS -> AppsScreen(onApp = { app = it })
+                    Tab.APPS -> AppsScreen(onApp = { app = it }, onPickApps = { go(Screen.PickApps(it)) })
                     Tab.RULES -> RulesScreen(onAdd = { go(Screen.AddRule) }, onOpen = { go(Screen.Rule(it)) }, onOwn = { go(Screen.OwnRule(it)) })
                     Tab.SETTINGS -> SettingsScreen(onDns = { go(Screen.Dns) }, onLogs = { go(Screen.Logs) }, onKeyhan = { go(Screen.Keyhan) })
                 }

@@ -187,7 +187,7 @@ object GeoRules {
     // ---- Lists ----
 
     private fun ipFile(key: String) = "$key-ip.txt"
-    private fun siteFile(key: String) = "$key-site.txt"
+    internal fun siteFile(key: String) = "$key-site.txt"
 
     private fun ipName(key: String): String? = SiteRules.service(key)?.ips ?: key.takeIf { SiteRules.isCountry(it) }
     private fun hasDomains(key: String) = SiteRules.service(key) != null || key == SiteRules.IRAN || key in COUNTRY_LISTS
@@ -233,7 +233,7 @@ object GeoRules {
     }
 
     /** The lines of a list: the downloaded one, or for Iran the one in the app. Null if there is none. */
-    private fun read(name: String): List<String>? {
+    internal fun read(name: String): List<String>? {
         val f = File(dir ?: throw IOException("not initialized"), name)
         val input = when {
             f.isFile && f.length() > 0 -> f.inputStream()
@@ -301,7 +301,7 @@ object GeoRules {
         LogBus.ok(null, "Lists for ${SiteRules.name(key)} updated: ${cidrs.orEmpty().size} IP ranges, ${rules.orEmpty().size} domains")
     }
 
-    private fun writeAtomic(f: File, text: String) {
+    internal fun writeAtomic(f: File, text: String) {
         val tmp = File(f.path + ".tmp")
         tmp.writeText(text)
         if (!tmp.renameTo(f)) {
@@ -310,7 +310,7 @@ object GeoRules {
         }
     }
 
-    private fun fetch(urls: List<String>): ByteArray {
+    internal fun fetch(urls: List<String>): ByteArray {
         val top = Store.vault.value.let { it.chain.lastOrNull()?.id ?: it.proxies.firstOrNull()?.id }?.let { TunnelHub.get(it)?.proxyPort } ?: 0
         val ports = listOfNotNull(top.takeIf { it > 0 }, 0)
         var last: Exception? = null

@@ -168,6 +168,7 @@ Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's 
 - These connections run next to the chain, each connecting directly, and start and stop with the VPN.
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.
 - A blocked app has no internet while the VPN is on. With **Always keep blocked** that holds after you disconnect too: Android shows the VPN key then, but only the blocked apps are in it. Another VPN app that you start takes over from it.
+- Tunely recognizes the Iranian apps on the phone and offers to send them all direct, in the **Apps** tab. The list of direct apps has them first too. Apps you install later are offered in the same way. Browsers, and other apps for Telegram, are left out.
 - If an app's connection is down, its traffic is refused rather than sent another way.
 - DNS, the rules and "Local network direct" apply to all apps in the VPN alike, except those using Keyhan.
 
@@ -184,6 +185,8 @@ In the **Rules** tab, add a list of your own, with IP addresses, ranges such as 
 - A list with IP ranges also holds for sites whose address is in them. A range of a local network, such as `192.168.5.0/24`, can go through a VPN too: that is how to reach a company's network.
 - Iran, China and Russia have lists of their sites. Other countries are known by their domain ending, such as `.tr`, and by address. Addresses are only known when the DNS server is one of your own, so with DNS at the far end, their sites under names like `.com` are missed.
 - Iran's list ships with the app. The others are downloaded when you add the rule. All update weekly by themselves, through the running chain if there is one.
+
+Iranian apps are known by their package name: it starts with `ir.`, is an Iranian domain backwards, or is in [arman-org/android-direct-apps](https://github.com/arman-org/android-direct-apps), a list that is downloaded weekly.
 
 Iran's domains come from [bootmortis/iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains), other domains from [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community), and addresses from [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip).
 
@@ -343,6 +346,7 @@ Keyhan's library makes the connection and expects to own the phone's VPN interfa
 | [JSch (mwiede fork)](https://github.com/mwiede/jsch), with BouncyCastle | SSH, and the ciphers of the VPN protocols | BSD, MIT |
 | [lwIP](https://savannah.nongnu.org/projects/lwip/) | Turning the packets of Keyhan and the VPN protocols into a proxy | BSD |
 | [iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains) | Iranian domains | MIT |
+| [android-direct-apps](https://github.com/arman-org/android-direct-apps) | Iranian apps; downloaded, not part of the app | GPL-3.0 |
 | [domain-list-community](https://github.com/v2fly/domain-list-community) | Domains of services, China and Russia | MIT |
 | [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip) | Addresses of countries and services | CC BY-SA 4.0 |
 

@@ -13,6 +13,8 @@ import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.os.PowerManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -285,6 +287,31 @@ class ScreensTest {
         shoot("app-sheet-own")
         tap("Like all other apps", sheet = true)
         assertNull(Store.vault.value.appRoutes.apps["com.video"])
+    }
+
+    @Test fun iranianAppsAreSentDirectInOneTap() {
+        fill()
+        listOf(Triple("ir.divar", "Divar", 0xFFA62626), Triple("cab.snapp.passenger", "Snapp", 0xFF21AA58), Triple("com.digikala", "Digikala", 0xFFEF4056)).forEach { (pkg, name, color) -> install(pkg, name, color) }
+        Store.setApp("com.digikala", wireGuard.id)
+        connect()
+        open()
+        tap("Apps")
+        compose.onAllNodesWithText("2 Iranian apps use the VPN").onFirst().assertIsDisplayed()
+        shoot("apps-iranian")
+        tap("Choose")
+        shoot("direct-iranian")
+        tap("Tick all")
+        compose.onAllNodesWithText("3 chosen").onFirst().assertExists()
+        tap("Back")
+        assertNull(Store.vault.value.appRoutes.apps["ir.divar"])
+        tap("Send all direct")
+        val apps = Store.vault.value.appRoutes.apps
+        assertEquals(listOf(AppRoutes.DIRECT, AppRoutes.DIRECT, wireGuard.id), listOf(apps["ir.divar"], apps["cab.snapp.passenger"], apps["com.digikala"]))
+        compose.onAllNodesWithText("Send all direct").assertCountEquals(0)
+        // Put back into the VPN by hand, it is not suggested again.
+        Store.setApp("ir.divar", null)
+        settle()
+        compose.onAllNodesWithText("Send all direct").assertCountEquals(0)
     }
 
     /** Samsung's weather app, for one, has no icon among the apps. */

@@ -335,6 +335,14 @@ object Store {
         save(v.copy(appRoutes = v.appRoutes.assign(target, pkgs)))
     }
 
+    /** The answer to "send these apps direct?". They aren't suggested again. */
+    @Synchronized
+    fun answerDirect(asked: Set<String>, yes: Boolean) {
+        val v = _vault.value
+        val routes = if (yes) v.appRoutes.copy(apps = v.appRoutes.apps + (asked - v.appRoutes.apps.keys).associateWith { AppRoutes.DIRECT }) else v.appRoutes
+        save(v.copy(appRoutes = routes, directAsked = v.directAsked + asked))
+    }
+
     /** Sends the traffic of one app to [target]; null removes its rule. */
     @Synchronized
     fun setApp(app: String, target: String?) {

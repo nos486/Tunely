@@ -247,11 +247,17 @@ data class Vault(
     val appRoutes: AppRoutes = AppRoutes(),
     /** Connections the user stopped that would otherwise run for the apps given to them. */
     val paused: Set<String> = emptySet(),
+    /** Iranian apps the user was asked about ("send them direct?"), whatever the answer, so as not to ask again. */
+    val directAsked: Set<String> = emptySet(),
     /** Keyhan's section is in use (Settings). Off: it is hidden and never runs. See [withKeyhan]. */
     val keyhanOn: Boolean = false,
 ) {
     /** The rules that hold: the user's, or Iran direct (unless it was turned off before there were rules). */
     val rules: Map<String, String> get() = siteRules ?: if (bypassIran) SiteRules.DEFAULT else emptyMap()
+
+    /** Those of the [iranian] apps to suggest sending direct: nothing is chosen for them, and the user wasn't asked yet. */
+    fun directToSuggest(iranian: Set<String>): Set<String> =
+        if (appRoutes.onlyListed) emptySet() else iranian - appRoutes.apps.keys - directAsked
 
     /** The connections chosen for at least one rule. */
     val ruleConnections: List<String>
