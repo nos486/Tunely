@@ -63,7 +63,7 @@ fun LaneCard(lane: Lane, look: LaneLook, st: TunnelStatus?, exit: ExitIp?, modif
                 }
                 val trouble = st?.phase.let { it == Phase.ERROR || it == Phase.RECONNECTING }
                 Muted(
-                    if (trouble) (if (st?.phase == Phase.ERROR) "Not working" else "Reconnecting…")
+                    if (trouble) (if (st?.phase == Phase.ERROR) "Not working" else st?.message.orEmpty().ifEmpty { "Reconnecting…" })
                     else listOfNotNull(lane.who, lane.via.takeIf { it.isNotEmpty() }?.let { "via ${it.joinToString(" › ")}" }).joinToString(" · "),
                     color = if (trouble) StatusColors.Bad else MaterialTheme.colorScheme.onSurfaceVariant, lines = 1,
                 )

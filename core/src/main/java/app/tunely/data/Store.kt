@@ -366,6 +366,13 @@ object Store {
         save(v.copy(appRoutes = v.appRoutes.copy(apps = if (target == null) v.appRoutes.apps - app else v.appRoutes.apps + (app to target))))
     }
 
+    /** The one kind of network that [app] may use, or [NetPin.ANY]. */
+    @Synchronized
+    fun setNet(app: String, net: NetPin) {
+        val v = _vault.value
+        save(v.copy(appRoutes = v.appRoutes.withNet(app, net)))
+    }
+
     /** What apps without a choice do: [SiteRules.VPN], [AppRoutes.DIRECT] or [AppRoutes.BLOCK]. */
     @Synchronized
     fun setOthers(way: String) {

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tunely.data.AuthType
 import app.tunely.data.Forward
+import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.service.TunnelService
@@ -246,6 +247,8 @@ fun EditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit, onDetai
             }
 
             if (!isNew) ConnectionAppsSection(p.id) { onApps(p.id) }
+
+            NetworkSection(p.net) { p = p.copy(net = it) }
 
             ConnectionDnsSection(ownDns, { ownDns = it }, dnsDraft, onOpenDns)
 
@@ -533,7 +536,7 @@ private fun advancedSummary(p: Profile, keepAliveText: String): String {
 private fun runTest(p: Profile): String {
     val chain = p.jumpIds.mapNotNull { Store.profile(it) } + p
     val sb = StringBuilder()
-    val session = TunnelSession(p, chain) { n -> sb.appendLine("✓ Connected to ${chain[n - 1].displayName}") }
+    val session = TunnelSession(p, chain, Net.below(p)) { n -> sb.appendLine("✓ Connected to ${chain[n - 1].displayName}") }
     try {
         session.connect()
         val fw = session.startForwards()

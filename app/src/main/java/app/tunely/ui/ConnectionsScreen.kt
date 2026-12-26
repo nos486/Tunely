@@ -308,6 +308,7 @@ private fun ConnectionRow(p: Profile, vault: Vault, st: TunnelStatus?, now: Long
                         is TestResult.Failed -> Tag("No answer", Tone.Bad)
                         null -> {}
                     }
+                    NetTag(p.net)
                 }
                 if (runs) statusView(st, true, now).let { Muted(it.text, color = it.color, lines = 1) }
                 else Muted(p.address, lines = 1)

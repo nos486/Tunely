@@ -91,7 +91,7 @@ fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) ->
     var query by rememberSaveable { mutableStateOf("") }
     var clearing by remember { mutableStateOf(false) }
     // Every app with a choice is in it, so that it can be found and changed here.
-    val installed by produceState<List<AppInfo>?>(null, vault.appRoutes.apps.keys) { value = withContext(Dispatchers.IO) { InstalledApps.list(ctx, vault.appRoutes.apps.keys) } }
+    val installed by produceState<List<AppInfo>?>(null, vault.appRoutes.apps.keys, vault.appRoutes.pinned.keys) { value = withContext(Dispatchers.IO) { InstalledApps.list(ctx, vault.appRoutes.apps.keys + vault.appRoutes.pinned.keys) } }
     val labels = remember(installed) { installed.orEmpty().associate { it.pkg to it.label } }
 
     val suggested = vault.directToSuggest(rememberIranian(installed))

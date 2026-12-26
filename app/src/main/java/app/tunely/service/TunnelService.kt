@@ -13,6 +13,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -26,11 +27,16 @@ import app.tunely.Attention
 import app.tunely.R
 import app.tunely.TunelyApp
 import app.tunely.data.LogBus
+import app.tunely.data.Net
+import app.tunely.data.NetCopy
+import app.tunely.data.NetPin
+import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.data.Used
 import app.tunely.ssh.formatBytes
 import app.tunely.ui.MainActivity
 import app.tunely.vpn.AppRouter
+import app.tunely.vpn.PinnedNetworks
 import app.tunely.vpn.VpnBridge
 import app.tunely.xray.freePort
 import kotlinx.coroutines.CoroutineScope
@@ -150,11 +156,10 @@ class TunnelService : Service() {
             ACTION_START -> if (id != null) {
                 if (Store.chain.any { it.id == id }) {
                     // Already running (its settings changed): restart it in place, same port and mode.
-                    runners.remove(id)?.stop()
+                    drop(id)
                 } else if (id in AppRouter.extras(Store.vault.value)) {
                     // Runs only for the apps or sites given to it: same, and try again if it had given up.
-                    gaveUp -= id
-                    runners.remove(id)?.stop()
+                    drop(id)
                 } else if (!Store.push(id, intent.getBooleanExtra(EXTRA_VPN, false))) {
                     LogBus.w(Store.profile(id), "Not started: a VPN already closes the chain. Stop it first")
                 }
@@ -172,6 +177,7 @@ class TunnelService : Service() {
                 runners.values.forEach { it.stop() }
                 runners.clear()
                 ports.clear()
+                nets.clear()
                 LogBus.i(null, "All connections stopped")
             }
             ACTION_WALL -> VpnBridge.retryWall()
@@ -215,6 +221,8 @@ class TunnelService : Service() {
         runners.clear()
         scope.cancel()
         SpeedMeter.stop(this, this)
+        PinnedNetworks.onChange = {}
+        PinnedNetworks.hold(emptySet())
         super.onDestroy()
     }
 
@@ -222,6 +230,9 @@ class TunnelService : Service() {
 
     /** Each running connection's proxy port, kept while it stays in the chain (restarts reuse it). */
     private val ports = ConcurrentHashMap<String, Int>()
+
+    /** The only network that each running connection may use, by its key in [runners]. */
+    private val nets = ConcurrentHashMap<String, NetPin>()
 
     /** Running only for the apps and rules given to them, next to the chain. Main thread only. */
     private val extras = mutableSetOf<String>()
@@ -237,8 +248,11 @@ class TunnelService : Service() {
     private fun syncRunners() {
         val chain = Store.chain
         val forApps = AppRouter.extras(Store.vault.value)
-        if (forApps.isEmpty()) gaveUp.clear()
-        val ids = chain.map { it.id }.toSet() + (forApps - gaveUp)
+        if (chain.lastOrNull()?.vpn != true) gaveUp.clear()
+        // Over the other network, for apps that may only use that one.
+        val copies = if (AppRouter.supported) Store.vault.value.copies(Net.current) else emptyList()
+        val copyKeys = copies.flatMap { c -> c.path.map { NetCopy.key(it, c.net) } }.toSet()
+        val ids = chain.map { it.id }.toSet() + (forApps - gaveUp) + (copyKeys - gaveUp)
         // One that moves into the chain has to start again, to go through the connection below it.
         runners.keys.filter { it !in ids || (it in extras && it !in forApps) }.forEach { rid ->
             runners.remove(rid)?.stop()
@@ -246,14 +260,22 @@ class TunnelService : Service() {
         }
         extras.clear()
         extras += forApps
-        var below = 0
-        var belowName: String? = null
+        // Before any of them starts, so that none finds its network missing only because nobody asked for it.
+        nets.keys.retainAll(ids)
+        chain.forEach { nets[it.id] = Store.vault.value.netOf(it.id) }
+        (forApps - gaveUp).forEach { nets[it] = Store.vault.value.netOf(it) }
+        copies.forEach { c -> c.path.forEach { nets[NetCopy.key(it, c.net)] = c.net } }
+        PinnedNetworks.hold(nets.values.toSet())
+
+        val first = chain.firstOrNull()?.let { Store.profile(it.id) }
+        var below = first?.let(::portBelow) ?: 0
+        var belowName = first?.let(::nameBelow)
         var belowSsh = false
         for (e in chain) {
             val p = Store.profile(e.id) ?: break
             val port = ports.getOrPut(e.id) { if (p.proxyPort in 1..65535) p.proxyPort else freePort() }
             runners.getOrPut(e.id) {
-                TunnelRunner(e.id, scope, port, below, e.vpn, belowName, belowSsh, ::onRunnerGaveUp)
+                TunnelRunner(e.id, scope, port, below, e.vpn, belowName, belowSsh, waitsFor = waitsFor(e.id), onGiveUp = ::onRunnerGaveUp)
             }.start()
             below = port
             belowName = p.displayName
@@ -263,16 +285,49 @@ class TunnelService : Service() {
             val p = Store.profile(id) ?: continue
             val port = ports.getOrPut(id) { if (p.proxyPort in 1..65535) p.proxyPort else freePort() }
             runners.getOrPut(id) {
-                TunnelRunner(id, scope, port, viaPort = 0, vpn = false, onGiveUp = ::onRunnerGaveUp)
+                TunnelRunner(id, scope, port, portBelow(p), vpn = false, viaName = nameBelow(p), waitsFor = waitsFor(id), onGiveUp = ::onRunnerGaveUp)
             }.start()
         }
+        copies.forEach(::syncCopy)
+    }
+
+    /** Starts what is missing of a way over another network. */
+    private fun syncCopy(copy: NetCopy) {
+        var below = Net.outside(copy.net)
+        var belowName: String? = PinnedNetworks.label(copy.net)
+        var belowSsh = false
+        for (id in copy.path) {
+            val key = NetCopy.key(id, copy.net)
+            val p = Store.profile(id) ?: return
+            if (key in gaveUp) return
+            val port = ports.getOrPut(key) { freePort() }
+            runners.getOrPut(key) {
+                TunnelRunner(id, scope, port, below, vpn = false, belowName, belowSsh, key, waitsFor(key), ::onRunnerGaveUp)
+            }.start()
+            below = port
+            belowName = p.displayName
+            belowSsh = p.isSsh
+        }
+    }
+
+    /** What the first connection on a way goes through: nothing, or the way out over its only network. Keyhan's library ties its own sockets to that. */
+    private fun portBelow(p: Profile): Int = if (p.isKeyhan) 0 else Net.below(p)
+
+    private fun nameBelow(p: Profile): String? = if (p.net == NetPin.ANY) null else PinnedNetworks.label(p.net)
+
+    private fun waitsFor(key: String): () -> String? = { PinnedNetworks.missing(nets[key] ?: NetPin.ANY) }
+
+    /** Ends [id], and its second run over another network if it has one, to start again with its new settings. */
+    private fun drop(id: String) = (listOf(id) + NetPin.entries.map { NetCopy.key(id, it) }).forEach { key ->
+        gaveUp -= key
+        runners.remove(key)?.stop()
     }
 
     /** A runner hit a login or host key error. Keep its error on screen, stop the service if nothing else runs. */
     private fun onRunnerGaveUp(id: String) = main.post {
         runners.remove(id)
         ports.remove(id)
-        if (id in extras) gaveUp += id
+        if (id in extras || Store.profile(id) == null) gaveUp += id
         // It left the chain, and so did everything on top of it.
         syncRunners()
         if (!stopIfIdle()) updateNotification()
@@ -287,8 +342,16 @@ class TunnelService : Service() {
                 if ((prev != null && prev != network) || lostSinceLast) {
                     lostSinceLast = false
                     LogBus.i(null, "Network changed, reconnecting tunnels")
-                    runners.values.forEach { it.kick() }
+                    runners.forEach { (key, r) -> if ((nets[key] ?: NetPin.ANY) == NetPin.ANY) r.kick() }
                 }
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val kind = PinnedNetworks.kindOf(caps)
+                if (kind == Net.current) return
+                Net.current = kind
+                // What has to run a second time, over the other network, may be something else now.
+                main.post { if (running && runners.isNotEmpty()) syncRunners() }
             }
 
             override fun onLost(network: Network) {
@@ -299,6 +362,7 @@ class TunnelService : Service() {
             }
         }
         runCatching { cm.registerDefaultNetworkCallback(cb); netCallback = cb }
+        PinnedNetworks.onChange = { net -> runners.forEach { (key, r) -> if (nets[key] == net) r.kick() } }
     }
 
     private val screenOn = MutableStateFlow(true)
@@ -413,7 +477,7 @@ class TunnelService : Service() {
     private fun describe(st: TunnelStatus?, forwards: Int): String = when (st?.phase) {
         Phase.CONNECTED -> "Connected · $forwards forward" + if (forwards == 1) "" else "s"
         Phase.CONNECTING -> "Connecting…"
-        Phase.RECONNECTING -> "Reconnecting" + if (st.lastError.isNotBlank()) " · ${st.lastError}" else ""
+        Phase.RECONNECTING -> if (st.message.isNotEmpty()) st.message else "Reconnecting" + if (st.lastError.isNotBlank()) " · ${st.lastError}" else ""
         Phase.ERROR -> st.message
         else -> "Starting…"
     }

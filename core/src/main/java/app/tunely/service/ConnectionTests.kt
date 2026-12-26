@@ -1,5 +1,6 @@
 package app.tunely.service
 
+import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.tunnel.vpnLink
@@ -97,7 +98,7 @@ object ConnectionTests {
     }
 
     private fun testXray(p: Profile): TestResult {
-        val link = XrayLink(p, freePort())
+        val link = XrayLink(p, freePort(), Net.below(p))
         return try {
             link.connect()
             if (link.latencyMs >= 0) TestResult.Ok(link.latencyMs)
@@ -115,7 +116,7 @@ object ConnectionTests {
             Socks5Client.connect(st.proxyPort, "1.1.1.1", 443, 15_000).close()
             return TestResult.Ok(System.currentTimeMillis() - start)
         }
-        val link = vpnLink(p, freePort())
+        val link = vpnLink(p, freePort(), Net.below(p))
         return try {
             link.connect()
             TestResult.Ok(System.currentTimeMillis() - start)
@@ -127,7 +128,7 @@ object ConnectionTests {
     private fun testSsh(p: Profile): TestResult {
         val chain = Store.chainFor(p) ?: return TestResult.Failed("A jump host was deleted")
         val start = System.currentTimeMillis()
-        val session = TunnelSession(p, chain) { }
+        val session = TunnelSession(p, chain, Net.below(p)) { }
         return try {
             session.connect()
             TestResult.Ok(System.currentTimeMillis() - start)

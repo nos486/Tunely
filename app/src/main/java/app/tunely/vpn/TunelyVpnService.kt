@@ -205,7 +205,8 @@ class TunelyVpnService : VpnService() {
      * to let in, never both; the second is for "other apps direct".
      */
     private fun chooseApps(b: Builder) {
-        val routes = Store.vault.value.appRoutes
+        // An app is kept to one network inside the VPN, which only works where apps can be told apart.
+        val routes = Store.vault.value.appRoutes.let { if (AppRouter.supported) it else it.copy(nets = emptyMap()) }
         if (routes.onlyListed && AppRouter.supported) {
             val added = routes.inside.count { runCatching { b.addAllowedApplication(it) }.isSuccess }
             // With none of them installed, an empty list would mean every app, Tunely included.
@@ -216,10 +217,10 @@ class TunelyVpnService : VpnService() {
     }
 
     @RequiresApi(29)
-    private fun routeByApp(default: Int): (Int) -> Int {
+    private fun routeByApp(default: Int): (Int) -> DnsFront.Route {
         if (!Flows.track(true)) throw IllegalStateException("no memory to track apps")
         val router = AppRouter(this)
-        return { client -> router.portFor(client, default) }
+        return { client -> router.routeFor(client, default) }
     }
 
     private fun stopMeter() {

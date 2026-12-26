@@ -155,6 +155,7 @@ For example: SSH (Proxy), then V2Ray A (Proxy, through the SSH server), then V2R
 | --- | --- | --- |
 | **Profiles** | One | Named sets of the choices below for apps, sites and addresses, with a switch at the top of the app |
 | **Connection per app** | Off until you choose an app | Chosen apps use a connection of their own, go direct, or have no internet. Android 10 or newer |
+| **Wi-Fi or mobile data only** | Off | An app or a connection uses only that network, and nothing without it. For apps, while the VPN is on and with Android 10 or newer |
 | **Rules** | Iran goes direct | IP ranges and sites that you list, sites of a country, or a service such as Google or Instagram, go direct, through a connection of their own, or nowhere |
 | **Data usage** | On | Which apps use the internet now, and what each used today and in the last 7 or 30 days. In the Apps tab. With Usage access, direct apps count too, also without a connection. Android 10 or newer |
 | **Internet speed** | On | The phone's speed in the status bar, and what it sent and received today over mobile data and Wi-Fi, in the notification. Also without a connection. Android only |
@@ -184,6 +185,8 @@ A profile holds the way of each app, what all other apps do, and the rules for s
 Tap an app in the **Apps** tab or on **Home**, or choose apps in a connection's settings under **Apps**. The graph on **Home** shows which way each app goes, the one used last first. For direct apps, whose traffic Tunely doesn't see, that needs **Usage access**.
 
 - These connections run next to the chain, each connecting directly, and start and stop with the VPN.
+- Under **Network**, an app can be kept to **Wi-Fi only** or **Mobile data only**, whichever way it goes. A connection has the same choice in its settings. If the two disagree, the app has no internet, and its sheet says why.
+- While you are on the other network, V2Ray and SSH connections run a second time for such an app. Other kinds allow one sign-in at a time, so there the app waits until the phone is on its network. Mobile data stays on next to Wi-Fi only while something needs it.
 - Every other app uses the connection started as VPN or, if you choose so, stays out of it.
 - A blocked app has no internet while the VPN is on. With **Always keep blocked** that holds after you disconnect too: Android shows the VPN key then, but only the blocked apps are in it. Another VPN app that you start takes over from it.
 - Tunely recognizes the Iranian apps on the phone and offers to send them all direct, in the **Apps** tab. The list of direct apps has them first too. Apps you install later are offered in the same way. Browsers, and other apps for Telegram, are left out.

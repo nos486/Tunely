@@ -34,6 +34,7 @@ import app.tunely.data.AppRoutes
 import app.tunely.data.ChainEntry
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
+import app.tunely.data.NetPin
 import app.tunely.data.OwnRule
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
@@ -49,6 +50,7 @@ import app.tunely.service.SpeedMeter
 import app.tunely.service.TunnelHub
 import app.tunely.service.TunnelService
 import app.tunely.ui.MainActivity
+import app.tunely.ui.netProblem
 import app.tunely.ui.Traffic
 import app.tunely.vpn.AppMeter
 import app.tunely.vpn.VpnBridge
@@ -332,6 +334,48 @@ class ScreensTest {
         shoot("app-sheet-own")
         tap("Like all other apps", sheet = true)
         assertNull(Store.vault.value.appRoutes.apps["com.video"])
+    }
+
+    @Test fun anAppAndAConnectionAreKeptToOneNetwork() {
+        fill()
+        connect()
+        open()
+        tap("Apps")
+        tap("Today")
+        tap("Video")
+        tap("Mobile data only", sheet = true)
+        assertEquals(NetPin.MOBILE, Store.vault.value.appRoutes.pinned["com.video"])
+        shoot("app-sheet-mobile")
+        // The way to the VPN's connection starts with the office server.
+        Store.upsert(ssh.copy(net = NetPin.WIFI))
+        settle()
+        assertTrue(netProblem("com.video", Store.vault.value)!!.contains("Office server"))
+        shoot("app-sheet-conflict")
+        tap("Direct", sheet = true)
+        assertNull(netProblem("com.video", Store.vault.value))
+        tap("Wi-Fi only", sheet = true)
+        shoot("app-sheet-wifi-direct")
+        tap("Default", sheet = true)
+        assertEquals(emptyMap<String, NetPin>(), Store.vault.value.appRoutes.nets)
+    }
+
+    @Test fun aConnectionIsKeptToOneNetworkInItsSettings() {
+        fill()
+        connect()
+        open()
+        // Without a name to sign in with, it can't be saved.
+        Store.upsert(ikev2.copy(username = "me"))
+        settle()
+        tap("Connections")
+        scrollTo("Paris")
+        tap("Paris")
+        tap("Edit")
+        tap("Wi-Fi only")
+        shoot("edit-network")
+        tap("Save")
+        assertEquals(NetPin.WIFI, Store.profile(ikev2.id)!!.net)
+        TunnelHub.update(ssh.id) { it.copy(phase = Phase.RECONNECTING, message = "Waiting for Wi-Fi") }
+        shoot("detail-wifi")
     }
 
     @Test fun iranianAppsAreSentDirectInOneTap() {

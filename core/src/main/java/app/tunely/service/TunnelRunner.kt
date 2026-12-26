@@ -4,6 +4,7 @@ import app.tunely.Attention
 import app.tunely.Host
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
+import app.tunely.data.NetCopy
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.keyhan.KeyhanException
@@ -67,9 +68,18 @@ class TunnelRunner(
     private val viaName: String? = null,
     /** True when the connection below is SSH, whose proxy carries TCP only. */
     private val viaSsh: Boolean = false,
+    /** What this is known by in [TunnelHub] and to [onGiveUp]. Another than [profileId] if it is a second run of the connection (see [NetCopy]). */
+    private val key: String = profileId,
+    /** Why it makes no sense to connect now, such as "Waiting for Wi-Fi", or null. After that, a [kick] is needed. */
+    private val waitsFor: () -> String? = { null },
     /** Called when the runner stops for good (login or host key problem) and waits for the user. */
     private val onGiveUp: (String) -> Unit = {},
 ) {
+    /** The first run has the VPN, the server's ports and its place in the chain. This one only carries traffic. */
+    private val copy = key != profileId
+
+    private fun profile(): Profile? = Store.profile(profileId)?.let { if (copy) it.copy(forwards = emptyList()) else it }
+
     private var job: Job? = null
     private val kicks = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var current: Link? = null
@@ -94,13 +104,13 @@ class TunnelRunner(
         if (s != null) thread(isDaemon = true) { s.close() }
         sshProxy?.close()
         sshProxy = null
-        Host.current.vpnDown(profileId)
-        TunnelHub.update(profileId) { TunnelStatus() }
+        if (!copy) Host.current.vpnDown(profileId)
+        TunnelHub.update(key) { TunnelStatus() }
     }
 
     private suspend fun loop() {
-        val first = Store.profile(profileId) ?: return
-        TunnelHub.update(profileId) { it.copy(proxyPort = proxyPort) }
+        val first = profile() ?: return
+        TunnelHub.update(key) { it.copy(proxyPort = proxyPort) }
         if (first.isKeyhan && viaPort > 0) {
             // Its library opens UDP sockets of its own, which can't be sent through a proxy.
             fail(first, "Keyhan connects directly, so it can't start on top of ${viaName ?: "another connection"}. To use both, start the other one as VPN and choose apps for Keyhan")
@@ -118,13 +128,21 @@ class TunnelRunner(
         }
         var attempt = 0
         while (currentCoroutineContext().isActive) {
-            val profile = Store.profile(profileId) ?: return
+            val profile = profile() ?: return
+            val missing = waitsFor()
+            if (missing != null) {
+                LogBus.i(profile, missing)
+                TunnelHub.update(key) { it.copy(phase = Phase.RECONNECTING, message = missing, nextRetryAt = 0, forwards = emptyMap()) }
+                kicks.receive()
+                attempt = 0
+                continue
+            }
             val chain = Store.chainFor(profile)
             if (chain == null) {
                 fail(profile, "A jump host of this server was deleted. Edit the route.")
                 return
             }
-            TunnelHub.update(profileId) {
+            TunnelHub.update(key) {
                 it.copy(
                     phase = Phase.CONNECTING,
                     message = "Connecting to ${profile.host.ifBlank { profile.displayName }}",
@@ -166,20 +184,20 @@ class TunnelRunner(
             }
 
             val session: Link = when (profile.kind) {
-                Kind.XRAY -> XrayLink(profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(profileId) { it.copy(latencyMs = ms) } }
-                Kind.KEYHAN -> Host.current.keyhan(profile, proxyPort) { dns -> TunnelHub.update(profileId) { it.copy(dns = dns) } }
+                Kind.XRAY -> XrayLink(profile, proxyPort, viaPort, serverIp) { ms -> TunnelHub.update(key) { it.copy(latencyMs = ms) } }
+                Kind.KEYHAN -> Host.current.keyhan(profile, proxyPort) { dns -> TunnelHub.update(key) { it.copy(dns = dns) } }
                 Kind.OPENVPN, Kind.ANYCONNECT, Kind.L2TP, Kind.SSTP, Kind.WIREGUARD, Kind.IKEV2 -> vpnLink(profile, proxyPort, viaPort, viaSsh, ask = true)
-                Kind.SSH -> TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(profileId) { it.copy(hopsOk = n) } }
+                Kind.SSH -> TunnelSession(profile, chain, viaPort) { n -> TunnelHub.update(key) { it.copy(hopsOk = n) } }
             }
             current = session
             var kicked = false
             try {
                 runInterruptible { session.connect() }
-                if (!profile.isSsh) TunnelHub.update(profileId) { it.copy(hopsOk = chain.size) }
+                if (!profile.isSsh) TunnelHub.update(key) { it.copy(hopsOk = chain.size) }
                 while (kicks.tryReceive().isSuccess) { /* drop kicks that came in while connecting */ }
                 var forwards = session.startForwards()
                 val connectedAt = System.currentTimeMillis()
-                TunnelHub.update(profileId) {
+                TunnelHub.update(key) {
                     it.copy(phase = Phase.CONNECTED, message = "", since = connectedAt, forwards = forwards, lastError = "")
                 }
                 LogBus.ok(profile, "Tunnel up, ${forwards.count { it.value.ok }} of ${forwards.size} forwards ready")
@@ -204,7 +222,7 @@ class TunnelRunner(
                     if (Attention.watched.value) {
                         val sent = session.sent
                         val received = session.received
-                        TunnelHub.update(profileId) {
+                        TunnelHub.update(key) {
                             if (it.sent == sent && it.received == received) it else it.copy(sent = sent, received = received, countedAt = System.currentTimeMillis())
                         }
                     }
@@ -214,7 +232,7 @@ class TunnelRunner(
                         lastRetry = now
                         forwards = session.retryFailed(forwards)
                         val snapshot = forwards
-                        TunnelHub.update(profileId) { it.copy(forwards = snapshot) }
+                        TunnelHub.update(key) { it.copy(forwards = snapshot) }
                     }
                 }
                 LogBus.i(profile, "This connection sent ${formatBytes(session.sent)}, received ${formatBytes(session.received)}")
@@ -228,14 +246,14 @@ class TunnelRunner(
                     return
                 }
                 LogBus.e(profile, msg)
-                TunnelHub.update(profileId) { it.copy(lastError = msg) }
+                TunnelHub.update(key) { it.copy(lastError = msg) }
             } finally {
-                Host.current.vpnWait(profileId)
+                if (!copy) Host.current.vpnWait(profileId)
                 withContext(NonCancellable) { session.close() }
                 if (current === session) current = null
             }
 
-            TunnelHub.update(profileId) { it.copy(reconnects = it.reconnects + 1) }
+            TunnelHub.update(key) { it.copy(reconnects = it.reconnects + 1) }
             if (kicked) {
                 attempt = 0
                 delay(500)
@@ -243,8 +261,8 @@ class TunnelRunner(
             }
             attempt++
             val wait = Backoff.delayFor(attempt)
-            TunnelHub.update(profileId) {
-                it.copy(phase = Phase.RECONNECTING, nextRetryAt = System.currentTimeMillis() + wait, forwards = emptyMap())
+            TunnelHub.update(key) {
+                it.copy(phase = Phase.RECONNECTING, message = "", nextRetryAt = System.currentTimeMillis() + wait, forwards = emptyMap())
             }
             LogBus.i(profile, "Retrying in ${wait / 1000} s (attempt $attempt)")
             withTimeoutOrNull(wait) { kicks.receive() }
@@ -271,11 +289,13 @@ class TunnelRunner(
     /** Stop retrying: mark the tunnel off and wait until the user fixes it and turns it on again. */
     private fun fail(profile: Profile, msg: String) {
         LogBus.e(profile, "$msg. Not retrying until you turn it on again.")
-        Store.removeFrom(profileId)
-        Host.current.vpnDown(profileId)
-        TunnelHub.update(profileId) { it.copy(phase = Phase.ERROR, message = msg, lastError = msg, forwards = emptyMap(), nextRetryAt = 0) }
+        if (!copy) {
+            Store.removeFrom(profileId)
+            Host.current.vpnDown(profileId)
+        }
+        TunnelHub.update(key) { it.copy(phase = Phase.ERROR, message = msg, lastError = msg, forwards = emptyMap(), nextRetryAt = 0) }
         Host.current.alert(profileId.hashCode(), profile.displayName, "$msg. Tunely stopped retrying.")
-        onGiveUp(profileId)
+        onGiveUp(key)
     }
 
     companion object {

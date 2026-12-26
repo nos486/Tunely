@@ -3,6 +3,7 @@ package app.tunely.service
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.LogBus
+import app.tunely.data.Net
 import app.tunely.data.Profile
 import app.tunely.data.Store
 import app.tunely.data.Vault
@@ -141,7 +142,7 @@ object IpChecks {
 
     private fun checkXray(p: Profile): ExitIp {
         val port = freePort()
-        val link = XrayLink(p, port)
+        val link = XrayLink(p, port, Net.below(p))
         return try {
             link.connect()
             if (link.latencyMs < 0) throw IOException(link.lastProbeError?.take(160) ?: "No answer through the server")
@@ -153,7 +154,7 @@ object IpChecks {
 
     private fun checkVpn(p: Profile): ExitIp {
         val port = freePort()
-        val link = vpnLink(p, port)
+        val link = vpnLink(p, port, Net.below(p))
         return try {
             link.connect()
             ask(p, port)
@@ -164,7 +165,7 @@ object IpChecks {
 
     private fun checkSsh(p: Profile): ExitIp {
         val chain = Store.chainFor(p) ?: throw IOException("A jump host was deleted")
-        val session = TunnelSession(p, chain)
+        val session = TunnelSession(p, chain, Net.below(p))
         val proxy = LocalSocksServer("127.0.0.1", 0, p) { session.target }
         return try {
             session.connect()

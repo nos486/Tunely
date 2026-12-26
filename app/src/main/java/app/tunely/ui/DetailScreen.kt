@@ -86,6 +86,7 @@ fun DetailScreen(id: String, onBack: () -> Unit, onUsage: () -> Unit, onEdit: ()
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(p.displayName, fontSize = Ds.textPage, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                     Tag(p.kindLabel())
+                    NetTag(p.net)
                 }
                 Text(p.address, fontFamily = Mono, fontSize = Ds.textMono, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
