@@ -2,6 +2,7 @@ package app.tunely
 
 import android.Manifest
 import android.app.Application
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -34,6 +35,7 @@ import app.tunely.data.ChainEntry
 import app.tunely.data.ExitIp
 import app.tunely.data.Kind
 import app.tunely.data.NetPin
+import app.tunely.data.OnNewApp
 import app.tunely.data.OwnRule
 import app.tunely.data.Profile
 import app.tunely.data.SiteRules
@@ -44,6 +46,7 @@ import app.tunely.data.Used
 import app.tunely.data.Vault
 import app.tunely.geo.GeoRules
 import app.tunely.service.DayUse
+import app.tunely.service.NewApps
 import app.tunely.service.Phase
 import app.tunely.service.SpeedMeter
 import app.tunely.service.TunnelHub
@@ -511,6 +514,10 @@ class ScreensTest {
         tap("Save")
         assertEquals(mapOf("com.maps" to NetPin.MOBILE, "com.video" to NetPin.WIFI), Store.vault.value.appRoutes.pinned)
         assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data", Store.vault.value.appRoutes.firewallSummary)
+        tap("Block")
+        assertEquals(OnNewApp.BLOCK, Store.vault.value.onNewApp)
+        tap("Keep Android's VPN up")
+        assertEquals(true, Store.vault.value.keepVpn)
         shoot("firewall")
         tap("Block all other apps")
         assertEquals(true, Store.vault.value.appRoutes.othersBlocked)
@@ -520,6 +527,7 @@ class ScreensTest {
         tap("Turn the firewall off")
         assertEquals(false, Store.vault.value.on)
         assertEquals(emptyList<ChainEntry>(), Store.bootChain())
+        assertEquals(false, Store.vault.value.stays)
         shoot("home-tunely-off")
     }
 
@@ -536,6 +544,44 @@ class ScreensTest {
         tap("Turn off both", sheet = true)
         assertEquals(false, Store.vault.value.on)
         assertEquals(emptyList<ChainEntry>(), Store.chain)
+    }
+
+    @Test fun aNewAppIsAskedAboutAndCanBeBlockedFromTheNotification() {
+        val shown = shadowOf(ctx.getSystemService(NotificationManager::class.java))
+        ctx.getSharedPreferences("new-apps", Context.MODE_PRIVATE).edit().putLong("since", 1_000).commit()
+        fun come(pkg: String, at: Long) = shadowOf(ctx.packageManager).installPackage(PackageInfo().apply {
+            packageName = pkg
+            firstInstallTime = at
+            requestedPermissions = arrayOf(Manifest.permission.INTERNET)
+            requestedPermissionsFlags = intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED)
+            applicationInfo = ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = pkg.substringAfter('.') }
+        })
+        fun look() {
+            // Android's list of changes is always empty here.
+            NewApps.javaClass.getDeclaredField("changes").apply { isAccessible = true }.setInt(NewApps, -1)
+            NewApps.check(ctx)
+        }
+        Store.setPower(true)
+        come("com.old", 500)
+        come("com.fresh", 2_000)
+        look()
+        assertNull(shown.getNotification("com.old", NewApps.NOTIFICATION))
+        assertEquals(listOf("Block", "Allow"), shown.getNotification("com.fresh", NewApps.NOTIFICATION).actions.map { it.title.toString() })
+        assertNull(Store.vault.value.appRoutes.apps["com.fresh"])
+        // Blocked at once, if the user wants that.
+        Store.setOnNewApp(OnNewApp.BLOCK)
+        come("com.next", 3_000)
+        look()
+        assertEquals(AppRoutes.BLOCK, Store.vault.value.appRoutes.apps["com.next"])
+        assertEquals("next is blocked", shadowOf(shown.getNotification("com.next", NewApps.NOTIFICATION)).contentTitle)
+        // Nobody is told twice, or about what came while Tunely was off.
+        ctx.getSystemService(NotificationManager::class.java).cancelAll()
+        Store.setPower(false)
+        come("com.off", 4_000)
+        look()
+        Store.setPower(true)
+        look()
+        assertEquals(0, shown.size())
     }
 
     @Test fun choosesAnotherConnectionWhileOff() {

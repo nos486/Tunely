@@ -115,6 +115,7 @@ class TunnelService : Service() {
         goForeground()
         registerNetwork()
         watchScreen()
+        watchInstalls()
         scope.launch {
             // Only for what it shows. Each time costs work here and in the system, and bytes change all the time.
             TunnelHub.status.map { all -> all.mapValues { (_, s) -> s.copy(sent = 0, received = 0, countedAt = 0, latencyMs = -1) } }
@@ -136,7 +137,7 @@ class TunnelService : Service() {
             VpnBridge.state.map { it.takenAway }.distinctUntilChanged().drop(1).collect { main.post { stopIfIdle() } }
         }
         scope.launch {
-            Store.vault.map { it.on }.distinctUntilChanged().drop(1).collect { main.post { if (running && !stopIfIdle()) updateNotification() } }
+            Store.vault.map { Triple(it.on, it.keepVpn, it.onNewApp) }.distinctUntilChanged().drop(1).collect { main.post { if (running && !stopIfIdle()) updateNotification() } }
         }
         scope.launch {
             // Apps or sites were given to other connections: start or stop those, then rebuild the VPN, which
@@ -144,7 +145,10 @@ class TunnelService : Service() {
             Store.vault.map { it.appRoutes to it.routing }.distinctUntilChanged().drop(1).collect {
                 main.post {
                     if (stopIfIdle()) return@post
-                    if (runners.isEmpty()) return@post updateNotification()
+                    if (runners.isEmpty()) {
+                        VpnBridge.reloadDns()
+                        return@post updateNotification()
+                    }
                     gaveUp.clear()
                     syncRunners()
                     VpnBridge.reloadDns()
@@ -221,6 +225,7 @@ class TunnelService : Service() {
         running = false
         netCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
         runCatching { unregisterReceiver(screen) }
+        runCatching { unregisterReceiver(installs) }
         Attention.screenOn = true
         runners.values.forEach { it.stop() }
         runners.clear()
@@ -394,6 +399,20 @@ class TunnelService : Service() {
         screenOn.value = Attention.screenOn
     }
 
+    private val installs = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) scope.launch(Dispatchers.IO) { NewApps.check(applicationContext) }
+        }
+    }
+
+    private fun watchInstalls() {
+        ContextCompat.registerReceiver(
+            this, installs, IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }, ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        // And what came while nobody was there to notice.
+        scope.launch(Dispatchers.IO) { NewApps.check(applicationContext) }
+    }
+
     private fun goForeground() {
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
@@ -413,16 +432,16 @@ class TunnelService : Service() {
         val active = Store.chain.mapNotNull { Store.profile(it.id) }
         val up = active.count { statuses[it.id]?.phase == Phase.CONNECTED }
 
-        val guard = Store.vault.value.takeIf { active.isEmpty() && AppRouter.supported && it.guards }?.appRoutes
+        val guard = Store.vault.value.takeIf { active.isEmpty() && AppRouter.supported && it.stays }?.appRoutes
 
         val title = when {
-            guard != null -> "Firewall is on"
+            guard != null -> if (guard.guards) "Firewall is on" else "Tunely is on"
             active.isEmpty() -> "Tunely"
             active.size == 1 -> active[0].displayName
             else -> "Chain: $up of ${active.size} up"
         }
         val text = when {
-            guard != null -> guard.firewallSummary + " · VPN not connected"
+            guard != null -> listOf(guard.firewallSummary, "No connection").filter { it.isNotEmpty() }.joinToString(" · ")
             active.isEmpty() -> "VPN not connected"
             active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
                 if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""

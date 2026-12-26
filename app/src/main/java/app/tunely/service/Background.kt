@@ -44,7 +44,7 @@ class BootReceiver : BroadcastReceiver() {
 fun keepFirewall(ctx: Context) {
     // The service may run only to show the internet speed.
     if (TunnelService.running && (Store.chain.isNotEmpty() || VpnBridge.state.value.walled)) return
-    if (!AppRouter.supported || !Store.vault.value.guards || VpnBridge.othersVpn(ctx)) return
+    if (!AppRouter.supported || !Store.vault.value.stays || VpnBridge.othersVpn(ctx)) return
     try {
         TunnelService.syncWall(ctx, asked = false)
     } catch (e: Exception) {
@@ -66,6 +66,7 @@ class WatchdogWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
             keepFirewall(applicationContext)
             SpeedMeter.keepUp(applicationContext)
         }
+        NewApps.check(applicationContext)
         return Result.success()
     }
 }

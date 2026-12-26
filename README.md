@@ -191,7 +191,10 @@ The **Firewall** page, under the switch, has what holds with the VPN and without
 - **Mobile data only** apps go over mobile data even while the phone is on Wi-Fi.
 - The firewall uses Android's VPN for this, so Android asks for that permission and shows the VPN key while there is something to stop. Another VPN app that you start takes over from it.
 - It only takes in the apps it has to stop at that moment, and nothing runs for them, so it costs practically no battery. Only for **Mobile data only** apps on Wi-Fi does Tunely carry traffic, with mobile data switched on while they use the internet.
+- **Newly installed apps** can be blocked at once, or a notification asks what to do with each. It has the buttons to allow or block the app.
 - Rules for sites, and connections for single apps, need the VPN.
+
+While you switch from one connection to another, Android's VPN stays up and nothing goes out until the next one is there. **Keep Android's VPN up**, on the same page, goes further: it stays up for as long as Tunely is on. Nothing goes out while the first connection starts either, and without a connection, apps use the phone's own internet through Tunely. That takes more battery, so it is off by default.
 
 </details>
 

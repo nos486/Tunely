@@ -187,6 +187,17 @@ object Store {
         save(_vault.value.copy(power = on))
     }
 
+    /** See [Vault.keepVpn]. */
+    @Synchronized
+    fun setKeepVpn(on: Boolean) {
+        save(_vault.value.copy(keepVpn = on))
+    }
+
+    @Synchronized
+    fun setOnNewApp(what: OnNewApp) {
+        save(_vault.value.copy(onNewApp = what))
+    }
+
     /** Stops every connection; remembers the chain for the Quick Settings tile. The firewall stays on. */
     @Synchronized
     fun clearChain() {

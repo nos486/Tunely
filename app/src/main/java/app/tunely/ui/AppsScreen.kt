@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tunely.data.AppRoutes
 import app.tunely.data.NetPin
+import app.tunely.data.OnNewApp
 import app.tunely.data.Store
 import app.tunely.vpn.AppRouter
 import androidx.compose.foundation.horizontalScroll
@@ -399,7 +400,7 @@ fun PickAppsScreen(
                 if (vpn && routes.othersBlocked) Note("All others are blocked. If an app's notifications stay away, tick Google Play services too: it brings them.", Tone.Neutral)
                 val count = apps.orEmpty().count { it.pkg in chosen }
                 Caption(
-                    if (everyone) "Ticked apps use the VPN, and so do new ones. Untick one to send it direct."
+                    if (everyone) "Ticked apps use the VPN" + (if (vault.onNewApp == OnNewApp.BLOCK) "" else ", and so do new ones") + ". Untick one to send it direct."
                     else if (count == 0) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet" else if (net != null) "only use " + (if (net == NetPin.WIFI) "Wi-Fi" else "mobile data") else if (vpn) "use the VPN" else "use this connection")
                     else "$count chosen",
                     Modifier.padding(start = 4.dp),
