@@ -300,29 +300,48 @@ class KeyhanLink(
     }
 
     private inner class Callbacks : CoreJniWrapper.Listener {
-        override fun onSignedIn(server: String, userId: Long) { events.offer(Event.SignedIn(userId)) }
-        override fun onSignInFailed(server: String, code: Long) { events.offer(Event.Failed(code)) }
-        override fun onStopped() = stopped.countDown()
-        override fun onDisconnected(server: String, retry: Boolean) { events.offer(Event.Lost(retry)) }
+        override fun onSignedIn(server: String, userId: Long) = guard("onSignedIn") { events.offer(Event.SignedIn(userId)) }
+        override fun onSignInFailed(server: String, code: Long) = guard("onSignInFailed") { events.offer(Event.Failed(code)) }
+        override fun onStopped() = guard("onStopped") { stopped.countDown() }
+        override fun onDisconnected(server: String, retry: Boolean) = guard("onDisconnected") { events.offer(Event.Lost(retry)) }
 
-        override fun onTextWanted(title: String, hint: String, timeoutSeconds: Int) =
+        override fun onTextWanted(title: String, hint: String, timeoutSeconds: Int) = guard("onTextWanted") {
             ask(KeyhanPrompt.Text(profile.id, title.ifBlank { "Keyhan" }, hint) { answer { c -> c.setDialogGetStringResult(it) } })
+        }
 
-        override fun onCodeWanted(phoneNumber: String, type: String, secondsForNewCode: Int) =
+        override fun onCodeWanted(phoneNumber: String, type: String, secondsForNewCode: Int) = guard("onCodeWanted") {
             ask(KeyhanPrompt.Text(profile.id, "Keyhan code", if (phoneNumber.isBlank()) "Enter the code" else "Enter the code sent to $phoneNumber", isCode = true) { text ->
                 if (text == null) events.offer(Event.Cancelled) else answer { c -> c.setOtpValue(text) }
             })
+        }
 
-        override fun onMethodWanted(methods: Int) =
+        override fun onMethodWanted(methods: Int) = guard("onMethodWanted") {
             ask(KeyhanPrompt.Method(profile.id, methods) { m -> if (m == null) events.offer(Event.Cancelled) else answer { c -> c.setAuthenticationMethod(m) } })
+        }
 
-        override fun onPushSent() = ask(KeyhanPrompt.Info(profile.id, "Approve the sign-in", "Keyhan sent a request to your authenticator app. Approve it there."))
+        override fun onPushSent() = guard("onPushSent") {
+            ask(KeyhanPrompt.Info(profile.id, "Approve the sign-in", "Keyhan sent a request to your authenticator app. Approve it there."))
+        }
 
-        override fun onRegistrationCode(code: String) =
+        override fun onRegistrationCode(code: String) = guard("onRegistrationCode") {
             ask(KeyhanPrompt.Info(profile.id, "Register this phone", "Add this code to your authenticator app, then enter the code it shows.", copy = code))
+        }
 
-        override fun onLog(level: Int, message: String) {
+        override fun onLog(level: Int, message: String) = guard("onLog") {
             if (message.isNotBlank()) LogBus.i(profile, "Keyhan: ${message.trim().take(300)}")
+        }
+
+        /**
+         * The library calls these on its own native threads, where an uncaught Kotlin exception
+         * would bring the whole app down. Catch and log instead, so a bug here is visible on the
+         * Logs screen rather than fatal.
+         */
+        private inline fun guard(what: String, block: () -> Unit) {
+            try {
+                block()
+            } catch (t: Throwable) {
+                runCatching { LogBus.e(profile, "Keyhan $what failed: ${t.javaClass.simpleName}: ${t.message}") }
+            }
         }
 
         private fun ask(p: KeyhanPrompt) {
