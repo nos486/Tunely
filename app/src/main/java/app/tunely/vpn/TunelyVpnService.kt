@@ -47,7 +47,6 @@ class TunelyVpnService : VpnService() {
     private var tunName = "Tunely"
     /** The SOCKS5 front that answers DNS, when the global DNS server is on. */
     private var front: DnsFront? = null
-    private var router: AppRouter? = null
     /** Counts what each app uses. */
     private var meter: AppMeter? = null
 
@@ -122,14 +121,13 @@ class TunelyVpnService : VpnService() {
         val ownDns = Store.effectiveDns().route != DnsRoute.REMOTE
         // The front answers DNS (own DNS) and sends sites where the rules say.
         // It also sends apps to their own connections, and refuses blocked ones, when some were chosen.
-        val routing = AppRouter.supported && Store.vault.value.run { splitsApps || appRoutes.followsPages }
+        val routing = AppRouter.supported && Store.vault.value.splitsApps
         val useFront = ownDns || Store.vault.value.hasRules || routing
         GeoRules.sync()
         IranianApps.sync()
         val started = try {
             val route = if (routing) routeByApp(port) else null
             val enginePort = if (useFront) DnsFront(port, route = route).start().also { front = it }.port else port
-            if (AppRouter.supported && Store.vault.value.appRoutes.followsPages) front?.let { router?.watch(it) }
             conf.writeText(VpnConfig.yaml(enginePort, mapDns = !ownDns))
             // Not worth staying offline for.
             if (AppMeter.supported) meter = runCatching { AppMeter(this).takeIf { it.start() } }.getOrNull()
@@ -138,8 +136,6 @@ class TunelyVpnService : VpnService() {
             false
         }
         if (!started) {
-            router?.close()
-            router = null
             front?.close()
             front = null
             stopMeter()
@@ -222,7 +218,7 @@ class TunelyVpnService : VpnService() {
     @RequiresApi(29)
     private fun routeByApp(default: Int): (Int) -> Int {
         if (!Flows.track(true)) throw IllegalStateException("no memory to track apps")
-        val router = AppRouter(this).also { this.router = it }
+        val router = AppRouter(this)
         return { client -> router.portFor(client, default) }
     }
 
@@ -238,8 +234,6 @@ class TunelyVpnService : VpnService() {
         if (keepBlocked) raiseWall()
         runCatching { TProxy.TProxyStopService() }
         stopMeter()
-        router?.close()
-        router = null
         runCatching { tun?.close() }
         front?.close()
         front = null
