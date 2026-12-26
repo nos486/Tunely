@@ -36,7 +36,7 @@ class PhoneUsageTest {
         val around = mapOf("d" to Used(0, 300), "b" to Used(0, 100))
         assertEquals(listOf("a" to Used(0, 500), "d" to Used(0, 300), "b" to Used(0, 200)), speedsOf(vpn, around, 2_000))
         // Only half as much goes around the VPN now.
-        assertEquals(listOf("a" to Used(0, 500), "d" to Used(0, 150), "b" to Used(0, 150)), speedsOf(vpn, around, 800))
+        assertEquals(listOf("a" to Used(0, 500), "b" to Used(0, 150), "d" to Used(0, 150)), speedsOf(vpn, around, 800))
         assertEquals(vpn, speedsOf(vpn, emptyMap(), 800))
     }
 
