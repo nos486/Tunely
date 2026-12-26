@@ -134,24 +134,26 @@ class TunnelService : Service() {
                 .distinctUntilChanged().drop(1).collect { updateNotification() }
         }
         scope.launch {
-            VpnBridge.state.map { it.takenAway }.distinctUntilChanged().drop(1).collect { main.post { stopIfIdle() } }
+            VpnBridge.state.map { it.takenAway }.distinctUntilChanged().drop(1).collect { main.post(::adapt) }
         }
         scope.launch {
-            Store.vault.map { Triple(it.on, it.keepVpn, it.onNewApp) }.distinctUntilChanged().drop(1).collect { main.post { if (running && !stopIfIdle()) updateNotification() } }
+            Store.vault.map { Triple(it.on, it.keepVpn, it.onNewApp) }.distinctUntilChanged().drop(1).collect { main.post(::adapt) }
+        }
+        scope.launch {
+            // Another connection is chosen while one runs for some apps only. With a chain, its own start and stop see to that.
+            Store.vault.map { v -> AppRouter.alone(v).takeIf { v.chain.isEmpty() } }.distinctUntilChanged().drop(1).collect { if (it != null) main.post(::adapt) }
         }
         scope.launch {
             // Apps or sites were given to other connections: start or stop those, then rebuild the VPN, which
             // also ends the open connections so none stays on the old route.
             Store.vault.map { it.appRoutes to it.routing }.distinctUntilChanged().drop(1).collect {
                 main.post {
-                    if (stopIfIdle()) return@post
-                    if (runners.isEmpty()) {
-                        VpnBridge.reloadDns()
-                        return@post updateNotification()
-                    }
+                    if (!running) return@post
                     gaveUp.clear()
                     syncRunners()
+                    if (stopIfIdle()) return@post
                     VpnBridge.reloadDns()
+                    if (runners.isEmpty()) updateNotification()
                 }
             }
         }
@@ -166,8 +168,9 @@ class TunnelService : Service() {
                 if (Store.chain.any { it.id == id }) {
                     // Already running (its settings changed): restart it in place, same port and mode.
                     drop(id)
-                } else if (id in AppRouter.extras(Store.vault.value)) {
+                } else if (id in AppRouter.beside(Store.vault.value) && (Store.chain.isNotEmpty() || !intent.hasExtra(EXTRA_VPN))) {
                     // Runs only for the apps or sites given to it: same, and try again if it had given up.
+                    // With EXTRA_VPN and no chain, the user wants it for all.
                     drop(id)
                 } else if (!Store.push(id, intent.getBooleanExtra(EXTRA_VPN, false))) {
                     LogBus.w(Store.profile(id), "Not started: a VPN already closes the chain. Stop it first")
@@ -208,6 +211,14 @@ class TunnelService : Service() {
     /** Stops the service if no connection runs, the firewall has nothing to do and the speed isn't shown. */
     private fun stopIfIdle(asked: Boolean = false): Boolean {
         val walled = VpnBridge.syncWall(this, asked)
+        // What runs for single apps is of no use while Android doesn't bring their traffic here.
+        if (!walled && Store.chain.isEmpty() && runners.isNotEmpty()) {
+            runners.values.forEach { it.stop() }
+            runners.clear()
+            ports.clear()
+            nets.clear()
+            PinnedNetworks.hold(emptySet())
+        }
         if (runners.isNotEmpty() || walled) return false
         if (SpeedMeter.wanted(this)) {
             updateNotification()
@@ -250,15 +261,28 @@ class TunnelService : Service() {
     /** Of those, the ones that hit an error only the user can fix. Not started again until something changes. */
     private val gaveUp = mutableSetOf<String>()
 
+    /** How each connection of the chain was started: what it goes through, and whether as the VPN. Main thread only. */
+    private val starts = mutableMapOf<String, Pair<String?, Boolean>>()
+
+    /** The settings or the VPN changed, which may start or end what runs without the user's doing. */
+    private fun adapt() {
+        if (!running) return
+        syncRunners()
+        if (!stopIfIdle()) updateNotification()
+    }
+
     /**
      * Makes the runners match [Store.chain]: stops those no longer in it, and starts the missing
      * ones from the bottom up, each connecting through the proxy of the one below. While the chain
      * is a VPN, the connections chosen for single apps or sites run next to it, each connecting directly.
+     * Without a chain, those run that apps need which may only use the VPN.
      */
     private fun syncRunners() {
-        val chain = Store.chain
-        val forApps = AppRouter.extras(Store.vault.value)
-        if (chain.lastOrNull()?.vpn != true) gaveUp.clear()
+        val alone = if (VpnBridge.state.value.takenAway) emptyList() else AppRouter.alone(Store.vault.value)
+        val forApps = if (Store.chain.isEmpty() && VpnBridge.state.value.takenAway) emptyList() else AppRouter.extras(Store.vault.value)
+        if (Store.chain.lastOrNull()?.vpn != true && alone.isEmpty() && forApps.isEmpty()) gaveUp.clear()
+        gaveUp -= Store.chain.map { it.id }.toSet()
+        val chain = Store.chain.ifEmpty { alone.takeWhile { it.id !in gaveUp } }
         // Over the other network, for apps that may only use that one.
         val copies = if (AppRouter.supported) Store.vault.value.copies(Net.current) else emptyList()
         val copyKeys = copies.flatMap { c -> c.path.map { NetCopy.key(it, c.net) } }.toSet()
@@ -268,6 +292,13 @@ class TunnelService : Service() {
             runners.remove(rid)?.stop()
             ports.remove(rid)
         }
+        // The same when the VPN is turned on or off while a connection runs for some apps.
+        chain.forEachIndexed { i, e ->
+            val start = chain.getOrNull(i - 1)?.id to e.vpn
+            // On the same port, so what goes through it goes on.
+            if (starts.put(e.id, start) != start) runners.remove(e.id)?.stop()
+        }
+        starts.keys.retainAll(chain.map { it.id }.toSet())
         extras.clear()
         extras += forApps
         // Before any of them starts, so that none finds its network missing only because nobody asked for it.
@@ -337,7 +368,7 @@ class TunnelService : Service() {
     private fun onRunnerGaveUp(id: String) = main.post {
         runners.remove(id)
         ports.remove(id)
-        if (id in extras || Store.profile(id) == null) gaveUp += id
+        if (id in extras || Store.profile(id) == null || AppRouter.alone(Store.vault.value).any { it.id == id }) gaveUp += id
         // It left the chain, and so did everything on top of it.
         syncRunners()
         if (!stopIfIdle()) updateNotification()
@@ -427,6 +458,10 @@ class TunnelService : Service() {
 
     private fun used(u: Used) = "↓ ${formatBytes(u.down)}  ↑ ${formatBytes(u.up)}"
 
+    /** The connections that run only for some apps while the VPN is off, or null for none. */
+    private fun forSome(statuses: Map<String, TunnelStatus>): String? =
+        AppRouter.beside(Store.vault.value).mapNotNull(Store::profile).takeIf { it.isNotEmpty() }?.joinToString(", ") { "${it.displayName} (${short(statuses[it.id])})" }
+
     private fun buildNotification(): Notification {
         val statuses = TunnelHub.status.value
         val active = Store.chain.mapNotNull { Store.profile(it.id) }
@@ -441,7 +476,7 @@ class TunnelService : Service() {
             else -> "Chain: $up of ${active.size} up"
         }
         val text = when {
-            guard != null -> listOf(guard.firewallSummary, "No connection").filter { it.isNotEmpty() }.joinToString(" · ")
+            guard != null -> listOf(guard.firewallSummary, forSome(statuses) ?: "No connection").filter { it.isNotEmpty() }.joinToString(" · ")
             active.isEmpty() -> "VPN not connected"
             active.size == 1 -> describe(statuses[active[0].id], active[0].forwards.count { it.enabled }) +
                 if (VpnBridge.state.value.let { it.up && it.ownerId == active[0].id }) " · VPN on" else ""

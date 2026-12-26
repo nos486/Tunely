@@ -387,8 +387,13 @@ object Store {
     @Synchronized
     fun setApp(app: String, target: String?) {
         val v = _vault.value
-        save(v.copy(appRoutes = v.appRoutes.copy(apps = if (target == null) v.appRoutes.apps - app else v.appRoutes.apps + (app to target))))
+        val r = v.appRoutes
+        save(v.copy(appRoutes = if (target == null) r.copy(apps = r.apps - app, vpnOnly = r.vpnOnly - app) else r.copy(apps = r.apps + (app to target)).settled()))
     }
+
+    /** Makes [pkgs] the apps that may only use the VPN; see [Vault.withVpnOnly]. */
+    @Synchronized
+    fun setVpnOnly(pkgs: Collection<String>) = save(_vault.value.withVpnOnly(pkgs.toSet()))
 
     /** The one kind of network that [app] may use, or [NetPin.ANY]. */
     @Synchronized

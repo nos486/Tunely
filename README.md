@@ -189,8 +189,9 @@ The **Firewall** page, under the switch, has what holds with the VPN and without
 - **Blocked** apps have no internet. **Block all other apps** turns that around: only the apps you choose have internet.
 - **Wi-Fi only** apps never use mobile data. Right after the phone changes from Wi-Fi to mobile data, it takes the firewall a moment to follow.
 - **Mobile data only** apps go over mobile data even while the phone is on Wi-Fi.
+- **VPN only** apps go through a VPN connection or nowhere, also while you have the VPN off for all others. An app uses its own connection if you gave it one, and otherwise the one that **Connect** would start. That connection then stays on for them, which takes some battery. No rule sends such an app direct, and only the local network is reached without the VPN. While there is one, no app may go around the VPN on its own.
 - The firewall uses Android's VPN for this, so Android asks for that permission and shows the VPN key while there is something to stop. Another VPN app that you start takes over from it.
-- It only takes in the apps it has to stop at that moment, and nothing runs for them, so it costs practically no battery. Only for **Mobile data only** apps on Wi-Fi does Tunely carry traffic, with mobile data switched on while they use the internet.
+- It only takes in the apps it has to stop at that moment, and nothing runs for them, so it costs practically no battery. Tunely only carries traffic for **VPN only** apps, and for **Mobile data only** apps on Wi-Fi, with mobile data switched on while they use the internet.
 - **Newly installed apps** can be blocked at once, or a notification asks what to do with each. It has the buttons to allow or block the app.
 - Rules for sites, and connections for single apps, need the VPN.
 

@@ -106,6 +106,7 @@ fun HomeHeader(
             val text = when {
                 state.text.isNotEmpty() -> state.text
                 connected -> ""
+                vault.on && AppRouter.supported && vault.appRoutes.vpnOnly.isNotEmpty() -> forSomeApps(vault, statuses)
                 vault.on -> "The firewall works without the VPN too."
                 else -> "Tunely is off. You can use the firewall alone, or with the VPN."
             }
@@ -145,6 +146,18 @@ fun HomeHeader(
         },
         dismissButton = { GhostButton(onClick = { ending = false }) { Text("Cancel") } },
     )
+}
+
+/** While the VPN is off: that it still is there for the apps that may use nothing else. */
+private fun forSomeApps(vault: Vault, statuses: Map<String, TunnelStatus>): String {
+    val n = vault.appRoutes.vpnOnly.size
+    val apps = if (n == 1) "1 app" else "$n apps"
+    val runs = AppRouter.beside(vault)
+    return when {
+        runs.isEmpty() -> "$apps may only use the VPN, and there is no connection for that yet."
+        runs.all { statuses[it]?.phase == Phase.CONNECTED } -> "The VPN is off, but $apps still ${if (n == 1) "goes" else "go"} through it."
+        else -> "The VPN is off. Connecting for the $apps that may only use the VPN…"
+    }
 }
 
 /** One of the two buttons, with what it is for and how that is doing. [does] is what a tap does. */

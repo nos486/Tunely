@@ -50,6 +50,7 @@ import app.tunely.service.NewApps
 import app.tunely.service.Phase
 import app.tunely.service.SpeedMeter
 import app.tunely.service.TunnelHub
+import app.tunely.service.TunnelStatus
 import app.tunely.service.TunnelService
 import app.tunely.ui.MainActivity
 import app.tunely.ui.netProblem
@@ -513,7 +514,11 @@ class ScreensTest {
         tap("Video")
         tap("Save")
         assertEquals(mapOf("com.maps" to NetPin.MOBILE, "com.video" to NetPin.WIFI), Store.vault.value.appRoutes.pinned)
-        assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data", Store.vault.value.appRoutes.firewallSummary)
+        tap("VPN only")
+        tap("Weather")
+        tap("Save")
+        assertEquals(setOf("com.weather"), Store.vault.value.appRoutes.vpnOnly)
+        assertEquals("1 app blocked, 1 app only on Wi-Fi, 1 app only on mobile data, 1 app only through the VPN", Store.vault.value.appRoutes.firewallSummary)
         tap("Block")
         assertEquals(OnNewApp.BLOCK, Store.vault.value.onNewApp)
         tap("Keep Android's VPN up")
@@ -524,8 +529,16 @@ class ScreensTest {
         tap("Block all other apps")
         assertEquals(SiteRules.VPN, Store.vault.value.appRoutes.others)
         tap("Back")
+        val runs = Store.vault.value.alone.map { it.id }
+        assertTrue(runs.isNotEmpty())
+        compose.onAllNodes(hasText("The VPN is off. Connecting for the 1 app", substring = true)).onFirst().assertExists()
+        runs.forEach { id -> TunnelHub.update(id) { it.copy(phase = Phase.CONNECTED) } }
+        compose.onAllNodes(hasText("The VPN is off, but 1 app still goes through it.")).onFirst().assertExists()
+        shoot("home-vpn-only")
+        runs.forEach { id -> TunnelHub.update(id) { TunnelStatus() } }
         tap("Turn the firewall off")
         assertEquals(false, Store.vault.value.on)
+        assertEquals(emptyList<ChainEntry>(), Store.vault.value.alone)
         assertEquals(emptyList<ChainEntry>(), Store.bootChain())
         assertEquals(false, Store.vault.value.stays)
         shoot("home-tunely-off")

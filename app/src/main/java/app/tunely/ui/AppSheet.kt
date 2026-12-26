@@ -116,6 +116,7 @@ fun AppRow(app: String, used: Used, vault: Vault, modifier: Modifier = Modifier,
             if (note == null && (used.total > 0 || per.isNotEmpty())) Text(formatBytes(used.total) + per, fontFamily = Mono, fontSize = Ds.textMeta, maxLines = 1)
             WayTag(app, vault)
             if (AppRouter.supported) vault.appRoutes.pinned[app]?.let { NetTag(it) }
+            if (AppRouter.supported && app in vault.appRoutes.vpnOnly) Tag(VPN_ONLY_TITLE, Tone.Warn)
         }
     }
 }
@@ -185,7 +186,17 @@ private fun Firewall(app: String, vault: Vault) {
         Store.setApp(app, if (own == AppRoutes.BLOCK) null else AppRoutes.BLOCK)
     }
     if (way != AppRoutes.BLOCK) AppNetwork(app, vault)
-    if (way == AppRoutes.BLOCK || app in vault.appRoutes.pinned) FirewallHint(vault)
+    if (way != AppRoutes.BLOCK) {
+        val only = app in vault.appRoutes.vpnOnly
+        Option(VPN_ONLY_TITLE, "Even while the VPN is off for all others. No internet without it.", only, icon = { WayIcon(TnIcons.Lock, MaterialTheme.colorScheme.primary) }) {
+            Store.setVpnOnly(vault.appRoutes.vpnOnly.let { if (only) it - app else it + app })
+        }
+        if (only) {
+            VpnOnlyProblem(vault)
+            Muted("Its connection stays on for it while the VPN is off, which takes some battery. Rules never send it direct.", Modifier.padding(horizontal = 2.dp))
+        }
+    }
+    if (way == AppRoutes.BLOCK || app in vault.appRoutes.pinned || app in vault.appRoutes.vpnOnly) FirewallHint(vault)
 }
 
 @Composable
@@ -228,7 +239,7 @@ private fun Ways(app: String, vault: Vault) {
             },
         ) { choose(p.id) }
     }
-    Muted("It starts and stops with the VPN and runs next to it. If it is down, this app is blocked rather than sent another way.", Modifier.padding(horizontal = 2.dp))
+    Muted((if (app in vault.appRoutes.vpnOnly) "It runs next to the VPN, and without it too." else "It starts and stops with the VPN and runs next to it.") + " If it is down, this app is blocked rather than sent another way.", Modifier.padding(horizontal = 2.dp))
 }
 
 /** Says so when Android itself keeps apps outside the VPN offline. */
