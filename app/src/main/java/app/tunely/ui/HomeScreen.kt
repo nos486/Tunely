@@ -116,6 +116,8 @@ fun HomeScreen(
     val now = rememberNow()
     val run = rememberRun()
     var choosing by remember { mutableStateOf(false) }
+    /** Another app's VPN is on. */
+    var otherVpn by remember { mutableStateOf(false) }
 
     val owner = LocalLifecycleOwner.current
     WatchUsage()
@@ -161,6 +163,7 @@ fun HomeScreen(
         ) {
             item(key = "hero") {
                 Column(verticalArrangement = Arrangement.spacedBy(Ds.gapXl)) {
+                    OtherVpnNote { otherVpn = it }
                     HealthNote(onSettings)
                     Hero(top, vault, statuses, state, now, onChoose = { choosing = true }, onAdd = onConnections) {
                         if (on) TunnelService.send(ctx, TunnelService.ACTION_STOP_ALL) else run(vault.plan)
@@ -181,6 +184,7 @@ fun HomeScreen(
                             when {
                                 vault.plan.lastOrNull()?.vpn != true -> "Without a VPN, apps go direct"
                                 on -> "Tap a way to change who takes it"
+                                otherVpn -> "Now the other VPN decides. Once connected:"
                                 vpn.walled -> "Blocked apps stay blocked, the rest goes direct. Once connected:"
                                 else -> "Now everything goes direct. Once connected:"
                             },

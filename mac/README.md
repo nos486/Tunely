@@ -14,6 +14,7 @@ For Macs with Apple silicon, macOS 13 or newer.
 - **Proxy only** changes nothing on the Mac. Point a program at the address shown.
 - Any number of proxies run next to each other and next to the VPN, each connecting directly. If something runs already, Tunely asks whether the next one goes directly or through it, so connections can still be stacked. Keyhan always goes directly.
 - V2Ray subscriptions, and the Android app's rules: IP ranges and sites of your own, countries and services go through the VPN, through a connection of their own or direct. **Everything without a rule** can go direct too.
+- **Another VPN**: Home says when another program's VPN has this Mac's traffic. If it is in macOS's own list of VPNs, a button turns it off and connects Tunely. One that isn't, such as OpenVPN run by hand, has to be turned off in its own app.
 - Rules for apps: each through a connection of its own, through the VPN or direct. They need the VPN, not the proxy settings.
 - **The same five pages as on Android**: Home, Connections, Apps, Rules and Settings. Home has the button and the graph **Where traffic goes**: every way that traffic takes, with the apps that take it, live. A click on a way changes who takes it.
 - **Order**: on the Connections page, the connections that the traffic goes through one after another. Drag them, add one or take one out.

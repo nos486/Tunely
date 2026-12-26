@@ -131,6 +131,8 @@ fun HomePage(host: MacHost, actions: Actions) {
             return@Column
         }
         val order = orderOf(vault, host, p)
+        var otherVpn by remember { mutableStateOf(false) }
+        OtherVpnNote({ otherVpn = it }) { actions.run(order) }
         val status = statuses[p.id]
         val speeds = if (on) Traffic.of(p.id) else emptyList()
         @Composable fun Down(modifier: Modifier) = SpeedCard("Download", TnIcons.ArrowDown, speeds.map { it.down }, status?.received ?: 0, on, MaterialTheme.colorScheme.secondary, modifier)
@@ -142,10 +144,10 @@ fun HomePage(host: MacHost, actions: Actions) {
                     Down(Modifier)
                     Up(Modifier)
                 }
-                GraphCard(order, host, actions, Modifier.weight(1f))
+                GraphCard(order, host, actions, otherVpn, Modifier.weight(1f))
             } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Hero(p, order, host, actions)
-                GraphCard(order, host, actions, Modifier)
+                GraphCard(order, host, actions, otherVpn, Modifier)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Down(Modifier.weight(1f))
                     Up(Modifier.weight(1f))
@@ -212,7 +214,7 @@ private fun Hero(p: Profile, order: List<ChainEntry>, host: MacHost, actions: Ac
 
 /** Every way that traffic takes, and who takes it. */
 @Composable
-private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, modifier: Modifier) {
+private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, otherVpn: Boolean, modifier: Modifier) {
     val vault by Store.vault.collectAsState()
     val statuses by TunnelHub.status.collectAsState()
     val route by host.route.collectAsState()
@@ -267,7 +269,7 @@ private fun GraphCard(order: List<ChainEntry>, host: MacHost, actions: Actions, 
     Panel(modifier) {
         Column {
             Heading("Where traffic goes")
-            Note(if (on) "Click a way to change who takes it" else "Now everything goes direct. Once connected:")
+            Note(if (on) "Click a way to change who takes it" else if (otherVpn) "Now the other VPN decides. Once connected:" else "Now everything goes direct. Once connected:")
         }
         // It draws all the time while it moves, so it stands still in a window that is only left open.
         val moves = seen && LocalWindowInfo.current.isWindowFocused

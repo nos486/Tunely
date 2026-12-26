@@ -1,6 +1,7 @@
 package app.tunely.ui
 
 import android.app.Activity
+import android.content.Context
 import android.net.VpnService
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import app.tunely.data.ChainEntry
@@ -18,9 +20,12 @@ import app.tunely.data.Store
 import app.tunely.service.TunnelService
 import app.tunely.service.keepBlocked
 import app.tunely.vpn.AppRouter
+import app.tunely.vpn.OtherVpn
+import app.tunely.vpn.VpnBridge
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.withIndex
+import kotlinx.coroutines.launch
 
 /**
  * Starts a connection on top of the running chain, as a proxy or as the VPN. For a VPN, asks
@@ -80,6 +85,15 @@ fun KeepBlockedHost() {
     }
 }
 
+/** Runs [entries] in the place of what runs. Without VPN permission it can't become the VPN. */
+internal fun runNow(ctx: Context, entries: List<ChainEntry>) {
+    val ok = Store.vault.value.runnable(entries)
+    if (ok.isEmpty()) return
+    Store.setPlan(ok)
+    Store.setChain(ok)
+    TunnelService.send(ctx, TunnelService.ACTION_RESTART)
+}
+
 /**
  * Runs a chain of connections, in the place of the one that runs: each through the one before it. Asks
  * for VPN permission first if it ends in a VPN; if the answer is no, nothing changes.
@@ -87,13 +101,14 @@ fun KeepBlockedHost() {
 @Composable
 fun rememberRun(): (List<ChainEntry>) -> Unit {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<List<ChainEntry>?>(null) }
     fun start(entries: List<ChainEntry>) {
-        val ok = Store.vault.value.runnable(entries)
-        if (ok.isEmpty()) return
-        Store.setPlan(ok)
-        Store.setChain(ok)
-        TunnelService.send(ctx, TunnelService.ACTION_RESTART)
+        // Another app's VPN ends now. Until it has, a connection would still go through it.
+        if (entries.lastOrNull()?.vpn == true && VpnBridge.othersVpn(ctx)) scope.launch {
+            OtherVpn.gone(ctx)
+            runNow(ctx, entries)
+        } else runNow(ctx, entries)
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val entries = pending ?: return@rememberLauncherForActivityResult

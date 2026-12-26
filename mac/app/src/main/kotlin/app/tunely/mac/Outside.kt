@@ -33,7 +33,7 @@ data class MacNetwork(val card: String, val dns: List<String>) {
 
         private fun scutil(key: String): String = run("/usr/sbin/scutil", input = "show $key\n").output
 
-        private fun value(text: String, name: String): String? =
+        internal fun value(text: String, name: String): String? =
             text.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("$name : ") }?.substringAfter(" : ")?.trim()
 
         private fun addresses(text: String): List<String> =
