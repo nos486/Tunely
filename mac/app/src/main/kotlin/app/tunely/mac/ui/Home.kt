@@ -429,7 +429,7 @@ private fun Chooser(p: Profile, vault: Vault, host: MacHost, actions: Actions, o
 /** This Mac, each connection on the way, and the internet. [phases] is null while nothing is connected. */
 @Composable
 private fun Way(path: List<Profile>, phases: Map<String, Phase>?) {
-    Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(TnIcons.Laptop, "This Mac", Modifier.size(18.dp), tint = muted)
         path.forEach { q ->
             val good = phases?.get(q.id) == Phase.CONNECTED
@@ -444,7 +444,7 @@ private fun Way(path: List<Profile>, phases: Map<String, Phase>?) {
 @Composable
 private fun Joint(good: Boolean) {
     val color = if (good) Status.Good else muted
-    Canvas(Modifier.size(width = 18.dp, height = 8.dp)) {
+    Canvas(Modifier.size(width = 12.dp, height = 8.dp)) {
         val y = size.height / 2
         var x = 0f
         while (x < size.width) {
