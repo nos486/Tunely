@@ -1,6 +1,5 @@
 package app.tunely.vpn
 
-import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -12,7 +11,6 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
-import android.os.Process
 import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.Dispatchers
@@ -81,8 +79,7 @@ data class OtherVpn(val maybe: List<String>, val wholePhone: Boolean) {
         /** The apps with such a service, if the user gave Tunely "Usage access". */
         @RequiresApi(29)
         private fun inForeground(ctx: Context): Set<String> {
-            val access = ctx.getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName)
-            if (access != AppOpsManager.MODE_ALLOWED) return emptySet()
+            if (!UsageAccess.allowed(ctx)) return emptySet()
             val services = mutableSetOf<Pair<String, String?>>()
             runCatching {
                 val now = System.currentTimeMillis()
