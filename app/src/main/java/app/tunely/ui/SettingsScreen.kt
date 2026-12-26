@@ -7,7 +7,6 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -31,17 +30,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tunely.BuildConfig
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.rotate
 import app.tunely.vpn.VpnBridge
 import kotlinx.coroutines.launch
 import app.tunely.data.DnsRoute
@@ -67,7 +62,7 @@ sudo systemctl restart ssh
 sudo ufw allow 8080/tcp   # if the port must be public"""
 
 @Composable
-fun SettingsScreen(onDns: () -> Unit, onAds: () -> Unit, onLogs: () -> Unit, onKeyhan: () -> Unit) {
+fun SettingsScreen(onKeyhan: () -> Unit) {
     val ctx = LocalContext.current
     val theme by Store.theme.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
@@ -110,14 +105,6 @@ fun SettingsScreen(onDns: () -> Unit, onAds: () -> Unit, onLogs: () -> Unit, onK
             verticalArrangement = Arrangement.spacedBy(Ds.gapL),
         ) {
             val dns by Store.vault.collectAsState()
-            Rows(
-                listOf<@Composable () -> Unit>(
-                    { LinkRow(TnIcons.Globe, "DNS server", dnsSummary(dns.dns), onDns) },
-                    { LinkRow(TnIcons.Shield, "Ad blocker", adsSummary(dns), onAds) },
-                    { LinkRow(TnIcons.Logs, "Logs", "What each connection did, and why it failed", onLogs) },
-                ),
-            )
-
             SectionCard("Network") {
                 SwitchRow(
                     "Use IPv6",
@@ -245,7 +232,8 @@ private fun LocalNetworkSection(vault: Vault) {
     }
 }
 
-private fun dnsSummary(d: DnsSettings): String {
+/** For the rows that lead to the DNS page. */
+internal fun dnsSummary(d: DnsSettings): String {
     val way = when (d.route) {
         DnsRoute.REMOTE -> return "Names are resolved at the far end of the chain"
         DnsRoute.TUNNEL -> "through the whole chain"
@@ -293,17 +281,6 @@ private fun UpdateSection() {
             )
         }
     }
-}
-
-/** Leads to another page. */
-@Composable
-private fun LinkRow(icon: ImageVector, title: String, text: String, onClick: () -> Unit) {
-    ListRow(
-        title, text,
-        Modifier.clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
-        leading = { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
-        trailing = { Icon(TnIcons.ChevronDown, null, modifier = Modifier.size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-    )
 }
 
 @Composable

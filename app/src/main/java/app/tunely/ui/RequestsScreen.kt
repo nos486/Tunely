@@ -84,9 +84,18 @@ private fun look(app: String?): Seen {
 
 private enum class Part(val title: String) { APPS("Apps"), PLACES("Places"), LIST("Requests"), BLOCKED("Blocked") }
 
-/** Where [app] connects to, or with null every app that is looked at, as it happens; and what of it is blocked. */
+/** The page about one app: where it connects to, as it happens, and what of it is blocked. With null, about every app that is looked at. */
 @Composable
-fun RequestsScreen(app: String?, onBack: () -> Unit, onApp: (String) -> Unit, onPick: () -> Unit) {
+fun RequestsScreen(app: String?, onBack: () -> Unit, onApp: (String) -> Unit, onPick: () -> Unit) = Scaffold(
+    containerColor = MaterialTheme.colorScheme.background,
+    topBar = { BackTopBar(if (app == null) "Live" else appName(app), onBack) },
+) { pad ->
+    RequestsList(app, onApp, onPick, padding = PaddingValues(start = Ds.screen, end = Ds.screen, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 24.dp))
+}
+
+/** What that page shows, without its bar: also a part of the Firewall tab, for all apps. */
+@Composable
+fun RequestsList(app: String?, onApp: (String) -> Unit, onPick: () -> Unit, modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(start = Ds.screen, end = Ds.screen, top = 4.dp, bottom = 24.dp)) {
     val vault by Store.vault.collectAsState()
     // Read each second while this page is open. Nobody has to tell it of every single connection.
     val seen by produceState<Seen?>(null, app) {
@@ -101,70 +110,59 @@ fun RequestsScreen(app: String?, onBack: () -> Unit, onApp: (String) -> Unit, on
     var query by rememberSaveable { mutableStateOf("") }
     /** What was tapped: one request, or the last one to a place. */
     var opened by remember { mutableStateOf<Pair<Request, List<String>>?>(null) }
-    val title = if (app == null) "Requests" else appName(app)
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            BackTopBar(title, onBack) { if (app == null && seen?.week?.all != 0L) IconAction(TnIcons.Trash, "Clear requests", { Requests.clear() }) }
-        },
-    ) { pad ->
-        LazyColumn(
-            Modifier.imePadding(),
-            contentPadding = PaddingValues(start = Ds.screen, end = Ds.screen, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 24.dp),
-        ) {
-            if (!AppRouter.supported) {
-                item { Note("Seeing the requests of apps needs Android 10 or newer.") }
-                return@LazyColumn
+    LazyColumn(modifier.imePadding(), contentPadding = padding) {
+        if (!AppRouter.supported) {
+            item { Note("Seeing the requests of apps needs Android 10 or newer.") }
+            return@LazyColumn
+        }
+        item(key = "watch") {
+            Column(verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
+                if (app == null) WatchAll(vault, onPick) else WatchOne(app, vault)
+                if (vault.looks) FirewallHint(vault)
             }
-            item(key = "watch") {
-                Column(verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
-                    if (app == null) WatchAll(vault, onPick) else WatchOne(app, vault)
-                    if (vault.looks) FirewallHint(vault)
-                }
-            }
-            item(key = "numbers") { Numbers(seen, Modifier.padding(top = Ds.gapXl)) }
-            if (app == null || vault.records(app)) item(key = "dump") { DumpPanel(app, seen, Modifier.padding(top = Ds.gapXl)) }
-            item(key = "parts") { Segmented(parts.map { it.title }, part, { part = it }, Modifier.padding(top = Ds.gapXl)) }
+        }
+        item(key = "numbers") { Numbers(seen, Modifier.padding(top = Ds.gapXl)) }
+        if (app == null || vault.records(app)) item(key = "dump") { DumpPanel(app, seen, Modifier.padding(top = Ds.gapXl)) }
+        item(key = "parts") { Segmented(parts.map { it.title }, part, { part = it }, Modifier.padding(top = Ds.gapXl)) }
 
-            val now = seen ?: return@LazyColumn
-            fun fits(r: Request) = (!onlyBlocked || r.blocked) && (query.isBlank() || listOfNotNull(r.name, r.ip, r.says).any { it.contains(query.trim(), ignoreCase = true) })
-            when (parts[part.coerceAtMost(parts.lastIndex)]) {
-                Part.APPS -> {
-                    val apps = now.list.groupBy { it.app }.toList()
-                    if (apps.isEmpty()) nothing(vault, app)
-                    rows(apps, { it.first }) { (a, all), shape -> AppRequests(a, all, shape) { onApp(a) } }
+        val now = seen ?: return@LazyColumn
+        fun fits(r: Request) = (!onlyBlocked || r.blocked) && (query.isBlank() || listOfNotNull(r.name, r.ip, r.says).any { it.contains(query.trim(), ignoreCase = true) })
+        when (parts[part.coerceAtMost(parts.lastIndex)]) {
+            Part.APPS -> {
+                val apps = now.list.groupBy { it.app }.toList()
+                if (apps.isEmpty()) nothing(vault, app)
+                rows(apps, { it.first }) { (a, all), shape -> AppRequests(a, all, shape) { onApp(a) } }
+            }
+            Part.PLACES -> {
+                item(key = "search") { Box(Modifier.padding(top = Ds.gapM)) { SearchField(query, "Search sites and addresses") { query = it } } }
+                val places = now.places.filter { d -> query.isBlank() || (d.ips + d.host).any { it.contains(query.trim(), ignoreCase = true) } }
+                if (places.isEmpty()) nothing(vault, app)
+                rows(places, { "${it.host} ${it.port}" }) { d, shape ->
+                    Place(d, shape) { now.list.firstOrNull { it.host == d.host && it.port == d.port }?.let { opened = it to d.ips } }
                 }
-                Part.PLACES -> {
-                    item(key = "search") { Box(Modifier.padding(top = Ds.gapM)) { SearchField(query, "Search sites and addresses") { query = it } } }
-                    val places = now.places.filter { d -> query.isBlank() || (d.ips + d.host).any { it.contains(query.trim(), ignoreCase = true) } }
-                    if (places.isEmpty()) nothing(vault, app)
-                    rows(places, { "${it.host} ${it.port}" }) { d, shape ->
-                        Place(d, shape) { now.list.firstOrNull { it.host == d.host && it.port == d.port }?.let { opened = it to d.ips } }
-                    }
-                }
-                Part.LIST -> {
-                    item(key = "search") {
-                        Column(Modifier.padding(top = Ds.gapM), verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
-                            SearchField(query, "Search sites and addresses") { query = it }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Pill("All", !onlyBlocked) { onlyBlocked = false }
-                                Pill("Only blocked", onlyBlocked) { onlyBlocked = true }
-                            }
+            }
+            Part.LIST -> {
+                item(key = "search") {
+                    Column(Modifier.padding(top = Ds.gapM), verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
+                        SearchField(query, "Search sites and addresses") { query = it }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Pill("All", !onlyBlocked) { onlyBlocked = false }
+                            Pill("Only blocked", onlyBlocked) { onlyBlocked = true }
                         }
                     }
-                    val list = now.list.filter(::fits)
-                    if (list.isEmpty()) nothing(vault, app)
-                    rows(list, { it.id }) { r, shape -> OneRequest(r, app == null, shape) { opened = r to listOfNotNull(r.ip) } }
-                    if (now.list.size >= Requests.KEEP) item(key = "more") { Muted("Only the last ${Requests.KEEP} are kept.", Modifier.padding(start = 4.dp, top = 10.dp)) }
                 }
-                Part.BLOCKED -> item(key = "denied") { Denied(app, vault) }
+                val list = now.list.filter(::fits)
+                if (list.isEmpty()) nothing(vault, app)
+                rows(list, { it.id }) { r, shape -> OneRequest(r, app == null, shape) { opened = r to listOfNotNull(r.ip) } }
+                if (now.list.size >= Requests.KEEP) item(key = "more") { Muted("Only the last ${Requests.KEEP} are kept.", Modifier.padding(start = 4.dp, top = 10.dp)) }
             }
-            item(key = "hint") {
-                Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Muted("Most apps encrypt what they send, so you see where it goes, when and how much, but not what it says. Only plain HTTP can be read.")
-                    Muted("The list is kept in memory only and is gone when Tunely ends. Only the number of requests on each day is saved.")
-                }
+            Part.BLOCKED -> item(key = "denied") { Denied(app, vault) }
+        }
+        item(key = "hint") {
+            Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Muted("Most apps encrypt what they send, so you see where it goes, when and how much, but not what it says. Only plain HTTP can be read.")
+                Muted("The list is kept in memory only and is gone when Tunely ends. Only the number of requests on each day is saved.")
             }
         }
     }
