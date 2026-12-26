@@ -38,7 +38,7 @@ class TunelyVpnService : VpnService() {
     private sealed interface Carry {
         /** The connection whose proxy is on [port]. */
         data class Tunnel(val port: Int) : Carry
-        /** Tunely itself, without a connection: each app over the network it may use. */
+        /** Tunely itself, without a connection for all: each app over the network it may use, or through a connection that runs only for it. */
         data object Direct : Carry
         /** Without a connection, only the names that apps look up come here ([Shape.names]), and Tunely answers. */
         data object Names : Carry
@@ -237,8 +237,8 @@ class TunelyVpnService : VpnService() {
         // Lets apps that pick the Wi-Fi network themselves use it, which Cast and Quick Share do to
         // reach a device nearby. Android refuses that inside a VPN by default. Apps that don't
         // ask for a network, which is nearly all traffic, still go into the VPN.
-        // While only some apps have internet, nobody may go around.
-        val bypass = vault.bypassLan && !routes.othersBlocked
+        // While only some apps have internet, or some may only use the VPN, nobody may go around.
+        val bypass = vault.bypassLan && !routes.othersBlocked && routes.vpnOnly.isEmpty()
         // Those that the user looks at are in it whichever way they go: AppRouter sends the direct ones on directly.
         val looked = if (AppRouter.supported) vault.looked else emptySet()
         if (routes.onlyListed && AppRouter.supported) {
@@ -277,7 +277,8 @@ class TunelyVpnService : VpnService() {
         if (!AppRouter.supported) return false
         val all = whole
         // The user's own DNS servers are asked by Tunely. Otherwise an app's names are looked up where its connections go out.
-        val ownDns = Store.vault.value.dns.alone
+        // So it has to be with apps that may only use the VPN: Android may ask for them, and then nobody can tell whose question it is.
+        val ownDns = Store.vault.value.let { it.dns.alone && it.appRoutes.vpnOnly.isEmpty() }
         return startEngine(mapDns = !ownDns) {
             DnsFront(0, dnsHere = ownDns, route = byApp { router, client -> router.guardedRoute(client, all) }).start().also { front = it }.port
         }

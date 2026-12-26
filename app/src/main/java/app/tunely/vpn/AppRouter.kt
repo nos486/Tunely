@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.os.Build
 import androidx.annotation.RequiresApi
 import app.tunely.data.AppRoutes
+import app.tunely.data.ChainEntry
 import app.tunely.data.LogBus
 import app.tunely.data.NetPin
 import app.tunely.data.SiteRules
@@ -44,8 +45,9 @@ data class AppFlow(val protocol: Int, val app: InetSocketAddress, val target: In
  * is refused; it never falls back to another one. So is all traffic of a blocked app. While all other
  * apps are blocked, an app that can't be told is too, and only Android itself goes on as usual.
  *
- * An app may also be kept to Wi-Fi or mobile data ([AppRoutes.pinned]), whichever way it goes. One whose
- * requests the user looks at ([Vault.looked]) is named, for [Requests], and goes its usual way.
+ * An app may also be kept to Wi-Fi or mobile data ([AppRoutes.pinned]), whichever way it goes. One that may only
+ * use the VPN ([AppRoutes.vpnOnly]) goes through its connection without a VPN for the others too, and no rule sends it direct.
+ * One whose requests the user looks at ([Vault.looked]) is named, for [Requests], and goes its usual way.
  */
 class AppRouter(ctx: Context) {
     private val app = ctx.applicationContext
@@ -81,7 +83,7 @@ class AppRouter(ctx: Context) {
             },
         )
         if (net != NetPin.ANY) return pinned(pkg, target, net, default)
-        if (target != null && target != AppRoutes.DIRECT) return DnsFront.Route(portFor(pkg, target, default))
+        if (target != null && target != AppRoutes.DIRECT) return DnsFront.Route(portFor(pkg, target, default), only = pkg in Store.vault.value.appRoutes.vpnOnly)
         // Only here to be looked at. What nothing was chosen for goes the way of all others, which the rules may change.
         val vault = Store.vault.value
         return when (vault.wayOfApp(pkg)) {
@@ -93,7 +95,7 @@ class AppRouter(ctx: Context) {
 
     /**
      * The way of a connection while no connection has the VPN: over the one network its app may use, or
-     * nowhere. Android itself, which looks up names for the apps, goes on as usual. [all]: every app is in
+     * nowhere. One that may only use the VPN goes through the connection that runs for it. Android itself, which looks up names for the apps, goes on as usual. [all]: every app is in
      * the VPN, and not only those that the firewall is about ([AppRoutes.wall]), so the others go on as usual too.
      */
     @RequiresApi(29)
@@ -106,9 +108,23 @@ class AppRouter(ctx: Context) {
         val (pkg, target) = uids().targets[uid] ?: return other.copy(pkg = nameOf(uid))
         if (target == AppRoutes.BLOCK || target == null && othersBlocked) return DnsFront.Route(DnsFront.BLOCKED, pkg = pkg)
         val vault = Store.vault.value
+        if (pkg in vault.appRoutes.vpnOnly) return alone(pkg, target).copy(pkg = pkg)
         val net = vault.appRoutes.kept[pkg] ?: return (if (all && target != null || pkg in vault.looked) usual else other).copy(pkg = pkg)
         if (logged.add("$pkg>$net")) LogBus.i(null, "$pkg goes direct, over ${PinnedNetworks.label(net)} only")
         return DnsFront.Route(0, net, AppRoutes.DIRECT, pkg)
+    }
+
+    /** The way of an app that may only use the VPN, while there is none for the others. */
+    private fun alone(pkg: String, target: String?): DnsFront.Route {
+        val vault = Store.vault.value
+        val net = vault.appRoutes.pinned[pkg] ?: NetPin.ANY
+        val id = target?.takeIf { it != SiteRules.VPN } ?: vault.plan.lastOrNull()?.id
+        val port = id?.let { OnNet.portOf(it, net) } ?: 0
+        if (logged.add("$pkg>$id>$net>${port > 0}")) {
+            if (port > 0) LogBus.i(Store.profile(id), "$pkg goes through this connection: it may only use the VPN")
+            else LogBus.w(Store.profile(id), "$pkg has no internet: it may only use the VPN, and its connection is not running")
+        }
+        return DnsFront.Route(port, net, target ?: SiteRules.VPN, only = true)
     }
 
     private fun portFor(pkg: String, target: String, default: Int): Int {
@@ -144,7 +160,7 @@ class AppRouter(ctx: Context) {
             if (port > 0) LogBus.i(Store.profile(id), "$pkg goes through this connection, over ${PinnedNetworks.label(net)} only")
             else LogBus.w(Store.profile(id), "$pkg has no internet: it may only use ${PinnedNetworks.label(net)}, and this connection doesn't run over that now")
         }
-        return DnsFront.Route(port, net, target)
+        return DnsFront.Route(port, net, target, only = pkg in vault.appRoutes.vpnOnly)
     }
 
     private val othersBlocked: Boolean get() = Store.vault.value.appRoutes.othersBlocked
@@ -176,5 +192,11 @@ class AppRouter(ctx: Context) {
 
         /** Connections that have to run next to the chain because apps or rules were given to them. */
         fun extras(v: Vault): List<String> = v.appConnections(apps = supported)
+
+        /** Those that run without a VPN for all, in the place of the chain, for apps that may use nothing else. */
+        fun alone(v: Vault): List<ChainEntry> = if (supported) v.alone else emptyList()
+
+        /** All that run without being in the chain. */
+        fun beside(v: Vault): List<String> = extras(v) + alone(v).map { it.id }
     }
 }

@@ -108,7 +108,7 @@ fun WireGuardEditorScreen(id: String?, onBack: () -> Unit, onDeleted: () -> Unit
         if (final == null) return
         if (ownDns) dnsDraft.problem()?.let { error = "DNS: $it"; return }
         applyDns(Store.effectiveDns()) { Store.upsert(final.copy(dns = if (ownDns) dnsDraft.value() else null)) }
-        if (final.active || final.id in AppRouter.extras(Store.vault.value)) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
+        if (final.active || final.id in AppRouter.beside(Store.vault.value)) TunnelService.send(ctx, TunnelService.ACTION_START, final.id)
         onBack()
     }
 

@@ -86,7 +86,7 @@ fun ConnectionsScreen(
     val profiles = vault.profiles.filterNot { it.isKeyhan }
     val keyhan = vault.shownProfiles.firstOrNull { it.isKeyhan }
     val shown = profiles.filter { p -> query.isBlank() || listOf(p.displayName, p.address, p.kindLabel()).any { it.contains(query.trim(), ignoreCase = true) } }
-    val beside = AppRouter.extras(vault)
+    val beside = AppRouter.beside(vault)
     val running = vault.chain.size + beside.size
 
     Scaffold(
