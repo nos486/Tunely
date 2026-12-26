@@ -52,31 +52,33 @@ fun rememberVpnConsent(): () -> Unit {
 }
 
 /**
- * Starts the last session again: the chain as it was last built (for example SSH as proxy, then
- * V2Ray as VPN through it), asking for VPN permission first if the chain ends in a VPN.
+ * Runs a chain of connections, in the place of the one that runs: each through the one before it. Asks
+ * for VPN permission first if it ends in a VPN; if the answer is no, nothing changes.
  */
 @Composable
-fun rememberResume(): (List<ChainEntry>) -> Unit {
+fun rememberRun(): (List<ChainEntry>) -> Unit {
     val ctx = LocalContext.current
     var pending by remember { mutableStateOf<List<ChainEntry>?>(null) }
+    fun start(entries: List<ChainEntry>) {
+        val ok = Store.vault.value.runnable(entries)
+        if (ok.isEmpty()) return
+        Store.setPlan(ok)
+        Store.setChain(ok)
+        TunnelService.send(ctx, TunnelService.ACTION_RESTART)
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val entries = pending ?: return@rememberLauncherForActivityResult
         pending = null
-        if (r.resultCode == Activity.RESULT_OK) {
-            Store.setChain(entries)
-            TunnelService.send(ctx, TunnelService.ACTION_START_ACTIVE)
-        } else {
-            LogBus.w(null, "VPN permission not given, so the last session was not started")
-        }
+        if (r.resultCode == Activity.RESULT_OK) start(entries)
+        else LogBus.w(null, "VPN permission not given, so nothing was started")
     }
     return { entries ->
-        val ask = if (entries.any { it.vpn }) runCatching { VpnService.prepare(ctx) }.getOrNull() else null
+        val ask = if (entries.lastOrNull()?.vpn == true) runCatching { VpnService.prepare(ctx) }.getOrNull() else null
         if (ask != null) {
             pending = entries
             launcher.launch(ask)
         } else {
-            Store.setChain(entries)
-            TunnelService.send(ctx, TunnelService.ACTION_START_ACTIVE)
+            start(entries)
         }
     }
 }

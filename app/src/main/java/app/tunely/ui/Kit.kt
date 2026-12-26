@@ -4,7 +4,9 @@ package app.tunely.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,7 +47,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -56,12 +66,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /*
- * Tunely's design system.
+ * Tunely's design system, the same look as the Mac app's (mac/app/…/ui/Look.kt).
  *
  * Rules, in short:
- *  - No borders. A surface is told apart by a translucent fill of the accent color, never a stroke.
- *  - Tight: 6–12 dp gaps, 10–12 dp corners, 32–36 dp controls.
- *  - Light type: Normal for text, Medium for names and labels. Nothing bold.
+ *  - Cards of the surface color with a hairline edge, on a darker or greyer page. What is on or
+ *    chosen gets a tint and an edge of the accent.
+ *  - Rows that belong together are in one card, with hairlines between them.
+ *  - Small type: Normal for text, Medium for names and labels, SemiBold for titles.
  *  - Status is color plus a dot or a tag, not symbols.
  * Screens build from the pieces in this file instead of Material's Card, Outlined* and Segmented*.
  */
@@ -70,57 +81,100 @@ import androidx.compose.ui.unit.sp
 object Ds {
     val gapXs = 2.dp
     val gapS = 4.dp
-    val gapM = 6.dp
-    val gapL = 8.dp
+    val gapM = 8.dp
+    val gapL = 10.dp
     val gapXl = 12.dp
-    val screen = 12.dp
+    val screen = 16.dp
 
     val radiusS = 6.dp
     val radiusM = 10.dp
-    val radiusL = 12.dp
+    val radiusL = 14.dp
 
-    val control = 36.dp
-    val controlSmall = 30.dp
-    val topBar = 52.dp
+    val control = 38.dp
+    val controlSmall = 32.dp
+    val topBar = 56.dp
 
-    val textTitle = 15.sp
-    val textName = 13.5.sp
-    val textBody = 13.sp
-    val textMeta = 11.5.sp
-    val textTag = 10.5.sp
-    val textMono = 11.sp
+    val textPage = 21.sp
+    val textTitle = 16.sp
+    val textName = 14.sp
+    val textBody = 13.5.sp
+    val textMeta = 12.sp
+    val textTag = 11.sp
+    val textMono = 11.5.sp
 }
 
-/** Translucent fills used in place of borders. Each one reads on both themes. */
+/** Edges of cards, and lines between rows. */
+val hairline: Color @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = if (StatusColors.dark) 0.07f else 0.09f)
+
+/** Translucent fills. Each one reads on both themes. */
 object Fill {
-    /** A card or section: a faint wash of the accent. */
-    val panel: Color @Composable get() = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+    /** What a card has on top of the surface: nothing. */
+    val panel: Color @Composable get() = Color.Transparent
     /** Something that is on, selected or running. */
-    val active: Color @Composable get() = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    val active: Color @Composable get() = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
     /** Inputs, tracks and chips inside a panel. */
     val inset: Color @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val good: Color get() = StatusColors.Good.copy(alpha = 0.13f)
-    val warn: Color get() = StatusColors.Warn.copy(alpha = 0.14f)
-    val bad: Color get() = StatusColors.Bad.copy(alpha = 0.12f)
+    val warn: Color get() = StatusColors.Warn.copy(alpha = 0.13f)
+    val bad: Color get() = StatusColors.Bad.copy(alpha = 0.13f)
 }
 
-/** A borderless card. Clickable when [onClick] is set. */
+/** A card. [Fill.active] marks it as on, with an edge of the accent. Clickable when [onClick] is set. */
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
     color: Color = Fill.panel,
     onClick: (() -> Unit)? = null,
-    padding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    padding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     spacing: Dp = Ds.gapL,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(Ds.radiusL)
     val base = modifier.fillMaxWidth()
+    val cs = MaterialTheme.colorScheme
+    val on = color == Fill.active
+    val fill = (if (on) cs.primary.copy(alpha = 0.07f) else color).compositeOver(cs.surface)
+    val edge = BorderStroke(1.dp, if (on) cs.primary.copy(alpha = 0.35f) else hairline)
     val inner: @Composable () -> Unit = {
         Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
     }
-    if (onClick != null) Surface(onClick = onClick, modifier = base, shape = shape, color = color, content = inner)
-    else Surface(modifier = base, shape = shape, color = color, content = inner)
+    if (onClick != null) Surface(onClick = onClick, modifier = base, shape = shape, color = fill, contentColor = cs.onSurface, border = edge, content = inner)
+    else Surface(modifier = base, shape = shape, color = fill, contentColor = cs.onSurface, border = edge, content = inner)
+}
+
+@Composable
+fun Line(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).background(hairline))
+
+/** Rows in one card, with lines between them. */
+@Composable
+fun Rows(rows: List<@Composable () -> Unit>, modifier: Modifier = Modifier) {
+    Panel(modifier, padding = PaddingValues(0.dp), spacing = 0.dp) {
+        rows.forEachIndexed { i, row ->
+            if (i > 0) Line()
+            row()
+        }
+    }
+}
+
+/**
+ * One of many rows of a lazy list that look like one card: the first and the last have its round
+ * corners, and each draws its part of the edge.
+ */
+@Composable
+fun Modifier.groupRow(first: Boolean, last: Boolean): Modifier {
+    val r = Ds.radiusL
+    val shape = RoundedCornerShape(if (first) r else 0.dp, if (first) r else 0.dp, if (last) r else 0.dp, if (last) r else 0.dp)
+    val line = hairline
+    return fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).drawWithContent {
+        drawContent()
+        val w = 1.dp.toPx()
+        val round = r.toPx()
+        // The whole card's edge, of which only this row's part can be seen.
+        val top = if (first) 0f else -2 * round
+        val bottom = if (last) size.height else size.height + 2 * round
+        drawRoundRect(line, Offset(w / 2, top + w / 2), Size(size.width - w, bottom - top - w), CornerRadius(round - w / 2), Stroke(w))
+        if (!first) drawRect(line, Offset(0f, 0f), Size(size.width, w))
+    }
 }
 
 /** Small caption over a group: sentence case, muted. */
@@ -297,7 +351,8 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
     ) {
         options.forEachIndexed { i, label ->
             val on = i == selected
-            val bg by animateColorAsState(if (on) MaterialTheme.colorScheme.surface else Color.Transparent, label = "seg")
+            val lifted = if (StatusColors.dark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f) else Color.White
+            val bg by animateColorAsState(if (on) lifted else Color.Transparent, label = "seg")
             Box(
                 Modifier
                     .weight(1f)
@@ -310,7 +365,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     label,
                     fontSize = 12.5.sp,
                     fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -320,11 +375,12 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
 /** A small on/off switch with no outline. */
 @Composable
 fun Toggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val track by animateColorAsState(if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), label = "track")
-    val knob by animateDpAsState(if (checked) 16.dp else 2.dp, label = "knob")
+    val on = if (StatusColors.dark) Color(0xFF0E8CA8) else MaterialTheme.colorScheme.secondary
+    val track by animateColorAsState(if (checked) on else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), label = "track")
+    val knob by animateDpAsState(if (checked) 18.dp else 2.dp, label = "knob")
     Box(
         modifier
-            .size(width = 34.dp, height = 20.dp)
+            .size(width = 40.dp, height = 24.dp)
             .background(track, CircleShape)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
         contentAlignment = Alignment.CenterStart,
@@ -332,8 +388,8 @@ fun Toggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modif
         Box(
             Modifier
                 .offset(x = knob)
-                .size(16.dp)
-                .background(if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+                .size(20.dp)
+                .background(Color.White, CircleShape),
         )
     }
 }
@@ -344,7 +400,8 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         text,
         modifier = Modifier
-            .background(if (selected) Fill.active else Fill.inset, CircleShape)
+            .clip(CircleShape)
+            .background(if (selected) Fill.active else Fill.inset)
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         fontSize = 12.sp,
@@ -355,7 +412,7 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * The top bar for every screen. Compact: 52 dp, a quiet title, icons on the right.
+ * The top bar for every screen that lies over a tab: a quiet title, icons on the right.
  * [onBack] adds a back arrow; [onClose] a cross instead.
  */
 @Composable
@@ -385,7 +442,7 @@ fun DsTopBar(
             title,
             modifier = Modifier.weight(1f).padding(start = 6.dp),
             fontSize = Ds.textTitle,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -396,6 +453,59 @@ fun DsTopBar(
                 modifier = Modifier.padding(end = 4.dp),
                 content = actions,
             )
+        }
+    }
+}
+
+/** The top of a tab: its name in large, a line about it, and what can be done there. */
+@Composable
+fun TabTopBar(title: String, subtitle: String = "", actions: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .heightIn(min = 64.dp)
+            .padding(start = Ds.screen + 2.dp, end = Ds.screen - 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Ds.gapS),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = Ds.textPage, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) Muted(subtitle, lines = 1)
+        }
+        actions()
+    }
+}
+
+/** A quiet line of text. */
+@Composable
+fun Muted(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, lines: Int = Int.MAX_VALUE) =
+    Text(text, modifier, fontSize = Ds.textMeta, lineHeight = 16.5.sp, color = color, maxLines = lines, overflow = TextOverflow.Ellipsis)
+
+/** One of several things to choose from, with a line about each. */
+@Composable
+fun Option(title: String, text: String, on: Boolean, icon: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(Ds.radiusM)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (on) cs.primary.copy(alpha = 0.09f) else Fill.inset)
+            .border(1.dp, if (on) cs.primary.copy(alpha = 0.4f) else Color.Transparent, shape)
+            .selectable(on, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        icon?.invoke()
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = Ds.textName, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (text.isNotEmpty()) Muted(text, lines = 2)
+        }
+        trailing?.invoke()
+        Box(Modifier.size(18.dp).border(1.5.dp, if (on) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) {
+            if (on) Box(Modifier.size(9.dp).background(cs.primary, CircleShape))
         }
     }
 }

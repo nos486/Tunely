@@ -283,6 +283,38 @@ data class Vault(
     /** [key]'s traffic goes to [target] from now on; null removes the rule. */
     fun withRule(key: String, target: String?): Vault = copy(siteRules = if (target == null) rules - key else rules + (key to target))
 
+    /**
+     * What "Connect" starts: the chain as it runs or last ran, or before there was one, the first
+     * connection as the VPN.
+     */
+    val plan: List<ChainEntry>
+        get() = chain.ifEmpty { lastChain }.ifEmpty { listOfNotNull(shownProfiles.firstOrNull { !it.isKeyhan }?.let { ChainEntry(it.id, vpn = true) }) }
+
+    /** [plan] with [id] at its end, in the place and the mode of the one that is there now. */
+    fun planWith(id: String): List<ChainEntry> =
+        plan.dropLast(1).filter { it.id != id }.map { it.copy(vpn = false) } + ChainEntry(id, vpn = plan.lastOrNull()?.vpn ?: true)
+
+    /** [entries] without what can't run: what is not there any more, comes twice, or comes after a VPN. */
+    fun runnable(entries: List<ChainEntry>): List<ChainEntry> {
+        val shown = shownProfiles.mapTo(HashSet()) { it.id }
+        val known = entries.filter { it.id in shown }.distinctBy { it.id }
+        return known.mapIndexed { i, e -> if (i < known.lastIndex) e.copy(vpn = false) else e }
+    }
+
+    /**
+     * Where the traffic of [app] goes while the VPN is on: a connection's id, [AppRoutes.DIRECT],
+     * [AppRoutes.BLOCK], or [SiteRules.VPN] for the VPN's own connection. Rules can send single sites elsewhere.
+     */
+    fun wayOfApp(app: String): String {
+        val own = appRoutes.apps[app]
+        return when {
+            app in AppRoutes.ALWAYS_OUTSIDE -> AppRoutes.DIRECT
+            own != null -> own
+            appRoutes.onlyListed || restDirect || (bypassLan && app in LocalWifiApps.packages) -> AppRoutes.DIRECT
+            else -> SiteRules.VPN
+        }
+    }
+
     /** Every connection that the user started, each after the one it goes through. */
     val running: List<String> get() = chain.map { it.id } + proxies.map { it.id }
 
@@ -389,7 +421,7 @@ data class Vault(
 @Serializable
 data class AppRoutes(
     /**
-     * Package name, or on a Mac the app's path → the id of its connection, or [DIRECT]. Apps not listed use
+     * Package name, or on a Mac the app's path → the id of its connection, [DIRECT] or [BLOCK]. Apps not listed use
      * the VPN's connection. On a Mac, [SiteRules.VPN] does that too when all without a rule goes direct.
      */
     val apps: Map<String, String> = emptyMap(),
@@ -397,12 +429,15 @@ data class AppRoutes(
     val othersDirect: Boolean = false,
 ) {
     /** The connections chosen for at least one app. */
-    val connections: List<String> get() = apps.values.filter { it != DIRECT && it != SiteRules.VPN }.distinct()
+    val connections: List<String> get() = apps.values.filter { it != DIRECT && it != BLOCK && it != SiteRules.VPN }.distinct()
+
+    /** Some app goes another way than the VPN's own, so inside the VPN each one has to be told apart. */
+    val splits: Boolean get() = connections.isNotEmpty() || BLOCK in apps.values
 
     /** True when only apps with a connection use the VPN. With none, that would leave nothing in it. */
     val onlyListed: Boolean get() = othersDirect && connections.isNotEmpty()
 
-    /** The apps let into the VPN when it is [onlyListed]. */
+    /** The apps let into the VPN when it is [onlyListed]. Those without internet too: it is refused there. */
     val inside: Set<String> get() = apps.filterValues { it != DIRECT }.keys - ALWAYS_OUTSIDE
 
     /**
@@ -422,6 +457,9 @@ data class AppRoutes(
     companion object {
         /** In [apps]: stays out of the VPN and uses the phone's own internet. */
         const val DIRECT = "direct"
+
+        /** In [apps]: has no internet while the VPN is on. Only on Android. */
+        const val BLOCK = "block"
 
         const val ANDROID_AUTO = "com.google.android.projection.gearhead"
 

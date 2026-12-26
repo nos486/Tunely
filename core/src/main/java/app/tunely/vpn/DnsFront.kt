@@ -63,7 +63,7 @@ class DnsFront(
      * name stands for, a rule's target. All other traffic comes without a name.
      */
     private val appTarget: ((name: String) -> String?)? = null,
-    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it. */
+    /** Picks the proxy for the client on a given port when apps have connections of their own; 0 refuses it, unless a rule sends it elsewhere, and [BLOCKED] always. */
     private val route: ((clientPort: Int) -> Int)? = null,
 ) {
     /** 127.0.0.1: hev and the proxies behind us use IPv4 loopback. */
@@ -87,6 +87,8 @@ class DnsFront(
         private const val MAX_DATAGRAM = 16 * 1024
         /** An association that only carried DNS ends this long after its last question. */
         private const val DNS_IDLE_MS = 60_000
+        /** From [route]: the app has no internet, whatever the rules say. */
+        const val BLOCKED = -1
         /** Who connects to this port of the stand-in DNS server gets [CHECK_ANSWER] from here: so the way to here works. */
         const val CHECK_PORT = 9
         val CHECK_ANSWER = "Tunely".toByteArray()
@@ -252,6 +254,7 @@ class DnsFront(
             val app = if (named) appTarget?.invoke(readName(input, out)) else null
             val req = readRequest(input) ?: return client.close()
             val up = if (app != null && app != AppRoutes.DIRECT) portOf(app, upstreamPort) else route?.invoke(client.port) ?: upstreamPort
+            if (up == BLOCKED) return refuse(client, out)
             val keyhan = keyhanAt(up)
             when {
                 req.cmd == 1 && req.port == CHECK_PORT && req.host == VpnConfig.DNS_V4 -> {

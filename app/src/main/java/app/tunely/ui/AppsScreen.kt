@@ -35,124 +35,211 @@ import androidx.compose.ui.unit.dp
 import app.tunely.data.AppRoutes
 import app.tunely.data.Store
 import app.tunely.vpn.AppRouter
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import app.tunely.data.SiteRules
+import app.tunely.data.Usage
+import app.tunely.data.UsageHistory
+import app.tunely.data.Used
+import app.tunely.ssh.formatBytes
+import app.tunely.vpn.AppMeter
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val DIRECT_TITLE = "Direct, without VPN"
+private const val BLOCK_TITLE = "Blocked apps"
+private const val MAX_BEFORE = 30
 
-/** Every connection with the apps that use it, the apps that skip the VPN, and what the rest do. */
+private const val DAYS_LIVE = 0
+
+/** The choices at the top; the first is "now". */
+private val SPANS = listOf("Live" to DAYS_LIVE, "Today" to 1, "7 days" to 7, "30 days" to 30)
+
+/** What every app uses, now and before, and which way it goes. A tap on one opens what can be chosen for it. */
 @Composable
-fun AppsScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
+fun AppsScreen(list: LazyListState = rememberLazyListState(), onApp: (String) -> Unit) {
+    val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
-    val routes = vault.appRoutes
-    // Connections that already have apps come first. Fixed while the screen is open, so rows don't jump.
-    val order = remember { routes.connections.toSet() }
-    val profiles = vault.shownProfiles.sortedBy { it.id !in order }
+    val history by Usage.history.collectAsState()
+    val speeds by Usage.speeds.collectAsState()
+    val counting by Usage.counting.collectAsState()
+    var span by rememberSaveable { mutableIntStateOf(0) }
+    /** A day in the bars, counted back from today. */
+    var day by remember(span) { mutableStateOf<Int?>(null) }
+    /** Only the apps that go this way (see [Vault.wayOfApp]). */
+    var way by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var clearing by remember { mutableStateOf(false) }
+    val installed by produceState<List<AppInfo>?>(null) { value = withContext(Dispatchers.IO) { InstalledApps.list(ctx) } }
+    val labels = remember(installed) { installed.orEmpty().associate { it.pkg to it.label } }
+
+    // Only while this is on the screen, so it costs nothing the rest of the time.
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { Usage.watch() } }
+
+    val today = LocalDate.now().toEpochDay()
+    val now = rememberNow()
+    val days = SPANS[span].second
+    val live = days == DAYS_LIVE
+    val top = vault.plan.lastOrNull()?.id
+    fun wayOf(app: String) = vault.wayOfApp(app).let { if (it == top) SiteRules.VPN else it }
+    val ways = listOf(SiteRules.VPN, AppRoutes.DIRECT) + (if (AppRoutes.BLOCK in vault.appRoutes.apps.values) listOf(AppRoutes.BLOCK) else emptyList()) +
+        vault.appRoutes.connections.filter { it != top }
+    val only = way?.takeIf { it in ways }
+    fun fits(app: String) = (only == null || wayOf(app) == only) &&
+        (query.isBlank() || (labels[app] ?: app).contains(query.trim(), ignoreCase = true))
+
+    val used = (if (live) speeds else history.apps(if (day == null) days else 1, today - (day ?: 0))).filter { fits(it.first) }
+    val first = used.mapTo(HashSet()) { it.first }
+    val before = if (!live) emptyList() else history.last.toList().filter { it.first !in first && fits(it.first) }.sortedByDescending { it.second }.take(MAX_BEFORE)
+    val listed = first + before.map { it.first }
+    val others = installed.orEmpty().filter { it.pkg !in listed && fits(it.pkg) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { BackTopBar("Connection per app", onBack) },
+        topBar = {
+            TabTopBar("Apps", "Tap an app to choose its connection") {
+                if (history.days.isNotEmpty()) IconAction(TnIcons.Trash, "Clear history", { clearing = true })
+            }
+        },
     ) { pad ->
         LazyColumn(
-            contentPadding = PaddingValues(
-                start = Ds.screen, end = Ds.screen,
-                top = pad.calculateTopPadding() + 4.dp,
-                bottom = pad.calculateBottomPadding() + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(Ds.gapM),
+            state = list,
+            contentPadding = PaddingValues(start = Ds.screen, end = Ds.screen, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 24.dp),
         ) {
-            item {
-                Text(
-                    "Give apps a connection of their own. It is used while the VPN is on: the connections you choose here " +
-                        "start and stop with it, side by side.",
-                    fontSize = Ds.textMeta,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-            if (AppRouter.supported) {
-                item { Caption("Connections", Modifier.padding(start = 4.dp, top = 6.dp)) }
-                if (profiles.isEmpty()) item {
-                    Text(
-                        "No connections yet. Add one on the home screen first.",
-                        fontSize = Ds.textMeta,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
+            if (!AppMeter.supported) item(key = "old") {
+                Note("Seeing what each app uses, and giving one a connection of its own, needs Android 10 or newer. On this phone, apps can only be kept out of the VPN.")
+            } else {
+                item(key = "span") { Segmented(SPANS.map { it.first }, span, { span = it }) }
+                item(key = "total") {
+                    Box(Modifier.padding(top = Ds.gapM)) {
+                        if (!live) Total(history, today, days, day) { day = if (day == it) null else it }
+                        else Panel {
+                            if (counting) Numbers(speeds.fold(Used()) { sum, (_, s) -> sum + s }, "/s")
+                            else Muted("Not connected. While the VPN is on, you see here which apps use the internet right now.")
+                        }
+                    }
                 }
-                items(profiles, key = { it.id }) { p ->
-                    TargetPanel(p.displayName, p.kindLabel(), routes.appsOf(p.id)) { onPick(p.id) }
-                }
-            } else item {
-                Note("Choosing a connection for an app needs Android 10 or newer. On this phone, apps can only be kept out of the VPN.")
             }
-
-            item { Caption("No connection", Modifier.padding(start = 4.dp, top = 6.dp)) }
-            item { TargetPanel(DIRECT_TITLE, null, routes.appsOf(AppRoutes.DIRECT)) { onPick(AppRoutes.DIRECT) } }
-
+            item(key = "ways") {
+                Column(Modifier.padding(top = Ds.gapXl), verticalArrangement = Arrangement.spacedBy(Ds.gapM)) {
+                    SearchField(query, "Search apps") { query = it }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill("All", only == null) { way = null }
+                        ways.forEach { w -> Pill(if (w == SiteRules.VPN) "VPN" else targetName(w, vault), only == w) { way = w } }
+                    }
+                }
+            }
             // Means nothing until some app has a connection.
-            if (AppRouter.supported && routes.connections.isNotEmpty()) item {
-                SectionCard("All other apps", modifier = Modifier.padding(top = 6.dp)) {
-                    Segmented(
-                        listOf("VPN connection", "Direct"),
-                        if (routes.onlyListed) 1 else 0,
-                        { Store.setOthersDirect(it == 1) },
-                    )
-                    Text(
-                        if (routes.onlyListed) "Apps you didn't choose stay out of the VPN and use the phone's own internet."
-                        else "Apps you didn't choose use the connection you started as VPN.",
-                        fontSize = Ds.textMeta,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            if (AppRouter.supported && vault.appRoutes.connections.isNotEmpty()) item(key = "rest") {
+                Panel(Modifier.padding(top = Ds.gapXl)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("All other apps", fontWeight = FontWeight.Medium, fontSize = Ds.textName)
+                            Muted("The ones you chose nothing for")
+                        }
+                        Segmented(listOf("VPN", "Direct"), if (vault.appRoutes.onlyListed) 1 else 0, { Store.setOthersDirect(it == 1) }, Modifier.width(150.dp))
+                    }
                 }
+            }
+
+            if (live && counting && used.isEmpty() && only == null && query.isBlank()) item(key = "quiet") { Muted("No app uses the internet now", Modifier.padding(start = 4.dp, top = 14.dp)) }
+            if (!live && used.isEmpty() && only == null && query.isBlank()) item(key = "none") {
+                Muted("Nothing was counted " + if (days == 1 || day != null) "on this day" else "in these days", Modifier.padding(start = 4.dp, top = 14.dp))
+            }
+            group(if (live) "Now" else "Most used", used, { it.first }) { (app, u), shape ->
+                AppRow(app, u, vault, shape, per = if (live) "/s" else "") { onApp(app) }
+            }
+            group("Earlier", before, { it.first }) { (app, at), shape ->
+                val u = history.days[today]?.get(app) ?: Used()
+                AppRow(app, u, vault, shape, note = formatAgo(at, now) + if (u.total > 0) " · ${formatBytes(u.total)} today" else "") { onApp(app) }
+            }
+            group(if (listed.isEmpty()) "Installed apps" else "Other apps", others, { it.pkg }) { app, shape ->
+                AppRow(app.pkg, Used(), vault, shape) { onApp(app.pkg) }
+            }
+            if (installed == null) item(key = "wait") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Spinner() } }
+            else if (listed.isEmpty() && others.isEmpty()) item(key = "nomatch") { Muted("No app fits", Modifier.padding(start = 4.dp, top = 14.dp)) }
+            if (AppMeter.supported) item(key = "hint") {
+                Muted("Counted while the VPN is on. What goes around the VPN can't be counted.", Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp))
+            }
+        }
+    }
+
+    if (clearing) AlertDialog(
+        onDismissRequest = { clearing = false },
+        properties = SafeDialog,
+        title = { Text("Clear data usage?") },
+        text = { Text("What each app used so far is deleted from this phone.") },
+        confirmButton = {
+            GhostButton(onClick = {
+                Usage.clear()
+                clearing = false
+            }) { Text("Clear", color = StatusColors.Bad) }
+        },
+        dismissButton = { GhostButton(onClick = { clearing = false }) { Text("Cancel") } },
+    )
+}
+
+/** A titled run of [rows] that looks like one card. Nothing when there are none. */
+private fun <T> LazyListScope.group(title: String, rows: List<T>, id: (T) -> String, row: @Composable (T, Modifier) -> Unit) {
+    if (rows.isEmpty()) return
+    item(key = "title $title") { Caption(title, Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)) }
+    itemsIndexed(rows, key = { _, r -> id(r) }) { i, r -> row(r, Modifier.animateItem().groupRow(i == 0, i == rows.lastIndex)) }
+}
+
+/** What all apps used, in all [days] or on the [picked] one, over a bar for each day. */
+@Composable
+private fun Total(history: UsageHistory, today: Long, days: Int, picked: Int?, onDay: (Int) -> Unit) {
+    val daily = history.daily(days, today)
+    fun date(back: Int) = if (back == 0) "Today" else LocalDate.ofEpochDay(today - back).format(dayFormat)
+    Panel(spacing = 10.dp) {
+        if (picked != null) Muted(date(picked))
+        Numbers(if (picked != null) daily[days - 1 - picked] else daily.fold(Used(), Used::plus))
+        if (days > 1) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            DayBars(
+                daily.map { it.total }, picked?.let { days - 1 - it }, MaterialTheme.colorScheme.primary, 72.dp,
+                describe = { "${date(days - 1 - it)}: ${formatBytes(daily[it].total)}" },
+            ) { onDay(days - 1 - it) }
+            Row {
+                Text(date(days - 1), Modifier.weight(1f), fontSize = Ds.textTag, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Today", fontSize = Ds.textTag, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
 @Composable
-private fun TargetPanel(title: String, tag: String?, apps: List<String>, onClick: () -> Unit) {
-    Panel(
-        onClick = onClick,
-        color = if (apps.isNotEmpty()) Fill.active else Fill.panel,
-        spacing = 8.dp,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    title,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = Ds.textName,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (tag != null) Tag(tag)
-            }
-            if (apps.isEmpty()) Text("Choose apps", fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Icon(
-                TnIcons.ChevronDown, null,
-                modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(-90f),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+private fun Numbers(used: Used, per: String = "") {
+    Row {
+        for ((label, bytes) in listOf("↓ Download" to used.down, "↑ Upload" to used.up)) Column(Modifier.weight(1f)) {
+            Text(formatBytes(bytes) + per, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Muted(label)
         }
-        if (apps.isNotEmpty()) AppIconStack(apps, max = 8, size = 28.dp)
     }
 }
 
-/** Tick the apps that use [target] (a connection's id, or [AppRoutes.DIRECT]). Nothing changes until Save. */
+/** Tick the apps that use [target] (a connection's id, [AppRoutes.DIRECT] or [AppRoutes.BLOCK]). Nothing changes until Save. */
 @Composable
 fun PickAppsScreen(target: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val vault by Store.vault.collectAsState()
     val routes = vault.appRoutes
     val direct = target == AppRoutes.DIRECT
+    val block = target == AppRoutes.BLOCK
     val profile = vault.profiles.firstOrNull { it.id == target }
-    if (!direct && profile == null) {
+    if (!direct && !block && profile == null) {
         LaunchedEffect(Unit) { onBack() }
         return
     }
@@ -176,7 +263,7 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(if (direct) DIRECT_TITLE else "Apps for ${profile?.displayName}", onBack) {
+            BackTopBar(if (direct) DIRECT_TITLE else if (block) BLOCK_TITLE else "Apps for ${profile?.displayName}", onBack) {
                 PrimaryButton(onClick = { save() }, enabled = apps != null && (direct || AppRouter.supported)) { Text("Save") }
             }
         },
@@ -186,20 +273,10 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
                 Modifier.padding(horizontal = Ds.screen, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(Ds.gapM),
             ) {
-                if (!direct && !AppRouter.supported) Note("Choosing a connection for an app needs Android 10 or newer.")
-                Field(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Search apps") },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) IconAction(TnIcons.Close, "Clear", { query = "" }, size = Ds.controlSmall)
-                        else Icon(TnIcons.Search, null, modifier = Modifier.size(18.dp))
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (!direct && !AppRouter.supported) Note((if (block) "Blocking an app" else "Choosing a connection for an app") + " needs Android 10 or newer.")
+                SearchField(query, "Search apps") { query = it }
                 Caption(
-                    if (chosen.isEmpty()) "Tap the apps that should " + (if (direct) "skip the VPN" else "use this connection")
+                    if (chosen.isEmpty()) "Tap the apps that should " + (if (direct) "skip the VPN" else if (block) "have no internet while the VPN is on" else "use this connection")
                     else "${chosen.size} chosen",
                     Modifier.padding(start = 4.dp),
                 )
@@ -211,9 +288,9 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
             ) {
                 items(shown, key = { it.pkg }) { app ->
                     val other = routes.apps[app.pkg]?.takeIf { it != target }?.let { t ->
-                        if (t == AppRoutes.DIRECT) "Direct" else vault.profiles.firstOrNull { it.id == t }?.displayName
+                        targetName(t, vault)
                     } ?: "Direct".takeIf { !direct && app.pkg !in routes.apps && app.pkg in routes.outside(vault.bypassLan) }
-                    AppRow(app, on = app.pkg in chosen, other = other) {
+                    AppChoice(app, on = app.pkg in chosen, other = other) {
                         chosen = if (app.pkg in chosen) chosen - app.pkg else chosen + app.pkg
                     }
                 }
@@ -232,7 +309,7 @@ fun PickAppsScreen(target: String, onBack: () -> Unit) {
 
 /** [other] is what the app uses now, when that isn't the connection being edited. */
 @Composable
-private fun AppRow(app: AppInfo, on: Boolean, other: String?, onClick: () -> Unit) {
+private fun AppChoice(app: AppInfo, on: Boolean, other: String?, onClick: () -> Unit) {
     Panel(
         onClick = onClick,
         color = if (on) Fill.active else Fill.panel,

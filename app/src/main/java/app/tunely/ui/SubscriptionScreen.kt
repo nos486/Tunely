@@ -44,7 +44,7 @@ import app.tunely.service.TunnelService
 import app.tunely.xray.XrayLinks
 
 /**
- * One subscription's servers. Each one can be put on the home screen (or taken off) with a tap;
+ * One subscription's servers. Each one can be put in the list of connections (or taken out) with a tap;
  * only those become saved connections. "Test" checks them all first, to help pick.
  */
 @Composable
@@ -128,7 +128,7 @@ fun SubscriptionScreen(id: String, onBack: () -> Unit) {
                 }
                 item {
                     Text(
-                        "Tap a server to show it on the home screen. Only the ones you pick are listed there.",
+                        "Tap a server to add it to your connections. Only the ones you pick are listed there.",
                         fontSize = Ds.textMeta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
@@ -176,7 +176,7 @@ fun SubscriptionScreen(id: String, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(p.displayName, fontWeight = FontWeight.Medium, fontSize = Ds.textName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("Still on the home screen with its old link", fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Still in your connections, with its old link", fontSize = Ds.textMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             GhostButton(onClick = { unpick(p) }) { Text("Remove", color = StatusColors.Bad) }
                         }
@@ -207,7 +207,7 @@ fun SubscriptionScreen(id: String, onBack: () -> Unit) {
             text = {
                 Text(
                     if (picked.isEmpty()) "The subscription link and its server list are removed."
-                    else "Its ${picked.size} server(s) on the home screen are removed too, and stopped if running.",
+                    else "Its ${picked.size} server(s) in your connections are removed too, and stopped if running.",
                 )
             },
             confirmButton = {
@@ -236,7 +236,7 @@ private fun InfoPanel(sub: Subscription, picked: Int, busy: Boolean, now: Long) 
         )
         Row(horizontalArrangement = Arrangement.spacedBy(Ds.gapS), verticalAlignment = Alignment.CenterVertically) {
             Tag("${sub.nodes.size} servers")
-            Tag("$picked on home", if (picked > 0) Tone.Accent else Tone.Neutral)
+            Tag("$picked picked", if (picked > 0) Tone.Accent else Tone.Neutral)
             Spacer(Modifier.weight(1f))
             Text(
                 when {

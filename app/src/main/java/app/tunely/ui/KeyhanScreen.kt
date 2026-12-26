@@ -361,7 +361,7 @@ private fun KeyhanStatus(st: TunnelStatus?, running: Boolean, mode: KeyhanMode, 
     }
 }
 
-/** Keyhan's line on the home screen; everything else about it is in its own section. */
+/** Keyhan's line among the connections; everything else about it is in its own section. */
 @Composable
 fun KeyhanPanel(p: Profile, st: TunnelStatus?, onClick: () -> Unit) {
     val vault by Store.vault.collectAsState()

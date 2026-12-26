@@ -38,8 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -72,44 +70,28 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import app.tunely.ui.Palette
 import app.tunely.ui.TnIcons
 
 /*
  * The look of the Mac app: a sidebar and a page of cards with hairline edges, small type, one accent.
- * The colors are those of the Android app (app/…/ui/Theme.kt).
+ * The colors are shared with the Android app (Palette), which has the same cards (app/…/ui/Kit.kt).
  */
 
 /** Colors for a state, bright enough to read on either background. */
 object Status {
-    val Good: Color @Composable get() = pick(0xFF0F8A4B, 0xFF34D399)
-    val Warn: Color @Composable get() = pick(0xFFB45309, 0xFFFBBF24)
+    val Good: Color @Composable get() = Palette.good(!isLight)
+    val Warn: Color @Composable get() = Palette.warn(!isLight)
     val Bad: Color @Composable get() = MaterialTheme.colorScheme.error
-    val Off: Color @Composable get() = pick(0xFF94A3B8, 0xFF64748B)
-
-    @Composable
-    private fun pick(light: Long, dark: Long) = Color(if (isLight) light else dark)
+    val Off: Color @Composable get() = Palette.off(!isLight)
 }
-
-private val Light = lightColorScheme(
-    primary = Color(0xFF0E7490), onPrimary = Color.White, secondary = Color(0xFF0891B2),
-    background = Color(0xFFF5F7F9), onBackground = Color(0xFF0F1720),
-    surface = Color.White, onSurface = Color(0xFF0F1720), onSurfaceVariant = Color(0xFF5B6773),
-    surfaceVariant = Color(0xFFE9EDF1), surfaceContainer = Color.White, surfaceContainerHigh = Color.White, error = Color(0xFFDC2626),
-)
-
-private val Dark = darkColorScheme(
-    primary = Color(0xFF67E8F9), onPrimary = Color(0xFF06272E), secondary = Color(0xFF22D3EE),
-    background = Color(0xFF0B1016), onBackground = Color(0xFFE6EBF0),
-    surface = Color(0xFF131A22), onSurface = Color(0xFFE6EBF0), onSurfaceVariant = Color(0xFF8E9BA8),
-    surfaceVariant = Color(0xFF0E141B), surfaceContainer = Color(0xFF18212B), surfaceContainerHigh = Color(0xFF18212B), error = Color(0xFFF87171),
-)
 
 /** [mode] is 0 for the Mac's own, 1 for light, 2 for dark. */
 @Composable
 fun Look(mode: Int, content: @Composable () -> Unit) {
     val dark = if (mode == 0) isSystemInDarkTheme() else mode == 2
     val body = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
-    MaterialTheme(if (dark) Dark else Light, typography = Typography(bodyLarge = body, bodyMedium = body, headlineSmall = body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))) {
+    MaterialTheme(if (dark) Palette.Dark else Palette.Light, typography = Typography(bodyLarge = body, bodyMedium = body, headlineSmall = body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))) {
         Surface(color = MaterialTheme.colorScheme.background, content = content)
     }
 }

@@ -55,22 +55,11 @@ private fun ruleTitle(key: String): String {
     return if (flag.isEmpty()) SiteRules.name(key) else "$flag ${SiteRules.name(key)}"
 }
 
-private fun targetName(target: String, vault: Vault): String = when (target) {
+fun targetName(target: String, vault: Vault): String = when (target) {
     AppRoutes.DIRECT -> "Direct"
+    AppRoutes.BLOCK -> "Blocked"
     SiteRules.VPN -> "VPN connection"
     else -> vault.profiles.firstOrNull { it.id == target }?.displayName ?: "Deleted connection"
-}
-
-/** One line for Settings: "Iran direct", "Iran direct and 2 more" or that there are none. */
-fun rulesSummary(vault: Vault): String {
-    val all = vault.ownRules.filter { it.on }.map { it.displayName to it.target } + vault.rules.map { (key, target) -> SiteRules.name(key) to target }
-    val (name, target) = all.firstOrNull() ?: return if (vault.restDirect) "Every site goes direct" else "None: every site uses the VPN"
-    val first = name + when (target) {
-        AppRoutes.DIRECT -> " goes direct"
-        SiteRules.VPN -> " uses the VPN"
-        else -> " has its own connection"
-    }
-    return if (all.size == 1) first else "$first, and ${all.size - 1} more"
 }
 
 private fun listSummary(st: GeoStatus?): String = when {
@@ -84,7 +73,7 @@ private fun listSummary(st: GeoStatus?): String = when {
 
 /** Every rule: the user's own lists, then countries and services, and where each goes. */
 @Composable
-fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit) {
+fun RulesScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onOwn: (String?) -> Unit) {
     val vault by Store.vault.collectAsState()
     val status by GeoRules.status.collectAsState()
     val scope = rememberCoroutineScope()
@@ -95,7 +84,7 @@ fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit,
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar("Rules", onBack) { IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true) }
+            TabTopBar("Rules", "Which sites go through the VPN, and which around it") { IconAction(TnIcons.Plus, "Add a rule", onAdd, filled = true) }
         },
     ) { pad ->
         LazyColumn(
@@ -180,14 +169,6 @@ fun RulesScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (String) -> Unit,
         }
     }
 }
-
-@Composable
-private fun Muted(text: String) = Text(
-    text,
-    fontSize = Ds.textMeta,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier = Modifier.padding(horizontal = 4.dp),
-)
 
 /** Pick the service or country of a new rule, or go on to type addresses in. */
 @Composable

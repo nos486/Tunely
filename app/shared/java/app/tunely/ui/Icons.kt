@@ -143,6 +143,11 @@ object TnIcons {
     /** More: three dots in a row. */
     val More by lazy { icon("more") { circle(5.5f, 12f, 0.6f); circle(12f, 12f, 0.6f); circle(18.5f, 12f, 0.6f) } }
 
+    val Phone by lazy { icon("phone") { poly(7f, 3.5f, 17f, 3.5f, 17f, 20.5f, 7f, 20.5f, closed = true); line(10.8f, 17.7f, 13.2f, 17.7f) } }
+
+    /** To move a row: two lines to hold it by. */
+    val Grip by lazy { icon("grip") { line(5.5f, 9.5f, 18.5f, 9.5f); line(5.5f, 14.5f, 18.5f, 14.5f) } }
+
     val Laptop by lazy { icon("laptop") { poly(5.5f, 5.5f, 18.5f, 5.5f, 18.5f, 15f, 5.5f, 15f, closed = true); line(3f, 18.5f, 21f, 18.5f) } }
     val ArrowDown by lazy { icon("arrow-down") { line(12f, 5f, 12f, 19f); poly(6.5f, 13.5f, 12f, 19f, 17.5f, 13.5f) } }
     val ArrowUp by lazy { icon("arrow-up") { line(12f, 5f, 12f, 19f); poly(6.5f, 10.5f, 12f, 5f, 17.5f, 10.5f) } }

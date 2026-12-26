@@ -1,0 +1,273 @@
+package app.tunely
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.GradientDrawable
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import app.tunely.data.AppRoutes
+import app.tunely.data.ChainEntry
+import app.tunely.data.ExitIp
+import app.tunely.data.Kind
+import app.tunely.data.OwnRule
+import app.tunely.data.Profile
+import app.tunely.data.Store
+import app.tunely.data.Usage
+import app.tunely.data.UsageHistory
+import app.tunely.data.Used
+import app.tunely.geo.GeoRules
+import app.tunely.service.Phase
+import app.tunely.service.TunnelHub
+import app.tunely.ui.MainActivity
+import app.tunely.ui.Traffic
+import app.tunely.vpn.AppMeter
+import app.tunely.vpn.VpnBridge
+import app.tunely.vpn.VpnState
+import java.io.File
+import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
+
+/** Taps through the app without a phone, and leaves pictures of its pages in build/screens. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h860dp-xhdpi")
+class ScreensTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val ctx = ApplicationProvider.getApplicationContext<Context>()
+    private val out = File(System.getProperty("tunely.screens")!!).apply { mkdirs() }
+    private lateinit var activity: MainActivity
+
+    private val ssh = Profile(kind = Kind.SSH, name = "Office server", host = "203.0.113.7", username = "admin")
+    private val v2ray = Profile(kind = Kind.XRAY, name = "Frankfurt", host = "de.example.com", port = 443, xrayLink = "vless://b831381d-6324-4d53-ad4f-8cda48b30811@de.example.com:443?type=ws&security=tls#Frankfurt")
+    private val wireGuard = Profile(kind = Kind.WIREGUARD, name = "Home", host = "home.example.com", port = 51820)
+    private val ikev2 = Profile(kind = Kind.IKEV2, name = "Paris", host = "fr.example.com", port = 500)
+    private val all = listOf(ssh, v2ray, wireGuard, ikev2)
+
+    @Before fun start() {
+        // The page moves all the time (the clock, the dots in the graph), so it is never idle.
+        compose.mainClock.autoAdvance = false
+        Host.current = object : Host by AndroidHost(ctx) {
+            // There is no key store here.
+            override fun encrypt(plain: ByteArray) = plain
+            override fun decrypt(data: ByteArray) = data
+        }
+        Store.init()
+        GeoRules.init()
+    }
+
+    @After fun clear() {
+        vpnState().value = VpnState()
+        all.forEach { p -> TunnelHub.update(p.id) { it.copy(phase = Phase.OFF, proxyPort = 0) } }
+        Attention.watch(false)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun vpnState() = VpnBridge::class.java.getDeclaredField("_state").apply { isAccessible = true }.get(VpnBridge) as MutableStateFlow<VpnState>
+
+    private fun install(pkg: String, name: String, color: Long) {
+        val pm = shadowOf(ctx.packageManager)
+        val main = ComponentName(pkg, "$pkg.Main")
+        pm.installPackage(PackageInfo().apply {
+            packageName = pkg
+            applicationInfo = ApplicationInfo().apply {
+                packageName = pkg
+                nonLocalizedLabel = name
+                this.name = name
+            }
+        })
+        pm.addActivityIfNotPresent(main).applicationInfo.nonLocalizedLabel = name
+        pm.addIntentFilterForActivity(main, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        pm.setApplicationIcon(pkg, GradientDrawable().apply { setColor(color.toInt()) })
+    }
+
+    /** Four connections and a phone full of apps; not connected yet. */
+    private fun fill() {
+        val apps = listOf(
+            Triple("com.chat", "Chat", 0xFF2AABEE) to 900, Triple("com.video", "Video", 0xFFE53935) to 420, Triple("com.browser", "Browser", 0xFFF9A825) to 160,
+            Triple("com.bank", "Bank", 0xFF2E7D32) to 0, Triple("com.work", "Work mail", 0xFF6A1B9A) to 35, Triple("com.game", "Game", 0xFFEF6C00) to 12, Triple("com.maps", "Maps", 0xFF00897B) to 0,
+        )
+        apps.forEach { (a, _) -> install(a.first, a.second, a.third) }
+        val used = apps.filter { it.second > 0 }.map { (a, mb) -> a.first to mb } + (AppMeter.SYSTEM to 60)
+        val day = LocalDate.now().toEpochDay()
+        File(ctx.filesDir, "usage.json").writeText(Json.encodeToString(UsageHistory.serializer(), UsageHistory(
+            (0L..29L).associate { d -> day - d to used.associate { (app, mb) -> app to Used(mb * 70_000L * (1 + d % 4), mb * 1_000_000L * (1 + d * 5 % 7)) } },
+            used.withIndex().associate { (i, a) -> a.first to System.currentTimeMillis() - i * 700_000L },
+        )))
+        Usage.init()
+        all.forEach(Store::upsert)
+        Store.setPlan(listOf(ChainEntry(ssh.id), ChainEntry(v2ray.id, vpn = true)))
+        Store.setApp("com.bank", AppRoutes.DIRECT)
+        Store.setApp("com.work", wireGuard.id)
+        Store.setApp("com.game", AppRoutes.BLOCK)
+        Store.setRule("s-youtube", ssh.id)
+        Store.putOwnRule(OwnRule(name = "Office network", sites = listOf("10.20.0.0/16", "company.com"), target = ssh.id))
+        Store.putExitIp(v2ray, ExitIp("198.51.100.24", "DE", System.currentTimeMillis()))
+        Store.putExitIp(wireGuard, ExitIp("192.0.2.80", "NL", System.currentTimeMillis()))
+        val sub = Store.addSubscription("Cloud provider", "https://example.com/sub")
+        assertEquals("Cloud provider", sub.displayName)
+    }
+
+    private fun connect() {
+        val now = System.currentTimeMillis()
+        Store.setChain(Store.vault.value.plan)
+        listOf(ssh to 48_000_000L, v2ray to 47_000_000L, wireGuard to 3_000_000L).forEachIndexed { i, (p, bytes) ->
+            TunnelHub.update(p.id) { it.copy(phase = Phase.CONNECTED, since = now - 754_000, sent = bytes / 40, received = bytes, latencyMs = 142, proxyPort = 52011 + i, countedAt = now + 3_600_000) }
+        }
+        vpnState().value = VpnState(ownerId = v2ray.id, up = true)
+    }
+
+    private fun open() {
+        ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }
+        wait(1_000)
+        val now = System.currentTimeMillis()
+        for (i in 0..59) Traffic.sample(
+            TunnelHub.status.value.mapValues { (_, s) -> s.copy(sent = s.sent + i * i * 900L, received = s.received + i * 80_000L + (i % 9) * (i % 7) * 60_000L) },
+            now = now - (60 - i) * 1000,
+        )
+        wait(300)
+    }
+
+    /** Lets [ms] pass on the page, and what it loads in the background arrive. */
+    private fun wait(ms: Long = 700) = repeat(3) {
+        compose.mainClock.advanceTimeBy(ms / 3)
+        Thread.sleep(40)
+        compose.waitForIdle()
+    }
+
+    private fun shoot(name: String) {
+        wait()
+        compose.runOnIdle {
+            val page = activity.window.decorView
+            val picture = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(picture)
+            page.draw(canvas)
+            ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView?.let {
+                canvas.drawARGB(110, 0, 0, 0)
+                it.draw(canvas)
+            }
+            File(out, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    private fun tap(text: String) {
+        val node = compose.onAllNodes((hasText(text) or hasContentDescription(text)) and hasClickAction()).onFirst()
+        node.performSemanticsAction(SemanticsActions.OnClick)
+        wait()
+    }
+
+    private fun scrollTo(text: String) {
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
+        wait()
+    }
+
+    @Test fun drawsEveryTab() {
+        fill()
+        connect()
+        open()
+        for ((mode, look) in listOf(1 to "light", 2 to "dark")) {
+            Store.setTheme(mode)
+            tap("Home")
+            shoot("home-$look")
+            for (tab in listOf("Connections", "Apps", "Rules", "Settings")) {
+                tap(tab)
+                shoot("${tab.lowercase()}-$look")
+            }
+        }
+        tap("Apps")
+        tap("7 days")
+        shoot("apps-week")
+        tap("Direct")
+        shoot("apps-direct")
+        tap("All")
+        tap("Connections")
+        scrollTo("Subscriptions")
+        shoot("connections-end")
+        tap("Add")
+        shoot("connections-add")
+    }
+
+    @Test fun drawsPagesOverTheTabs() {
+        fill()
+        connect()
+        open()
+        scrollTo("Most used")
+        shoot("home-end")
+        tap("Connections")
+        scrollTo("Paris")
+        tap("Paris")
+        shoot("detail-other")
+        tap("Edit")
+        shoot("edit-ikev2")
+    }
+
+    @Test fun anAppCanBeBlockedFromItsUsage() {
+        fill()
+        connect()
+        open()
+        tap("Apps")
+        tap("Today")
+        tap("Video")
+        shoot("app-sheet")
+        tap("Blocked")
+        assertEquals(AppRoutes.BLOCK, Store.vault.value.appRoutes.apps["com.video"])
+        tap("Paris")
+        assertEquals(ikev2.id, Store.vault.value.appRoutes.apps["com.video"])
+        shoot("app-sheet-own")
+        tap("Like all other apps")
+        assertNull(Store.vault.value.appRoutes.apps["com.video"])
+    }
+
+    @Test fun choosesAnotherConnectionWhileOff() {
+        fill()
+        open()
+        shoot("home-off")
+        tap("Frankfurt")
+        shoot("home-choose")
+        tap("Paris")
+        assertEquals(listOf(ssh.id, ikev2.id), Store.vault.value.plan.map { it.id })
+        assertEquals(true, Store.vault.value.plan.last().vpn)
+        tap("Connections")
+        tap("Take Paris out")
+        assertEquals(listOf(ssh.id), Store.vault.value.plan.map { it.id })
+        assertEquals(true, Store.vault.value.plan.last().vpn)
+    }
+
+    @Test fun startsEmpty() {
+        open()
+        shoot("home-empty")
+        tap("Connections")
+        shoot("connections-empty")
+    }
+}

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
@@ -37,6 +36,7 @@ import app.tunely.service.ConnectionTests
 import app.tunely.service.IpChecks
 import app.tunely.service.TestResult
 import app.tunely.service.TunnelHub
+import app.tunely.ui.Badge
 import app.tunely.ui.TnIcons
 import kotlinx.coroutines.launch
 import java.awt.FileDialog

@@ -35,7 +35,7 @@ import app.tunely.mac.ui.Page
 import app.tunely.mac.ui.SheetCard
 import app.tunely.mac.ui.Span
 import app.tunely.mac.ui.Status
-import app.tunely.mac.ui.Traffic
+import app.tunely.ui.Traffic
 import app.tunely.service.Phase
 import app.tunely.service.TunnelHub
 import kotlinx.serialization.json.Json
